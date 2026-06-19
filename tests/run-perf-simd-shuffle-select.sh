@@ -6,13 +6,13 @@
 set -e
 cd "$(dirname "$0")/.."
 
-SHU_BIN="${SHU:-./compiler/shu_asm}"
-SU_SRC="tests/bench/simd_shuffle_select.su"
+SHUX_BIN="${SHUX:-./compiler/shux_asm}"
+SU_SRC="tests/bench/simd_shuffle_select.sx"
 STUB_SRC="tests/bench/simd_shuffle_select_stub.c"
-SU_EXE="/tmp/shu_simd_ss_bench"
-STUB_EXE="/tmp/shu_simd_ss_stub_bench"
-RUNS="${SHU_SIMD_SS_RUNS:-3}"
-MIN_RATIO="${SHU_SIMD_SS_MIN_RATIO:-1.0}"
+SU_EXE="/tmp/shux_simd_ss_bench"
+STUB_EXE="/tmp/shux_simd_ss_stub_bench"
+RUNS="${SHUX_SIMD_SS_RUNS:-3}"
+MIN_RATIO="${SHUX_SIMD_SS_MIN_RATIO:-1.0}"
 
 extract_real_sec() {
   sed -n 's/^real[[:space:]]*\([0-9]*\)m\([0-9.]*\)s.*/\1 \2/p; s/^real[[:space:]]*\([0-9.]*\)s.*/0 \1/p' | awk 'NF==2 { print $1*60+$2; next } NF==1 { print $1 }'
@@ -48,8 +48,8 @@ simd_ss_native_exe() {
 
 echo "=== STD-061 simd shuffle/select perf: ${SU_SRC} vs stub ${STUB_SRC} (min ratio ${MIN_RATIO}) ==="
 
-if ! simd_ss_native_exe "$SHU_BIN"; then
-  echo "simd-shuffle-select-perf SKIP: ${SHU_BIN} not native"
+if ! simd_ss_native_exe "$SHUX_BIN"; then
+  echo "simd-shuffle-select-perf SKIP: ${SHUX_BIN} not native"
   exit 0
 fi
 if ! command -v cc >/dev/null 2>&1; then
@@ -60,12 +60,12 @@ fi
 SU_O="${SU_EXE}.o"
 rm -f "$SU_EXE" "$SU_O" "$STUB_EXE"
 
-if ! SHU="$SHU_BIN" "$SHU_BIN" -L . "$SU_SRC" -o "$SU_O"; then
+if ! SHUX="$SHUX_BIN" "$SHUX_BIN" -L . "$SU_SRC" -o "$SU_O"; then
   echo "simd-shuffle-select-perf FAIL: compile $SU_SRC" >&2
   exit 1
 fi
 if ! cc -O2 -o "$SU_EXE" "$SU_O" -lm 2>/dev/null; then
-  if ! SHU="$SHU_BIN" "$SHU_BIN" -L . "$SU_SRC" -o "$SU_EXE"; then
+  if ! SHUX="$SHUX_BIN" "$SHUX_BIN" -L . "$SU_SRC" -o "$SU_EXE"; then
     echo "simd-shuffle-select-perf FAIL: link $SU_EXE" >&2
     exit 1
   fi
@@ -86,14 +86,14 @@ if [ "$SU_MED" = "nan" ] || [ "$STUB_MED" = "nan" ]; then
   exit 0
 fi
 
-RATIO=$(awk -v stub="$STUB_MED" -v shu="$SU_MED" 'BEGIN { if (shu <= 0) print 0; else print stub / shu }')
+RATIO=$(awk -v stub="$STUB_MED" -v shux="$SU_MED" 'BEGIN { if (shux <= 0) print 0; else print stub / shux }')
 echo "simd-shuffle-select-perf ratio (stub/Shu): ${RATIO} (need >= ${MIN_RATIO})"
 
 if awk -v r="$RATIO" -v m="$MIN_RATIO" 'BEGIN { exit (r + 0.000001 >= m) ? 0 : 1 }'; then
   echo "simd-shuffle-select-perf OK"
 else
   echo "simd-shuffle-select-perf FAIL: ratio ${RATIO} < ${MIN_RATIO}" >&2
-  if [ "${SHU_SIMD_SS_FAIL:-0}" = "1" ]; then
+  if [ "${SHUX_SIMD_SS_FAIL:-0}" = "1" ]; then
     exit 1
   fi
 fi
