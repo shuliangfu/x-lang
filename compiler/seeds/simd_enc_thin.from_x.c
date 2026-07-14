@@ -1,8 +1,8 @@
 /* seeds/simd_enc_thin.from_x.c
- * G-02f simd_enc L2 thin surface — isomorphic with src/asm/simd_enc_thin.x
+ * G-02f simd_enc R2 thin full surface (legacy name) — isomorphic with src/asm/simd_enc_thin.x
  * Product PREFER_X_O: g05_try_x_to_o(thin.x) + full seed rest (-DSHUX_L2_SIMD_ENC_THIN_FROM_X) ld -r
- * Cold full seed: seeds/simd_enc.from_x.c (unchanged)
- * Prove: thin.x vs this seed → nm IDENTICAL (public surface; _impl are U)
+ * Prove: prefer seeds/simd_enc_thin_surface.from_x.c (same body; R2 lock name)
+ * Cap residual: *_impl / encode C 尾 in seeds/simd_enc.from_x.c rest
  * Regen: ./shux -E ... src/asm/simd_enc_thin.x | filter DBG + polish externs
  */
 #include <stddef.h>
