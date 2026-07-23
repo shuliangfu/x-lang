@@ -3,10 +3,10 @@
 #
 # 用法（source 后）：
 #   std_simd_ss_symbols_ok MOD_X TSV
-#   std_simd_ss_run_smoke SHUX_BIN X TAG
+#   std_simd_ss_run_smoke XLANG_BIN X TAG
 #   std_simd_ss_emit_report status shuffle_ok select_ok s4_ok skip
 
-STD_SIMD_SS_PREFIX="${SHUX_STD_SIMD_SHUFFLE_SELECT_PREFIX:-shux: [SHUX_STD_SIMD_SHUFFLE_SELECT]}"
+STD_SIMD_SS_PREFIX="${XLANG_STD_SIMD_SHUFFLE_SELECT_PREFIX:-xlang: [XLANG_STD_SIMD_SHUFFLE_SELECT]}"
 
 std_simd_ss_symbols_ok() {
   local mod_x="$1"
@@ -36,19 +36,19 @@ std_simd_ss_symbols_ok() {
 }
 
 std_simd_ss_run_smoke() {
-  local shux="$1"
+  local xlang="$1"
   local src="$2"
   local tag="${3:-smoke}"
-  local obj="/tmp/shux_std_simd_ss_${tag}_$$.o"
-  local exe="/tmp/shux_std_simd_ss_${tag}_$$"
+  local obj="/tmp/xlang_std_simd_ss_${tag}_$$.o"
+  local exe="/tmp/xlang_std_simd_ss_${tag}_$$"
   if [ ! -f "$src" ]; then
     echo "std-simd-shuffle-select FAIL: missing $src" >&2
     return 1
   fi
   # 先编译 .o（避免链 task.o 等待未解析 async 符号导致误报）
-  if ! "$shux" -L . "$src" -o "$obj" >/dev/null 2>&1; then
+  if ! "$xlang" -L . "$src" -o "$obj" >/dev/null 2>&1; then
     echo "std-simd-shuffle-select FAIL: compile $src" >&2
-    "$shux" -L . "$src" -o "$obj" 2>&1 | tail -10 >&2 || true
+    "$xlang" -L . "$src" -o "$obj" 2>&1 | tail -10 >&2 || true
     rm -f "$obj" "$exe"
     return 1
   fi
@@ -58,7 +58,7 @@ std_simd_ss_run_smoke() {
   fi
   rm -f "$obj"
   # 可选：链接可执行并跑断言（依赖完整 runtime 链，失败时不阻断 manifest+typeck）
-  if ! "$shux" -L . "$src" -o "$exe" >/dev/null 2>&1; then
+  if ! "$xlang" -L . "$src" -o "$exe" >/dev/null 2>&1; then
     echo "std-simd-shuffle-select WARN: link/run skipped (compile .o OK)" >&2
     return 0
   fi
