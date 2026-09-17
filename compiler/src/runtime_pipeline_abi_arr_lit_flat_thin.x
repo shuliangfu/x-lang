@@ -1,6 +1,6 @@
-// Thin pure: arr REST array_lit_flat only.
-// G.7: body MUST match pipeline_asm_emit_array_lit_flat_elf_c in arr thin / mega.
-// wave427: Darwin -c ~6612B; LINUX HARD BAN (Ubuntu asm empty .o RC=0).
+// Thin pure: arr_lit_flat dispatcher (wave438).
+// G.7: part of pipeline_asm_emit_array_lit_flat_elf_c flatten authority.
+// PRODUCT: LINUX PREFER peer chain for arr_lit_flat.
 // PLATFORM: SHARED freestanding · LINUX gold · MACOS.
 
 export extern function glue_align_next_offset(ctx: *u8): void;
@@ -112,240 +112,54 @@ export extern function glue_struct_lit_store_fixed_array_field_elf_c(arena: *u8,
  * @return i32 — 0 ok; -1 error
  * PLATFORM: SHARED freestanding multi-dim · LINUX|x86 · MACOS|ARM64.
  */
+export extern function pipeline_asm_emit_array_lit_flat_slice_rows_elf_c(arena: *u8, elf_ctx: *u8, init_ref: i32, ctx: *u8, ta: i32, stack_slot_off: i32, leaf_esz: i32, flat_i: *i32, dest_elem: i32): i32;
+export extern function pipeline_asm_emit_array_lit_flat_scalar_elf_c(arena: *u8, elf_ctx: *u8, init_ref: i32, ctx: *u8, ta: i32, stack_slot_off: i32, leaf_esz: i32, flat_i: *i32): i32;
+/**
+ * Flatten ARRAY_LIT into consecutive leaf stores (wave438).
+ * @param arena *u8 — ASTArena*
+ * @param elf_ctx *u8 — ElfCodegenCtx*
+ * @param init_ref i32 — ARRAY_LIT
+ * @param ctx *u8 — AsmFuncCtx*
+ * @param ta i32 — arch
+ * @param stack_slot_off i32 — base
+ * @param leaf_esz i32 — leaf esz
+ * @param flat_i *i32 — flat index
+ * @return i32 — 0 ok / -1 error
+ * PLATFORM: SHARED freestanding emit.
+ */
 #[no_mangle]
 export function pipeline_asm_emit_array_lit_flat_elf_c(arena: *u8, elf_ctx: *u8, init_ref: i32, ctx: *u8, ta: i32, stack_slot_off: i32, leaf_esz: i32, flat_i: *i32): i32 {
   unsafe {
-    let n_arr: i32 = 0;
-    let ai: i32 = 0;
-    let elem_ref: i32 = 0;
-    let store_sz: i32 = 0;
     let ko: i32 = 0;
-    let elem_home: i32 = 0;
-    let st: i32 = 0;
-    let may_clobber: i32 = 0;
-    let rc: i32 = 0;
-    let fi: i32 = 0;
     let dest_elem: i32 = 0;
     let dest_ek: i32 = 0;
     let inner: i32 = 0;
     let inner_k: i32 = 0;
-    let row_esz: i32 = 0;
-    let row_home: i32 = 0;
-    let cell_home: i32 = 0;
-    let n_inner: i32 = 0;
-    let ji: i32 = 0;
-    let cell_ref: i32 = 0;
-    let row_st: i32 = 0;
     if (arena == (0 as *u8) || elf_ctx == (0 as *u8) || ctx == (0 as *u8) || flat_i == (0 as *i32) || init_ref <= 0 || leaf_esz <= 0) {
       return 0 - 1;
     }
-    unsafe {
-      ko = pipeline_expr_kind_ord_at(arena, init_ref);
-    }
+    ko = pipeline_expr_kind_ord_at(arena, init_ref);
     if (ko != 46) {
       return 0 - 1;
     }
-    unsafe {
-      n_arr = pipeline_expr_array_lit_num_elems_at(arena, init_ref);
-    }
-    if (n_arr < 0 || n_arr > 1024) {
-      return 0 - 1;
-    }
-    unsafe {
-      dest_elem = pipeline_asm_array_lit_elem_type_ref(arena, init_ref);
-    }
+    dest_elem = pipeline_asm_array_lit_elem_type_ref(arena, init_ref);
+    dest_ek = 0;
     if (dest_elem > 0) {
-      unsafe {
-        dest_ek = pipeline_type_kind_ord_at(arena, dest_elem);
-      }
-      if (dest_ek == 10) {
-        unsafe {
-          inner = pipeline_type_elem_ref_at(arena, dest_elem);
-        }
-        if (inner > 0) {
-          unsafe {
-            inner_k = pipeline_type_kind_ord_at(arena, inner);
-          }
-        }
-        if (inner_k == 11) {
-          unsafe {
-            row_esz = glue_array_lit_force_esz_from_elem_type_c(arena, dest_elem);
-          }
-          if (row_esz <= 0) {
-            return 0 - 1;
-          }
-          ai = 0;
-          while (ai < n_arr && ai < 1024) {
-            unsafe {
-              elem_ref = pipeline_expr_array_lit_elem_ref(arena, init_ref, ai);
-              ko = pipeline_expr_kind_ord_at(arena, elem_ref);
-            }
-            if (elem_ref > 0) {
-              if (ta == 1) {
-                row_home = stack_slot_off + ai * row_esz;
-              } else {
-                row_home = stack_slot_off - ai * row_esz;
-              }
-              if (row_home < 0) {
-                return 0 - 1;
-              }
-              if (ko == 46) {
-                unsafe {
-                  n_inner = pipeline_expr_array_lit_num_elems_at(arena, elem_ref);
-                }
-                ji = 0;
-                while (ji < n_inner && ji < 1024) {
-                  unsafe {
-                    cell_ref = pipeline_expr_array_lit_elem_ref(arena, elem_ref, ji);
-                  }
-                  if (cell_ref > 0) {
-                    if (ta == 1) {
-                      cell_home = row_home + ji * 16;
-                    } else {
-                      cell_home = row_home - ji * 16;
-                    }
-                    if (cell_home < 0) {
-                      return 0 - 1;
-                    }
-                    unsafe {
-                      row_st = glue_emit_slice_from_array_let_init_elf_c(
-                          arena, elf_ctx, 0, 0, cell_ref, inner, ctx, ta, cell_home);
-                    }
-                    if (row_st != 1) {
-                      return 0 - 1;
-                    }
-                  }
-                  ji = ji + 1;
-                }
-              } else {
-                unsafe {
-                  row_st = glue_emit_fixed_array_type_let_init_elf_c(
-                      arena, elf_ctx, elem_ref, ctx, ta, dest_elem, row_home);
-                }
-                if (row_st != 0) {
-                  return 0 - 1;
-                }
-              }
-            }
-            ai = ai + 1;
-          }
-          unsafe {
-            fi = flat_i[0];
-            flat_i[0] = fi + n_arr;
-          }
-          return 0;
-        }
-      }
+      dest_ek = pipeline_type_kind_ord_at(arena, dest_elem);
     }
-    store_sz = leaf_esz;
-    if (store_sz != 1 && store_sz != 2 && store_sz != 4 && store_sz != 8) {
-      store_sz = 4;
+    inner = 0;
+    if (dest_ek == 10) {
+      inner = pipeline_type_elem_ref_at(arena, dest_elem);
     }
-    ai = 0;
-    while (ai < n_arr && ai < 1024) {
-      unsafe {
-        elem_ref = pipeline_expr_array_lit_elem_ref(arena, init_ref, ai);
-      }
-      if (elem_ref == 0) {
-        ai = ai + 1;
-        continue;
-      }
-      unsafe {
-        ko = pipeline_expr_kind_ord_at(arena, elem_ref);
-      }
-      if (ko == 46) {
-        rc = pipeline_asm_emit_array_lit_flat_elf_c(arena, elf_ctx, elem_ref, ctx, ta, stack_slot_off, leaf_esz, flat_i);
-        if (rc != 0) {
-          return 0 - 1;
-        }
-        ai = ai + 1;
-        continue;
-      }
-      if (leaf_esz > 8 || ko == 45) {
-        unsafe {
-          fi = flat_i[0];
-        }
-        if (ta == 1) {
-          elem_home = stack_slot_off + fi * leaf_esz;
-        } else {
-          elem_home = stack_slot_off - fi * leaf_esz;
-        }
-        if (elem_home < 0) {
-          return 0 - 1;
-        }
-        unsafe {
-          st = glue_emit_struct_type_let_init_elf_c(arena, elf_ctx, elem_ref, ctx, ta, 0, elem_home);
-        }
-        if (st == 0) {
-          unsafe {
-            fi = flat_i[0];
-            flat_i[0] = fi + 1;
-          }
-          ai = ai + 1;
-          continue;
-        }
-        if (st == 0 - 1) {
-          return 0 - 1;
-        }
-      }
-      unsafe {
-        rc = backend_enc_lea_rbp_to_rax_arch(elf_ctx, stack_slot_off, ta);
-      }
-      if (rc != 0) {
-        return 0 - 1;
-      }
-      unsafe {
-        rc = backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta);
-      }
-      if (rc != 0) {
-        return 0 - 1;
-      }
-      unsafe {
-        may_clobber = glue_expr_emit_may_clobber_rbx_elf_c(arena, elem_ref);
-        rc = glue_array_lit_emit_scalar_elem_to_rax_elf_c(arena, elf_ctx, init_ref, elem_ref, ctx, ta, leaf_esz);
-      }
-      if (rc != 0) {
-        return 0 - 1;
-      }
-      if (may_clobber != 0) {
-        unsafe {
-          rc = backend_enc_push_rax_arch(elf_ctx, ta);
-        }
-        if (rc != 0) {
-          return 0 - 1;
-        }
-        unsafe {
-          rc = backend_enc_lea_rbp_to_rax_arch(elf_ctx, stack_slot_off, ta);
-        }
-        if (rc != 0) {
-          return 0 - 1;
-        }
-        unsafe {
-          rc = backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta);
-        }
-        if (rc != 0) {
-          return 0 - 1;
-        }
-        unsafe {
-          rc = backend_enc_pop_rax_arch(elf_ctx, ta);
-        }
-        if (rc != 0) {
-          return 0 - 1;
-        }
-      }
-      unsafe {
-        fi = flat_i[0];
-        rc = backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, fi * leaf_esz, store_sz, ta);
-      }
-      if (rc != 0) {
-        return 0 - 1;
-      }
-      unsafe {
-        fi = flat_i[0];
-        flat_i[0] = fi + 1;
-      }
-      ai = ai + 1;
+    inner_k = 0;
+    if (inner > 0) {
+      inner_k = pipeline_type_kind_ord_at(arena, inner);
     }
-    return 0;
+    if (inner_k == 11) {
+      return pipeline_asm_emit_array_lit_flat_slice_rows_elf_c(
+          arena, elf_ctx, init_ref, ctx, ta, stack_slot_off, leaf_esz, flat_i, dest_elem);
+    }
+    return pipeline_asm_emit_array_lit_flat_scalar_elf_c(
+        arena, elf_ctx, init_ref, ctx, ta, stack_slot_off, leaf_esz, flat_i);
   }
 }
