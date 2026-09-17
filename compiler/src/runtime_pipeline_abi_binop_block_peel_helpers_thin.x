@@ -1,10 +1,10 @@
 // Thin pure: binop_block_peel HELPERS leaf (transparent EXPR_BLOCK peel only).
 // G.7: body MUST match glue_expr_block_transparent_value_ref_at in
 // runtime_pipeline_abi.x / runtime_pipeline_abi_binop_block_peel_thin.x.
-// ensure: pipeline_abi_inject_binop_block_peel_thin dispatches this on LINUX.
-// wave417: LINUX PREFER first-export-only (full tip -c T001/XT001 misattr;
-//   peel_e1 -c green ~3294B). MACOS still full thin PREFER.
-//   Remaining peel exports tip reinject still BAN on LINUX.
+// ensure: pipeline_abi_inject_binop_block_peel_thin dispatches this on LINUX
+//   first; then binop_block_peel_rest_thin (may_clobber) — wave422.
+// wave417/422: LINUX PREFER transparent helpers; may_clobber via rest thin.
+//   Middle three tip BAN. MACOS still full thin PREFER.
 // PLATFORM: SHARED freestanding asm emit · LINUX gold · MACOS.
 
 export extern function pipeline_expr_kind_ord_at(arena: *u8, expr_ref: i32): i32;
