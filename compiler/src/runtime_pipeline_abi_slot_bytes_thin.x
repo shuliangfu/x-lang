@@ -1,4 +1,4 @@
-// Thin pure override: asm_local_slot_bytes NL-04 dep-max product entry.
+// Thin pure: slot_bytes FULL leaf (helpers + asm_local_slot_bytes).
 // G.7: bodies MUST match pipe_slot_bytes_named_in_mod /
 // pipe_local_slot_bytes_mod / asm_fixed_array_total_bytes_mod /
 // asm_local_slot_bytes in runtime_pipeline_abi.x (same exported symbol).
@@ -7,11 +7,11 @@
 // PageMmapHeap) — freestanding fs smoke exit=5. Seed-first merge was
 // tried and dropped driver_diag on Ubuntu GNU ld; this strong thin
 // first-wins ld -r over WEAK pure without reordering hybrid.
-// ensure injects via pipeline_abi_inject_slot_bytes_thin.
-// wave400: MACOS PREFER / LINUX hard-skip BAN tip reinject.
-//   Ubuntu tip -c/-E full file T001/XT001@asm_local_slot_bytes MISATTRIBUTED —
-//   minimal pipe_local+asm_local -c green; root = LINUX typeck/arena on
-//   full leaf. Split deferred.
+// ensure: inject_slot_bytes_thin injects THIS on MACOS; LINUX injects
+//   slot_bytes_helpers_thin only (see wave415).
+// wave400/415: MACOS PREFER full; LINUX PREFER helpers-only.
+//   Ubuntu full tip T001@asm_local MISATTRIBUTED; helpers -c green;
+//   asm_local tip reinject still BAN on LINUX.
 // PLATFORM: SHARED freestanding slot sizing · LINUX gold · MACOS co-path.
 
 export extern function pipeline_type_named_name_into(arena: *u8, type_ref: i32, out: *u8): i32;
