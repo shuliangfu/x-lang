@@ -3,8 +3,8 @@
 // runtime_pipeline_abi.x / runtime_pipeline_abi_binop_block_peel_thin.x.
 // ensure: pipeline_abi_inject_binop_block_peel_thin dispatches this on LINUX
 //   first; then binop_block_peel_rest_thin (may_clobber) — wave422.
-// wave417/422: LINUX PREFER transparent helpers; may_clobber via rest thin.
-//   Middle three tip BAN. MACOS still full thin PREFER.
+// wave417/422/423: LINUX PREFER transparent; may_clobber+load_to_rbx via rest.
+//   load/index empty .o BAN. MACOS still full thin PREFER.
 // PLATFORM: SHARED freestanding asm emit · LINUX gold · MACOS.
 
 export extern function pipeline_expr_kind_ord_at(arena: *u8, expr_ref: i32): i32;
