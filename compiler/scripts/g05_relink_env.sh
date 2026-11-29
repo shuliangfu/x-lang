@@ -5612,6 +5612,19 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
     build_asm/selfhost_pabi/struct_let_init_a64.o \
     "_glue_emit_struct_type_let_init_elf_c" \
     "struct let init"
+  # s299: SHARED SIMD @shuffle/@select lane writers. Official
+  # _g05_pure_overlay of src/asm/simd_at_call_inline_a64.x is in the
+  # Linux tip-cold _PABI_TIP_PEEL block and was not built on Darwin.
+  # Darwin sidecar struct_let_init_a64.o references those two faces;
+  # pabi_weak lacks T. Rebuild the same overlay and prepend to
+  # _PABI_SELFHOST. Do not prepend leftover simd_at_call_a64.o.
+  # PLATFORM: MACOS|DARWIN.
+  _g05_pure_overlay src/asm/simd_at_call_inline_a64.x \
+    build_asm/selfhost_pabi/simd_at_call_inline.o \
+    pipeline_asm_simd_try_inline_shuffle_call_elf_c
+  if [ -n "$_G05_PO_OUT" ]; then
+    _PABI_SELFHOST="$_G05_PO_OUT $_PABI_SELFHOST"
+  fi
   # w2060: AAPCS64 >16B param home. Leftover copies from the stack (SysV
   # MEMORY); tip callers pass a GP pointer. Thin homes byref. PLATFORM: MACOS|DARWIN.
   g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_arm64_param_home_thin.x \
