@@ -1016,7 +1016,9 @@ fi
 # authority (no typool typool-duplicate typool typool-strong T); typool typool-do typool typool-not typool typool-reintroduce
 # obsolete -multiply_defined. typool typool-Dedup typool typool-same typool typool-path typool typool-listed typool typool-twice
 # (typool typool typool-wrong typool typool-basename typool typool-guard typool typool-on typool typool-field_cap typool typool-etc.).
-# typool typool-Weaken typool typool-loser typool typool-strong T so LINK_WINNERS (else typool typool-first typool typool-in typool typool-bag) typool typool-wins.
+# typool typool-Demote typool typool-loser typool typool-external typool typool-defs typool typool-via typool typool-redefine-sym
+# typool typool-(Darwin llvm-objcopy --weaken typool typool-often typool typool-leaves T that typool typool-pure-ld typool typool-still typool typool-treats typool typool-as typool typool-duplicate typool typool-; typool typool-official typool typool-form typool typool-is typool typool-redefine-sym typool typool-so typool typool-the typool typool-keeper typool typool-is typool typool-sole typool typool-strong).
+# LINK_WINNERS (else typool typool-first typool typool-strong typool typool-in typool typool-bag) typool typool-wins.
 # PLATFORM: MACOS|DARWIN · no FORCE_CC.
 if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
   _s295_oc=""
@@ -1069,7 +1071,7 @@ for pair in winners_s.split():
     except OSError:
         want[sym] = path
 
-def strong_t(path):
+def external_defs(path):
     names = []
     try:
         out = subprocess.check_output(["nm", "-m", path], stderr=subprocess.DEVNULL, text=True, errors="replace")
@@ -1078,61 +1080,75 @@ def strong_t(path):
     for line in out.splitlines():
         if "undefined" in line:
             continue
-        if "weak" in line:
-            continue
         if " external " not in line:
             continue
-        # typool typool-last typool typool-token typool typool-is typool typool-the typool typool-symbol typool typool-
         parts = line.split()
         if not parts:
             continue
-        sym = parts[-1]
-        if not sym.startswith("_"):
+        typool_sym = parts[-1]
+        if not typool_sym.startswith("_"):
             continue
-        names.append(sym)
+        if typool_sym.endswith("__s295_loser"):
+            continue
+        is_strong = "weak" not in line
+        names.append((typool_sym, is_strong))
     return names
 
-# typool typool-first typool typool-strong typool typool-provider typool typool-per typool typool-sym typool typool-
-first = {}
+# typool typool-providers typool typool-include typool typool-strong typool typool-and typool typool-weak typool typool-external typool typool-so typool typool-a typool typool-prior typool typool---weaken typool typool-leftover typool typool-is typool typool-still typool typool-demoted typool typool-
+first_strong = {}
+first_any = {}
 providers = defaultdict(list)
 for o in objs:
     try:
         rp = os.path.realpath(o)
     except OSError:
         rp = o
-    for sym in strong_t(o):
-        providers[sym].append((o, rp))
-        if sym not in first:
-            first[sym] = rp
+    for typool_sym, is_strong in external_defs(o):
+        providers[typool_sym].append((o, rp, is_strong))
+        if typool_sym not in first_any:
+            first_any[typool_sym] = rp
+        if is_strong and typool_sym not in first_strong:
+            first_strong[typool_sym] = rp
 
-weaken_n = 0
-need_oc = []
-for sym, provs in providers.items():
-    rps = {rp for _, rp in provs}
+need_by_file = defaultdict(list)
+for typool_sym, provs in providers.items():
+    rps = {rp for _, rp, _ in provs}
     if len(rps) < 2:
         continue
-    keeper = want.get(sym, first.get(sym))
-    # typool typool-if typool typool-named typool typool-winner typool typool-is typool typool-not typool typool-a typool typool-strong typool typool-provider typool typool-, typool typool-keep typool typool-first typool typool-
+    keeper = want.get(typool_sym)
     if keeper not in rps:
-        keeper = first.get(sym)
-    for o, rp in provs:
+        keeper = first_strong.get(typool_sym, first_any.get(typool_sym))
+    for o, rp, _ in provs:
         if rp == keeper:
             continue
-        need_oc.append((o, sym))
+        need_by_file[o].append(typool_sym)
 
-if need_oc and not oc:
-    print("g05_relink_xlang: ERROR s295 Darwin G.7 typool typool-needs typool typool-objcopy typool typool-to typool typool-weaken typool typool-%d typool typool-loser typool typool-strong T" % len(need_oc), file=sys.stderr)
+if need_by_file and not oc:
+    nneed = sum(len(v) for v in need_by_file.values())
+    print("g05_relink_xlang: ERROR s295 Darwin G.7 typool typool-needs typool typool-objcopy typool typool-to typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s)" % nneed, file=sys.stderr)
     sys.exit(1)
 
-for o, sym in need_oc:
-    r = subprocess.run([oc, "--weaken-symbol=" + sym, o], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if r.returncode == 0:
-        weaken_n += 1
-    else:
-        print("g05_relink_xlang: WARN s295 typool typool-weaken typool typool-%s typool typool-on typool typool-%s typool typool-failed" % (sym, o), file=sys.stderr)
+demote_n = 0
+for o, typool_syms in need_by_file.items():
+    uniq = []
+    seen_s = set()
+    for typool_sym in typool_syms:
+        if typool_sym in seen_s:
+            continue
+        seen_s.add(typool_sym)
+        uniq.append(typool_sym)
+    cmd = [oc]
+    for typool_sym in uniq:
+        cmd.append("--redefine-sym=" + typool_sym + "=" + typool_sym + "__s295_loser")
+    cmd.append(o)
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    if r.returncode != 0:
+        print("g05_relink_xlang: ERROR s295 typool typool-demote typool typool-via typool typool-redefine-sym typool typool-failed typool typool-on typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (o, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
+        sys.exit(1)
+    demote_n += len(uniq)
 
-if weaken_n or dropped:
-    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-weaken typool typool-%d typool typool-loser typool typool-strong T)" % (dropped, weaken_n), file=sys.stderr)
+if demote_n or dropped:
+    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s) typool typool-via typool typool-redefine-sym)" % (dropped, demote_n), file=sys.stderr)
 
 if not objs:
     print("g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-dedup", file=sys.stderr)
