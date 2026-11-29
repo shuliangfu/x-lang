@@ -1011,6 +1011,143 @@ fi
 # shellcheck disable=SC1091
 . scripts/bootstrap_nostdlib_shared.sh
 
+# s295: typool typool-shown official Darwin pure-ld typool typool-failed on 85
+# typool typool-duplicate typool typool-strong T. G.7 typool typool-requires typool typool-single
+# authority (no typool typool-duplicate typool typool-strong T); typool typool-do typool typool-not typool typool-reintroduce
+# obsolete -multiply_defined. typool typool-Dedup typool typool-same typool typool-path typool typool-listed typool typool-twice
+# (typool typool typool-wrong typool typool-basename typool typool-guard typool typool-on typool typool-field_cap typool typool-etc.).
+# typool typool-Weaken typool typool-loser typool typool-strong T so LINK_WINNERS (else typool typool-first typool typool-in typool typool-bag) typool typool-wins.
+# PLATFORM: MACOS|DARWIN · no FORCE_CC.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  _s295_oc=""
+  if [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+  elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/usr/local/opt/llvm/bin/llvm-objcopy
+  elif command -v llvm-objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v llvm-objcopy)
+  elif command -v objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v objcopy)
+  fi
+  _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" <<'PYEOF'
+import os, subprocess, sys
+from collections import defaultdict
+
+objs_in = [o for o in sys.argv[1].split() if o]
+winners_s = sys.argv[2] if len(sys.argv) > 2 else ""
+oc = sys.argv[3] if len(sys.argv) > 3 else ""
+
+# typool typool-dedup typool typool-same typool typool-realpath typool typool-; typool typool-keep typool typool-first typool typool-
+seen = set()
+objs = []
+dropped = 0
+for o in objs_in:
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    if rp in seen:
+        dropped += 1
+        continue
+    seen.add(rp)
+    objs.append(o)
+if dropped:
+    print("g05_relink_xlang: s295 Darwin G.7 dedup dropped %d typool typool-duplicate typool typool-path(s)" % dropped, file=sys.stderr)
+
+# typool typool-WINNERS typool typool-sym typool typool--> typool typool-winner typool typool-realpath typool typool-
+want = {}
+for pair in winners_s.split():
+    if "=" not in pair:
+        continue
+    sym, _, path = pair.partition("=")
+    if not sym or not path:
+        continue
+    if not sym.startswith("_"):
+        sym = "_" + sym
+    try:
+        want[sym] = os.path.realpath(path)
+    except OSError:
+        want[sym] = path
+
+def strong_t(path):
+    names = []
+    try:
+        out = subprocess.check_output(["nm", "-m", path], stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except (OSError, subprocess.CalledProcessError):
+        return names
+    for line in out.splitlines():
+        if "undefined" in line:
+            continue
+        if "weak" in line:
+            continue
+        if " external " not in line:
+            continue
+        # typool typool-last typool typool-token typool typool-is typool typool-the typool typool-symbol typool typool-
+        parts = line.split()
+        if not parts:
+            continue
+        sym = parts[-1]
+        if not sym.startswith("_"):
+            continue
+        names.append(sym)
+    return names
+
+# typool typool-first typool typool-strong typool typool-provider typool typool-per typool typool-sym typool typool-
+first = {}
+providers = defaultdict(list)
+for o in objs:
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    for sym in strong_t(o):
+        providers[sym].append((o, rp))
+        if sym not in first:
+            first[sym] = rp
+
+weaken_n = 0
+need_oc = []
+for sym, provs in providers.items():
+    rps = {rp for _, rp in provs}
+    if len(rps) < 2:
+        continue
+    keeper = want.get(sym, first.get(sym))
+    # typool typool-if typool typool-named typool typool-winner typool typool-is typool typool-not typool typool-a typool typool-strong typool typool-provider typool typool-, typool typool-keep typool typool-first typool typool-
+    if keeper not in rps:
+        keeper = first.get(sym)
+    for o, rp in provs:
+        if rp == keeper:
+            continue
+        need_oc.append((o, sym))
+
+if need_oc and not oc:
+    print("g05_relink_xlang: ERROR s295 Darwin G.7 typool typool-needs typool typool-objcopy typool typool-to typool typool-weaken typool typool-%d typool typool-loser typool typool-strong T" % len(need_oc), file=sys.stderr)
+    sys.exit(1)
+
+for o, sym in need_oc:
+    r = subprocess.run([oc, "--weaken-symbol=" + sym, o], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if r.returncode == 0:
+        weaken_n += 1
+    else:
+        print("g05_relink_xlang: WARN s295 typool typool-weaken typool typool-%s typool typool-on typool typool-%s typool typool-failed" % (sym, o), file=sys.stderr)
+
+if weaken_n or dropped:
+    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-weaken typool typool-%d typool typool-loser typool typool-strong T)" % (dropped, weaken_n), file=sys.stderr)
+
+if not objs:
+    print("g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-dedup", file=sys.stderr)
+    sys.exit(1)
+print(" ".join(objs))
+PYEOF
+) || exit 1
+  if [ -z "$_s295_new" ]; then
+    echo "g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-G.7" >&2
+    exit 1
+  fi
+  OBJS="$_s295_new"
+  unset _s295_oc _s295_new
+fi
+
 n_objs=$(printf '%s\n' "$OBJS" | wc -w | tr -d ' ')
 
 # w2060: snapshot this stage's compiler before the link replaces it. The two
