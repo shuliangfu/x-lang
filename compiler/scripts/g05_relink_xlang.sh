@@ -1032,7 +1032,7 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
     _s295_oc=$(command -v objcopy)
   fi
   _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" <<'PYEOF'
-import hashlib, os, subprocess, sys
+import hashlib, os, shutil, subprocess, sys
 from collections import defaultdict
 
 objs_in = [o for o in sys.argv[1].split() if o]
@@ -1141,7 +1141,15 @@ if need_by_file and not oc:
     print("g05_relink_xlang: ERROR s295 Darwin G.7 typool typool-needs typool typool-objcopy typool typool-to typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s)" % nneed, file=sys.stderr)
     sys.exit(1)
 
+# typool typool-Demote typool typool-on typool typool-sidecar typool typool-copies typool typool-only typool typool-; typool typool-do typool typool-not typool typool-mutate typool typool-live typool typool-.o typool typool-files typool typool-in typool typool-place typool typool-
+# typool typool-(typool typool typool-shown typool typool-in-place typool typool-redefine typool typool-broke typool typool-official typool typool-cg002 typool typool-nm typool typool-gate typool typool-on typool typool-_arm64_enc_addsub_sp_imm_chunks typool typool-so typool typool-the typool typool-override typool typool-was typool typool-not typool typool-prepended typool typool-→ typool typool-undef).
+g7dir = "build_asm/g05_s295_g7"
+if os.path.isdir(g7dir):
+    shutil.rmtree(g7dir)
+os.makedirs(g7dir, exist_ok=True)
+
 demote_n = 0
+replaced = {}
 for o, pairs in need_by_file.items():
     uniq = []
     seen_s = set()
@@ -1150,18 +1158,28 @@ for o, pairs in need_by_file.items():
             continue
         seen_s.add(old)
         uniq.append((old, new))
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    side = os.path.join(g7dir, hashlib.md5(rp.encode()).hexdigest()[:12] + "_" + os.path.basename(o))
+    shutil.copy2(o, side)
     cmd = [oc]
     for old, new in uniq:
         cmd.append("--redefine-sym=" + old + "=" + new)
-    cmd.append(o)
+    cmd.append(side)
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
     if r.returncode != 0:
-        print("g05_relink_xlang: ERROR s295 typool typool-demote typool typool-via typool typool-redefine-sym typool typool-failed typool typool-on typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (o, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
+        print("g05_relink_xlang: ERROR s295 typool typool-demote typool typool-via typool typool-redefine-sym typool typool-failed typool typool-on typool typool-sidecar typool typool-%s typool typool-from typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (side, o, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
         sys.exit(1)
+    replaced[o] = side
     demote_n += len(uniq)
 
+if replaced:
+    objs = [replaced.get(o, o) for o in objs]
+
 if demote_n or dropped:
-    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s) typool typool-via typool typool-redefine-sym)" % (dropped, demote_n), file=sys.stderr)
+    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s) typool typool-via typool typool-redefine-sym typool typool-on typool typool-sidecar typool typool-copies)" % (dropped, demote_n), file=sys.stderr)
 
 if not objs:
     print("g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-dedup", file=sys.stderr)

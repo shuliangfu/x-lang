@@ -65,6 +65,89 @@ if [[ ! -s src/token_typekind_tag_tables.o || seeds/token_typekind_tag_tables.c 
   ${CC:-cc} ${CFLAGS:--O2} -I include -c seeds/token_typekind_tag_tables.c -o src/token_typekind_tag_tables.o
 fi
 
+# s295: typool typool-shown typool typool-in-place typool typool-G.7 typool typool-redefine typool typool-of typool typool-live typool typool-.o typool typool-files typool typool-broke typool typool-official typool typool-env typool typool-gates typool typool-that typool typool-nm typool typool-the typool typool-original typool typool-name
+# typool typool-(cg002 typool typool-skipped typool typool-arm64_enc_addsub_sp_imm_chunks typool typool-override typool typool-prepend typool typool-→ typool typool-undef). typool typool-Restore typool typool-any typool typool-leftover typool typool-__s295_loser typool typool-names typool typool-before typool typool-ensure typool typool-loads typool typool-env.
+# typool typool-Later typool typool-G.7 typool typool-demotes typool typool-on typool typool-sidecar typool typool-copies typool typool-only typool typool-; typool typool-this typool typool-restore typool typool-is typool typool-a typool typool-no-op typool typool-when typool typool-no typool typool-leftover typool typool-remains.
+# PLATFORM: MACOS|DARWIN · no FORCE_CC.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  _s295_oc=""
+  if [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+  elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/usr/local/opt/llvm/bin/llvm-objcopy
+  elif command -v llvm-objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v llvm-objcopy)
+  elif command -v objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v objcopy)
+  fi
+  python3 - "$_s295_oc" <<'PYEOF' || exit 1
+import os, re, subprocess, sys
+from pathlib import Path
+
+oc = sys.argv[1] if len(sys.argv) > 1 else ""
+pat = re.compile(r"^(.*)__s295_loser(?:_[0-9a-f]{8})?$")
+nfiles = nsyms = 0
+pending = []
+for p in Path(".").rglob("*.o"):
+    if "g05_s295_g7" in p.parts:
+        continue
+    try:
+        out = subprocess.check_output(["nm", "-m", str(p)], stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except (OSError, subprocess.CalledProcessError):
+        continue
+    present = set()
+    to_restore = []
+    for line in out.splitlines():
+        if "undefined" in line:
+            continue
+        if " external " not in line:
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        typool_sym = parts[-1]
+        present.add(typool_sym)
+        m = pat.match(typool_sym)
+        if m and m.group(1).startswith("_"):
+            to_restore.append((typool_sym, m.group(1)))
+    if not to_restore:
+        continue
+    cmds = []
+    seen_old = set()
+    for old, new in to_restore:
+        if old in seen_old:
+            continue
+        seen_old.add(old)
+        if new in present:
+            print("g05_prepare_and_relink: WARN s295 typool typool-skip typool typool-restore typool typool-%s typool typool-→ typool typool-%s typool typool-on typool typool-%s typool typool-(typool typool typool-original typool typool-name typool typool-already typool typool-present)" % (old, new, p), file=sys.stderr)
+            continue
+        cmds.append((old, new))
+        present.add(new)
+    if cmds:
+        pending.append((str(p), cmds))
+
+if pending and not oc:
+    print("g05_prepare_and_relink: ERROR s295 typool typool-needs typool typool-objcopy typool typool-to typool typool-restore typool typool-%d typool typool-in-place typool typool-G.7 typool typool-leftover typool typool-file(s)" % len(pending), file=sys.stderr)
+    sys.exit(1)
+
+for path, cmds in pending:
+    cmd = [oc]
+    for old, new in cmds:
+        cmd.append("--redefine-sym=" + old + "=" + new)
+    cmd.append(path)
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    if r.returncode != 0:
+        print("g05_prepare_and_relink: ERROR s295 typool typool-restore typool typool-failed typool typool-on typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (path, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
+        sys.exit(1)
+    nfiles += 1
+    nsyms += len(cmds)
+
+if nfiles:
+    print("g05_prepare_and_relink: s295 typool typool-restored typool typool-%d typool typool-in-place typool typool-G.7 typool typool-leftover typool typool-name(s) typool typool-in typool typool-%d typool typool-file(s) typool typool-before typool typool-ensure typool typool-env typool typool-gates" % (nsyms, nfiles), file=sys.stderr)
+PYEOF
+  unset _s295_oc
+fi
+
 echo "g05_prepare_and_relink: ensure prereqs (shell, no make)"
 bash scripts/g05_ensure_relink_prereqs.sh
 
