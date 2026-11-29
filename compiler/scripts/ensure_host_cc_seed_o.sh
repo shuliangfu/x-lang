@@ -22051,7 +22051,17 @@ pipeline_abi_inject_thin_leaf() {
     log "pipeline_abi ${tag} inject skip: Windows leftover PE cannot -E tip thins; keep $o"
     return 0
   fi
-  if [ -x ./xlang_asm ]; then
+  # s298: Darwin pin-egg first for the -E fallback (class s297 / note743t).
+  # A hanging product -E has no timeout here and must not pin official
+  # ensure. Do not use ./bootstrap_xlangc (hanging product twin).
+  # PLATFORM: MACOS.
+  _tl_os="$(uname -s 2>/dev/null | tr "[:upper:]" "[:lower:]")"
+  _tl_arch="$(uname -m 2>/dev/null)"
+  case "$_tl_os" in darwin) _tl_os=darwin ;; *) _tl_os="" ;; esac
+  case "$_tl_arch" in x86_64|amd64) _tl_arch=x86_64 ;; arm64|aarch64) _tl_arch=arm64 ;; *) _tl_arch="" ;; esac
+  if [ "$_tl_os" = "darwin" ] && [ -n "$_tl_arch" ]     && [ -x "seeds/bootstrap_xlangc.${_tl_os}.${_tl_arch}" ]; then
+    xlang_bin="seeds/bootstrap_xlangc.${_tl_os}.${_tl_arch}"
+  elif [ -x ./xlang_asm ]; then
     xlang_bin=./xlang_asm
   elif [ -x ./xlang ]; then
     xlang_bin=./xlang
