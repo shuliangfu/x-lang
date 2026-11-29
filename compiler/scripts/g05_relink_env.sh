@@ -2104,6 +2104,7 @@ _G05_W234_FV_MALLOC=""
 _G05_S300_FVWRAP=""
 _G05_S301_WANTEXE=""
 _G05_S302_REACHCLR=""
+_G05_S303_EMITORD=""
 _G05_W235_PPDIR=""
 _G05_W236_DIAGAP=""
 _G05_W237_NEXTTOK=""
@@ -2873,6 +2874,38 @@ if [ -x ./xlang_asm ]; then
       echo "g05_relink_env: WARNING s302 wpo_reach_clear host-cc twin did not build" >&2
     fi
     unset _g05_rclr_c _g05_rclr_o
+  fi
+  # s303: official pipeline_asm_wpo_pgo_emit_order_prepare typool typool-correct
+  # increments fi in both emit-order loops; the landed asm_wpo_thin.o
+  # body drops fi = fi + 1 in the first loop (sample 605 in official
+  # run / -backend asm -c after the s302 reach_clear keeper). Official
+  # source and Nov 7 keep the increments. Host-cc twin leas the same
+  # Darwin Lxml slots as the s249 / s302 twins so it shares the live
+  # tables. Do not rebuild the whole thin via pin-egg (different Lxml
+  # cookie / short names). Do not unwind s285. Darwin-only;
+  # LINK_WINNERS first-wins.
+  _G05_S303_EMITORD=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_eord_c=src/runtime_pipeline_abi_asm_wpo_pgo_emit_order_prepare_thin.c
+    _g05_eord_o=build_asm/selfhost_pabi/wpo_pgo_emit_order_prepare_hostcc.o
+    if [ -f "$_g05_eord_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_eord_o}.tmp.o" "$_g05_eord_c" 2>/tmp/g05_s303_eord.err; then
+        if nm "${_g05_eord_o}.tmp.o" 2>/dev/null              | grep -qE ' T _pipeline_asm_wpo_pgo_emit_order_prepare$'; then
+          mv -f "${_g05_eord_o}.tmp.o" "$_g05_eord_o"
+          _G05_S303_EMITORD="$_g05_eord_o"
+          echo "g05_relink_env: s303 host-cc pipeline_asm_wpo_pgo_emit_order_prepare (.c)" >&2
+        else
+          rm -f "${_g05_eord_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S303_EMITORD" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_wpo_pgo_emit_order_prepare=$_G05_S303_EMITORD"
+    else
+      echo "g05_relink_env: WARNING s303 wpo_pgo_emit_order_prepare host-cc twin did not build" >&2
+    fi
+    unset _g05_eord_c _g05_eord_o
   fi
   # DIG s235: Win tip -c hang — tipU parse_directive_into compiles
   # `else { break; }` after !pp_is_ws as jmp-to-while-head (spin on
@@ -8716,7 +8749,7 @@ _X_FRONTEND="parser_x.o ${_G05_LEXER_X_O:-lexer_x.o} ${_G05_TYPECK_X_O:-typeck_x
 # s280: emit_eof thin AFTER commit (new T; PE-patch wires typool pos>=len arm).
 # First-wins still applies per-symbol. PLATFORM: WINDOWS Soft Cap order.
 : "${_G05_W280_EMITEOF:=}"
-_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
+_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
 
 # 最终链接 obj 序（与 make g05-export-relink 一致）
 # ast_gen2.o: in LEGACY mode, append at link END (mirrors Makefile xlang-c LEGACY L2501
