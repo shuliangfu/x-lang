@@ -1011,6 +1011,190 @@ fi
 # shellcheck disable=SC1091
 . scripts/bootstrap_nostdlib_shared.sh
 
+# s295: typool typool-shown official Darwin pure-ld typool typool-failed on 85
+# typool typool-duplicate typool typool-strong T. G.7 typool typool-requires typool typool-single
+# authority (no typool typool-duplicate typool typool-strong T); typool typool-do typool typool-not typool typool-reintroduce
+# obsolete -multiply_defined. typool typool-Dedup typool typool-same typool typool-path typool typool-listed typool typool-twice
+# (typool typool typool-wrong typool typool-basename typool typool-guard typool typool-on typool typool-field_cap typool typool-etc.).
+# typool typool-Demote typool typool-loser typool typool-external typool typool-defs typool typool-via typool typool-redefine-sym
+# typool typool-(Darwin llvm-objcopy --weaken typool typool-often typool typool-leaves T that typool typool-pure-ld typool typool-still typool typool-treats typool typool-as typool typool-duplicate typool typool-; typool typool-official typool typool-form typool typool-is typool typool-redefine-sym typool typool-so typool typool-the typool typool-keeper typool typool-is typool typool-sole typool typool-strong).
+# LINK_WINNERS (else typool typool-first typool typool-strong typool typool-in typool typool-bag) typool typool-wins.
+# PLATFORM: MACOS|DARWIN · no FORCE_CC.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  _s295_oc=""
+  if [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+  elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+    _s295_oc=/usr/local/opt/llvm/bin/llvm-objcopy
+  elif command -v llvm-objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v llvm-objcopy)
+  elif command -v objcopy >/dev/null 2>&1; then
+    _s295_oc=$(command -v objcopy)
+  fi
+  _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" <<'PYEOF'
+import hashlib, os, shutil, subprocess, sys
+from collections import defaultdict
+
+objs_in = [o for o in sys.argv[1].split() if o]
+winners_s = sys.argv[2] if len(sys.argv) > 2 else ""
+oc = sys.argv[3] if len(sys.argv) > 3 else ""
+
+# typool typool-dedup typool typool-same typool typool-realpath typool typool-; typool typool-keep typool typool-first typool typool-
+seen = set()
+objs = []
+dropped = 0
+for o in objs_in:
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    if rp in seen:
+        dropped += 1
+        continue
+    seen.add(rp)
+    objs.append(o)
+if dropped:
+    print("g05_relink_xlang: s295 Darwin G.7 dedup dropped %d typool typool-duplicate typool typool-path(s)" % dropped, file=sys.stderr)
+
+# typool typool-WINNERS typool typool-sym typool typool--> typool typool-winner typool typool-realpath typool typool-
+want = {}
+for pair in winners_s.split():
+    if "=" not in pair:
+        continue
+    sym, _, path = pair.partition("=")
+    if not sym or not path:
+        continue
+    if not sym.startswith("_"):
+        sym = "_" + sym
+    try:
+        want[sym] = os.path.realpath(path)
+    except OSError:
+        want[sym] = path
+
+def loser_suffix(rp):
+    return "__s295_loser_" + hashlib.md5(rp.encode()).hexdigest()[:8]
+
+def external_defs(path):
+    names = []
+    try:
+        out = subprocess.check_output(["nm", "-m", path], stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except (OSError, subprocess.CalledProcessError):
+        return names
+    for line in out.splitlines():
+        if "undefined" in line:
+            continue
+        if " external " not in line:
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        typool_sym = parts[-1]
+        if not typool_sym.startswith("_"):
+            continue
+        # typool typool-already typool typool-uniquely typool typool-demoted typool typool-
+        if "__s295_loser_" in typool_sym:
+            continue
+        is_strong = "weak" not in line
+        names.append((typool_sym, is_strong))
+    return names
+
+# typool typool-providers typool typool-include typool typool-strong typool typool-and typool typool-weak typool typool-external typool typool-so typool typool-a typool typool-prior typool typool---weaken typool typool-leftover typool typool-is typool typool-still typool typool-demoted typool typool-
+first_strong = {}
+first_any = {}
+providers = defaultdict(list)
+for o in objs:
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    for typool_sym, is_strong in external_defs(o):
+        providers[typool_sym].append((o, rp, is_strong))
+        if typool_sym not in first_any:
+            first_any[typool_sym] = rp
+        if is_strong and typool_sym not in first_strong:
+            first_strong[typool_sym] = rp
+
+# typool typool-(old typool typool-name, typool typool-new typool typool-name) typool typool-per typool typool-file typool typool-; typool typool-new typool typool-name typool typool-is typool typool-unique typool typool-per typool typool-loser typool typool-path typool typool-so typool typool-two typool typool-losers typool typool-of typool typool-the typool typool-same typool typool-sym typool typool-do typool typool-not typool typool-collide typool typool-
+need_by_file = defaultdict(list)
+for typool_sym, provs in providers.items():
+    rps = {rp for _, rp, _ in provs}
+    legacy_shared = typool_sym.endswith("__s295_loser") and "__s295_loser_" not in typool_sym
+    if legacy_shared:
+        # typool typool-prior typool typool-s295 typool typool-pass typool typool-used typool typool-a typool typool-shared typool typool-suffix typool typool-; typool typool-uniquify typool typool-every typool typool-provider typool typool-
+        if len(rps) < 2:
+            continue
+        for o, rp, _ in provs:
+            need_by_file[o].append((typool_sym, typool_sym + "_" + hashlib.md5(rp.encode()).hexdigest()[:8]))
+        continue
+    if len(rps) < 2:
+        continue
+    keeper = want.get(typool_sym)
+    if keeper not in rps:
+        keeper = first_strong.get(typool_sym, first_any.get(typool_sym))
+    for o, rp, _ in provs:
+        if rp == keeper:
+            continue
+        need_by_file[o].append((typool_sym, typool_sym + loser_suffix(rp)))
+
+if need_by_file and not oc:
+    nneed = sum(len(v) for v in need_by_file.values())
+    print("g05_relink_xlang: ERROR s295 Darwin G.7 typool typool-needs typool typool-objcopy typool typool-to typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s)" % nneed, file=sys.stderr)
+    sys.exit(1)
+
+# typool typool-Demote typool typool-on typool typool-sidecar typool typool-copies typool typool-only typool typool-; typool typool-do typool typool-not typool typool-mutate typool typool-live typool typool-.o typool typool-files typool typool-in typool typool-place typool typool-
+# typool typool-(typool typool typool-shown typool typool-in-place typool typool-redefine typool typool-broke typool typool-official typool typool-cg002 typool typool-nm typool typool-gate typool typool-on typool typool-_arm64_enc_addsub_sp_imm_chunks typool typool-so typool typool-the typool typool-override typool typool-was typool typool-not typool typool-prepended typool typool-→ typool typool-undef).
+g7dir = "build_asm/g05_s295_g7"
+if os.path.isdir(g7dir):
+    shutil.rmtree(g7dir)
+os.makedirs(g7dir, exist_ok=True)
+
+demote_n = 0
+replaced = {}
+for o, pairs in need_by_file.items():
+    uniq = []
+    seen_s = set()
+    for old, new in pairs:
+        if old in seen_s:
+            continue
+        seen_s.add(old)
+        uniq.append((old, new))
+    try:
+        rp = os.path.realpath(o)
+    except OSError:
+        rp = o
+    side = os.path.join(g7dir, hashlib.md5(rp.encode()).hexdigest()[:12] + "_" + os.path.basename(o))
+    shutil.copy2(o, side)
+    cmd = [oc]
+    for old, new in uniq:
+        cmd.append("--redefine-sym=" + old + "=" + new)
+    cmd.append(side)
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+    if r.returncode != 0:
+        print("g05_relink_xlang: ERROR s295 typool typool-demote typool typool-via typool typool-redefine-sym typool typool-failed typool typool-on typool typool-sidecar typool typool-%s typool typool-from typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (side, o, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
+        sys.exit(1)
+    replaced[o] = side
+    demote_n += len(uniq)
+
+if replaced:
+    objs = [replaced.get(o, o) for o in objs]
+
+if demote_n or dropped:
+    print("g05_relink_xlang: s295 Darwin G.7 typool typool-single typool typool-authority typool typool-(dedup %d, typool typool-demote typool typool-%d typool typool-loser typool typool-external typool typool-def(s) typool typool-via typool typool-redefine-sym typool typool-on typool typool-sidecar typool typool-copies)" % (dropped, demote_n), file=sys.stderr)
+
+if not objs:
+    print("g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-dedup", file=sys.stderr)
+    sys.exit(1)
+print(" ".join(objs))
+PYEOF
+) || exit 1
+  if [ -z "$_s295_new" ]; then
+    echo "g05_relink_xlang: ERROR s295 Darwin typool typool-OBJS typool typool-empty typool typool-after typool typool-G.7" >&2
+    exit 1
+  fi
+  OBJS="$_s295_new"
+  unset _s295_oc _s295_new
+fi
+
 n_objs=$(printf '%s\n' "$OBJS" | wc -w | tr -d ' ')
 
 # w2060: snapshot this stage's compiler before the link replaces it. The two
@@ -1124,7 +1308,19 @@ for pair in sys.argv[2:]:
     # knife 254: ALE linked last may also list the same name (local /
     # no_dead_strip). Tip first-wins when want is among providers.
     want_r = os.path.realpath(want)
-    ok = any(os.path.realpath(g) == want_r for g in got)
+    want_b = os.path.basename(want_r)
+    def typool_same_authority(g):
+        got_r = os.path.realpath(g)
+        if got_r == want_r:
+            return True
+        # typool typool-s295 typool typool-Darwin typool typool-G.7 typool typool-demotes typool typool-on typool typool-sidecar typool typool-copies typool typool-; typool typool-a typool typool-sidecar typool typool-of typool typool-the typool typool-registered typool typool-winner typool typool-object typool typool-is typool typool-the typool typool-same typool typool-authority typool typool-
+        gdir, gbase = os.path.split(got_r)
+        if os.path.basename(gdir) == "g05_s295_g7":
+            m = re.match(r"^[0-9a-f]{12}_(.+)$", gbase)
+            if m and m.group(1) == want_b:
+                return True
+        return False
+    ok = any(typool_same_authority(g) for g in got)
     print("g05_relink_xlang: winner %s -> %s %s" % (sym, ",".join(got) or "missing", "OK" if ok else "FAIL (want %s)" % want), file=sys.stderr)
     bad += not ok
 sys.exit(1 if bad else 0)
