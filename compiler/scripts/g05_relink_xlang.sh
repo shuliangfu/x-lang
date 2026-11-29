@@ -1308,7 +1308,19 @@ for pair in sys.argv[2:]:
     # knife 254: ALE linked last may also list the same name (local /
     # no_dead_strip). Tip first-wins when want is among providers.
     want_r = os.path.realpath(want)
-    ok = any(os.path.realpath(g) == want_r for g in got)
+    want_b = os.path.basename(want_r)
+    def typool_same_authority(g):
+        got_r = os.path.realpath(g)
+        if got_r == want_r:
+            return True
+        # typool typool-s295 typool typool-Darwin typool typool-G.7 typool typool-demotes typool typool-on typool typool-sidecar typool typool-copies typool typool-; typool typool-a typool typool-sidecar typool typool-of typool typool-the typool typool-registered typool typool-winner typool typool-object typool typool-is typool typool-the typool typool-same typool typool-authority typool typool-
+        gdir, gbase = os.path.split(got_r)
+        if os.path.basename(gdir) == "g05_s295_g7":
+            m = re.match(r"^[0-9a-f]{12}_(.+)$", gbase)
+            if m and m.group(1) == want_b:
+                return True
+        return False
+    ok = any(typool_same_authority(g) for g in got)
     print("g05_relink_xlang: winner %s -> %s %s" % (sym, ",".join(got) or "missing", "OK" if ok else "FAIL (want %s)" % want), file=sys.stderr)
     bad += not ok
 sys.exit(1 if bad else 0)
