@@ -936,7 +936,10 @@ if [ "${XLANG_ELF_UNDEF_CAP_OVERLAY:-1}" = "1" ]; then
     _cap_egg="seeds/bootstrap_xlangc.${_cap_os}.${_cap_arch}"
   fi
   _cap_bins=""
-  if [ "$_cap_os" = "linux" ] && [ -n "$_cap_egg" ] && [ -x "$_cap_egg" ]; then
+  # s297: pin-egg first on Darwin too (same class as Linux note743t and
+  # Darwin _g05_pure_overlay / note743y.6.23). A hanging product -c must
+  # not pin official env-load before the pin-egg is tried. PLATFORM: MACOS.
+  if [ -n "$_cap_egg" ] && [ -x "$_cap_egg" ]; then
     _cap_bins="$_cap_egg"
   fi
   [ -x ./xlang ] && _cap_bins="$_cap_bins ./xlang"
@@ -944,9 +947,6 @@ if [ "${XLANG_ELF_UNDEF_CAP_OVERLAY:-1}" = "1" ]; then
   [ -x ./xlang.restored_1952 ] && _cap_bins="$_cap_bins ./xlang.restored_1952"
   [ -x ./bootstrap_xlangc ] && _cap_bins="$_cap_bins ./bootstrap_xlangc"
   [ -x ./xlang-c ] && _cap_bins="$_cap_bins ./xlang-c"
-  if [ "$_cap_os" != "linux" ] && [ -n "$_cap_egg" ] && [ -x "$_cap_egg" ]; then
-    _cap_bins="$_cap_bins $_cap_egg"
-  fi
   # 10.60: G05_SKIP_HOT_REBUILD — tiphead Cap soft Win PE cannot reliably
   # re-emit this thin (fork/CG pressure); keep prior_ok / existing T overlay.
   # PLATFORM: WINDOWS · PE isolate (also safe SHARED when SKIP_HOT).
@@ -4757,7 +4757,12 @@ if [ "$UNAME_S" = "Darwin" ]; then
   _dfca_s=_pipeline_asm_emit_expr_elf_for_call_args
   # knife 254 / 9.2: prefer ./xlang (last-known good) for mid-cold overlay;
   # xlang_asm is the relink output and may empty-body emit.
+  # s297: pin-egg first (class note743t / Darwin _g05_pure_overlay).
+  # PLATFORM: MACOS.
   _dfca_bins=""
+  _dfca_egg="seeds/bootstrap_xlangc.darwin.arm64"
+  [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _dfca_egg="seeds/bootstrap_xlangc.darwin.x86_64"
+  [ -x "$_dfca_egg" ] && _dfca_bins="$_dfca_bins $_dfca_egg"
   [ -x ./xlang ] && _dfca_bins="$_dfca_bins ./xlang"
   [ -x ./xlang_asm ] && _dfca_bins="$_dfca_bins ./xlang_asm"
   if [ ! -f "$_dfca_x" ] || [ -z "$_dfca_bins" ]; then
@@ -5281,13 +5286,18 @@ EOF
   _pps_x=src/runtime_pipeline_abi_param_ptr_slot_thin.x
   _pps_o=build_asm/selfhost_pabi/param_ptr_slot_a64.o
   # knife 254 / 9.2: prefer ./xlang over mid-cold xlang_asm (SEGV→crash log).
-  _pps_bin=""
-  if [ -x ./xlang ]; then _pps_bin=./xlang
-  elif [ -x ./xlang_asm ]; then _pps_bin=./xlang_asm
-  fi
-  if [ -f "$_pps_x" ] && [ -n "$_pps_bin" ]; then
+  # s297: pin-egg first (class note743t / Darwin _g05_pure_overlay) so a
+  # hanging product -c does not pin official env-load. PLATFORM: MACOS.
+  _pps_bins=""
+  _pps_egg="seeds/bootstrap_xlangc.darwin.arm64"
+  [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _pps_egg="seeds/bootstrap_xlangc.darwin.x86_64"
+  [ -x "$_pps_egg" ] && _pps_bins="$_pps_bins $_pps_egg"
+  [ -x ./xlang ] && _pps_bins="$_pps_bins ./xlang"
+  [ -x ./xlang_asm ] && _pps_bins="$_pps_bins ./xlang_asm"
+  if [ -f "$_pps_x" ] && [ -n "$_pps_bins" ]; then
     # w2060: always rebuild with the current product (see cimp below).
       rm -f "$_pps_o"
+      for _pps_bin in $_pps_bins; do
       for _pps_try in 1 2 3 4 5 6 7 8; do
         _pps_rc=0
         "$_pps_bin" -backend asm -c "$_pps_x" -o "$_pps_o.tmp.o" >/dev/null 2>&1 || _pps_rc=$?
@@ -5299,9 +5309,10 @@ EOF
         if [ "$_pps_rc" -eq 0 ] \
           && nm -m "$_pps_o.tmp.o" 2>/dev/null | grep -q 'external _w189_param_at_is_type_ptr$'; then
           mv -f "$_pps_o.tmp.o" "$_pps_o"
-          break
+          break 2
         fi
         rm -f "$_pps_o.tmp.o"
+      done
       done
   fi
   if [ -s "$_pps_o" ]; then
@@ -5357,24 +5368,35 @@ EOF
   _cimp_x=src/runtime_pipeline_abi_collect_imports_thin.x
   _cimp_o=build_asm/selfhost_pabi/cimp_a64.o
   # knife 254 / 9.2: prefer ./xlang over mid-cold xlang_asm.
-  _cimp_bin=""
-  if [ -x ./xlang ]; then _cimp_bin=./xlang
-  elif [ -x ./xlang_asm ]; then _cimp_bin=./xlang_asm
-  fi
-  if [ "$UNAME_S" = "Darwin" ] && [ -f "$_cimp_x" ] && [ -n "$_cimp_bin" ] \
+  # s297: pin-egg first (class note743t / Darwin _g05_pure_overlay).
+  # PLATFORM: MACOS.
+  _cimp_bins=""
+  _cimp_egg="seeds/bootstrap_xlangc.darwin.arm64"
+  [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _cimp_egg="seeds/bootstrap_xlangc.darwin.x86_64"
+  [ -x "$_cimp_egg" ] && _cimp_bins="$_cimp_bins $_cimp_egg"
+  [ -x ./xlang ] && _cimp_bins="$_cimp_bins ./xlang"
+  [ -x ./xlang_asm ] && _cimp_bins="$_cimp_bins ./xlang_asm"
+  if [ "$UNAME_S" = "Darwin" ] && [ -f "$_cimp_x" ] && [ -n "$_cimp_bins" ] \
     && [ -s build_asm/selfhost_pabi/pabi_weak.o ]; then
     # w2060: always rebuild (as on Windows). An mtime test kept objects
     # compiled by an earlier product whenever ./xlang_asm was restored with
     # an older mtime (cp -p), so a broken product's sidecars reached the link.
       rm -f "$_cimp_o"
+      _cimp_ok=0
+      _cimp_bin=""
+      for _cimp_bin in $_cimp_bins; do
       if XLANG_PREFER_ASM_O=1 "$_cimp_bin" -backend asm -c "$_cimp_x" -o "$_cimp_o.tmp.o" >/dev/null 2>&1 \
         && nm -m "$_cimp_o.tmp.o" 2>/dev/null | grep -v weak \
           | grep -q 'external _xlang_module_collect_imports_from_buf$' \
         && ! nm -u "$_cimp_o.tmp.o" 2>/dev/null | grep -qx '_lexer_init'; then
         mv -f "$_cimp_o.tmp.o" "$_cimp_o"
-      else
+        _cimp_ok=1
+        break
+      fi
         rm -f "$_cimp_o.tmp.o"
-        echo "g05_relink_env: $_cimp_x failed (Darwin cimp via $_cimp_bin)" >&2
+      done
+      if [ "$_cimp_ok" != "1" ]; then
+        echo "g05_relink_env: $_cimp_x failed (Darwin cimp via ${_cimp_bin:-none})" >&2
         exit 1
       fi
     _oc=""
@@ -5456,8 +5478,19 @@ EOF
       # knife256/10.2: Cap tip -c hollows export-extern FFI (no BR26). Prefer
       # restored_1952 compile vehicle for Cap leave thins; never FORCE_CC;
       # never install restored as tip. PLATFORM: MACOS tip cold.
+      # s297: pin-egg first (class note743t / Darwin _g05_pure_overlay) so a
+      # hanging product -c does not pin official env-load. PLATFORM: MACOS.
       _ts_ok=0
-      if [ -x ./xlang.restored_1952 ]; then
+      _ts_egg="seeds/bootstrap_xlangc.darwin.arm64"
+      [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _ts_egg="seeds/bootstrap_xlangc.darwin.x86_64"
+      if [ -x "$_ts_egg" ]; then
+        if XLANG_PREFER_ASM_O=1 "$_ts_egg" -backend asm -c "$_ts_x" -o "$_ts_o.tmp.o" >/dev/null 2>&1 \
+          && [ -s "$_ts_o.tmp.o" ]; then
+          echo "g05_relink_env: $_ts_x via pin-egg (Darwin $_ts_tag)" >&2
+          _ts_ok=1
+        fi
+      fi
+      if [ "$_ts_ok" != "1" ] && [ -x ./xlang.restored_1952 ]; then
         if XLANG_PREFER_ASM_O=1 ./xlang.restored_1952 -backend asm -c "$_ts_x" -o "$_ts_o.tmp.o" >/dev/null 2>&1 \
           && [ -s "$_ts_o.tmp.o" ]; then
           echo "g05_relink_env: $_ts_x via restored_1952 vehicle (Darwin $_ts_tag)" >&2
