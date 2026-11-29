@@ -1031,13 +1031,18 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
   elif command -v objcopy >/dev/null 2>&1; then
     _s295_oc=$(command -v objcopy)
   fi
-  _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" <<'PYEOF'
+  # s308: typool typool-post typool typool-G.7 typool typool-sidecar typool typool-retarget typool typool-script
+  # typool typool-(same 10.22 typool typool-spirit typool typool-: typool typool-same-TU typool typool-refs typool typool-to typool typool-a
+  # typool typool-LINK_WINNERS typool typool-short typool typool-name typool typool-must typool typool-not typool typool-stay typool typool-bound typool typool-to typool typool-the typool typool-loser typool typool-body typool typool-; typool typool-do typool typool-not typool typool-emit typool typool-a typool typool-second typool typool-strong typool typool-T typool typool-for typool typool-the typool typool-loser typool typool-or typool typool-short typool typool-name typool typool-; typool typool-do typool typool-not typool typool-unwind typool typool-G.7 typool typool-).
+  _s295_retarget=scripts/g05_darwin_g7_retarget_winners.py
+  _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" "$_s295_retarget" <<'PYEOF'
 import hashlib, os, shutil, subprocess, sys
 from collections import defaultdict
 
 objs_in = [o for o in sys.argv[1].split() if o]
 winners_s = sys.argv[2] if len(sys.argv) > 2 else ""
 oc = sys.argv[3] if len(sys.argv) > 3 else ""
+retarget_py = sys.argv[4] if len(sys.argv) > 4 else "scripts/g05_darwin_g7_retarget_winners.py"
 
 # typool typool-dedup typool typool-same typool typool-realpath typool typool-; typool typool-keep typool typool-first typool typool-
 seen = set()
@@ -1172,6 +1177,21 @@ for o, pairs in need_by_file.items():
     if r.returncode != 0:
         print("g05_relink_xlang: ERROR s295 typool typool-demote typool typool-via typool typool-redefine-sym typool typool-failed typool typool-on typool typool-sidecar typool typool-%s typool typool-from typool typool-%s typool typool-(rc typool typool-%d): typool typool-%s" % (side, o, r.returncode, (r.stderr or "").strip()), file=sys.stderr)
         sys.exit(1)
+    # s308: typool typool-retarget typool typool-same-TU typool typool-relocs typool typool-for typool typool-LINK_WINNERS
+    # typool typool-keepers typool typool-only typool typool-; typool typool-leave typool typool-the typool typool-loser typool typool-T typool typool-under typool typool-its typool typool-unique typool typool-name typool typool-; typool typool-do typool typool-not typool typool-unwind typool typool-G.7 typool typool-or typool typool-s285 typool typool-.
+    winner_pairs = [(old, new) for old, new in uniq if old in want]
+    if winner_pairs:
+        if not os.path.isfile(retarget_py):
+            print("g05_relink_xlang: ERROR s308 typool typool-Darwin typool typool-G.7 typool typool-retarget typool typool-script typool typool-missing typool typool-%s" % retarget_py, file=sys.stderr)
+            sys.exit(1)
+        r2 = subprocess.run([sys.executable, retarget_py, side] + [old + "=" + new for old, new in winner_pairs], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        if r2.stderr:
+            sys.stderr.write(r2.stderr)
+            if not r2.stderr.endswith("\n"):
+                sys.stderr.write("\n")
+        if r2.returncode != 0:
+            print("g05_relink_xlang: ERROR s308 typool typool-Darwin typool typool-G.7 typool typool-retarget typool typool-failed typool typool-on typool typool-sidecar typool typool-%s typool typool-(rc typool typool-%d)" % (side, r2.returncode), file=sys.stderr)
+            sys.exit(1)
     replaced[o] = side
     demote_n += len(uniq)
 
@@ -1192,7 +1212,7 @@ PYEOF
     exit 1
   fi
   OBJS="$_s295_new"
-  unset _s295_oc _s295_new
+  unset _s295_oc _s295_new _s295_retarget
 fi
 
 n_objs=$(printf '%s\n' "$OBJS" | wc -w | tr -d ' ')
