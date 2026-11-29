@@ -1032,7 +1032,7 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
     _s295_oc=$(command -v objcopy)
   fi
   _s295_new=$(python3 - "$OBJS" "$WINNERS" "$_s295_oc" <<'PYEOF'
-import os, subprocess, sys
+import hashlib, os, subprocess, sys
 from collections import defaultdict
 
 objs_in = [o for o in sys.argv[1].split() if o]
@@ -1071,6 +1071,9 @@ for pair in winners_s.split():
     except OSError:
         want[sym] = path
 
+def loser_suffix(rp):
+    return "__s295_loser_" + hashlib.md5(rp.encode()).hexdigest()[:8]
+
 def external_defs(path):
     names = []
     try:
@@ -1088,7 +1091,8 @@ def external_defs(path):
         typool_sym = parts[-1]
         if not typool_sym.startswith("_"):
             continue
-        if typool_sym.endswith("__s295_loser"):
+        # typool typool-already typool typool-uniquely typool typool-demoted typool typool-
+        if "__s295_loser_" in typool_sym:
             continue
         is_strong = "weak" not in line
         names.append((typool_sym, is_strong))
@@ -1110,9 +1114,18 @@ for o in objs:
         if is_strong and typool_sym not in first_strong:
             first_strong[typool_sym] = rp
 
+# typool typool-(old typool typool-name, typool typool-new typool typool-name) typool typool-per typool typool-file typool typool-; typool typool-new typool typool-name typool typool-is typool typool-unique typool typool-per typool typool-loser typool typool-path typool typool-so typool typool-two typool typool-losers typool typool-of typool typool-the typool typool-same typool typool-sym typool typool-do typool typool-not typool typool-collide typool typool-
 need_by_file = defaultdict(list)
 for typool_sym, provs in providers.items():
     rps = {rp for _, rp, _ in provs}
+    legacy_shared = typool_sym.endswith("__s295_loser") and "__s295_loser_" not in typool_sym
+    if legacy_shared:
+        # typool typool-prior typool typool-s295 typool typool-pass typool typool-used typool typool-a typool typool-shared typool typool-suffix typool typool-; typool typool-uniquify typool typool-every typool typool-provider typool typool-
+        if len(rps) < 2:
+            continue
+        for o, rp, _ in provs:
+            need_by_file[o].append((typool_sym, typool_sym + "_" + hashlib.md5(rp.encode()).hexdigest()[:8]))
+        continue
     if len(rps) < 2:
         continue
     keeper = want.get(typool_sym)
@@ -1121,7 +1134,7 @@ for typool_sym, provs in providers.items():
     for o, rp, _ in provs:
         if rp == keeper:
             continue
-        need_by_file[o].append(typool_sym)
+        need_by_file[o].append((typool_sym, typool_sym + loser_suffix(rp)))
 
 if need_by_file and not oc:
     nneed = sum(len(v) for v in need_by_file.values())
@@ -1129,17 +1142,17 @@ if need_by_file and not oc:
     sys.exit(1)
 
 demote_n = 0
-for o, typool_syms in need_by_file.items():
+for o, pairs in need_by_file.items():
     uniq = []
     seen_s = set()
-    for typool_sym in typool_syms:
-        if typool_sym in seen_s:
+    for old, new in pairs:
+        if old in seen_s:
             continue
-        seen_s.add(typool_sym)
-        uniq.append(typool_sym)
+        seen_s.add(old)
+        uniq.append((old, new))
     cmd = [oc]
-    for typool_sym in uniq:
-        cmd.append("--redefine-sym=" + typool_sym + "=" + typool_sym + "__s295_loser")
+    for old, new in uniq:
+        cmd.append("--redefine-sym=" + old + "=" + new)
     cmd.append(o)
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
     if r.returncode != 0:
