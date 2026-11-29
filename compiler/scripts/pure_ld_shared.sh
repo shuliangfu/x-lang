@@ -751,7 +751,27 @@ pure_asm_x_to_o() {
   # experimental xlang_asm / seed eggs. Preferring xlang_asm over product
   # silently re-emitted stale pure-asm (no Stage12.0.5 sxtw) under hybrid
   # bisect — PLATFORM: SHARED harness.
-  if [ -n "${XLANG:-}" ] && [ -x "$XLANG" ]; then
+  # s298: Darwin pin-egg first (class s297 / note743t / Darwin
+  # _g05_pure_overlay). A hanging product -c must not pin official ensure.
+  # Do not treat ./bootstrap_xlangc as the pin-egg when it is the hanging
+  # product twin. Honor XLANG when it already is the archived pin-egg.
+  # PLATFORM: MACOS.
+  _pa_os="$(uname -s 2>/dev/null | tr "[:upper:]" "[:lower:]")"
+  _pa_arch="$(uname -m 2>/dev/null)"
+  case "$_pa_os" in darwin) _pa_os=darwin ;; *) _pa_os="" ;; esac
+  case "$_pa_arch" in x86_64|amd64) _pa_arch=x86_64 ;; arm64|aarch64) _pa_arch=arm64 ;; *) _pa_arch="" ;; esac
+  _pa_egg=""
+  if [ "$_pa_os" = "darwin" ] && [ -n "$_pa_arch" ]; then
+    _pa_egg="seeds/bootstrap_xlangc.${_pa_os}.${_pa_arch}"
+  fi
+  if [ -n "$_pa_egg" ] && [ -x "$_pa_egg" ]; then
+    xl="$_pa_egg"
+    if [ -n "${XLANG:-}" ] && [ -x "$XLANG" ]; then
+      case "$XLANG" in
+        "$_pa_egg"|*/bootstrap_xlangc.darwin.*) xl="$XLANG" ;;
+      esac
+    fi
+  elif [ -n "${XLANG:-}" ] && [ -x "$XLANG" ]; then
     xl="$XLANG"
   elif [ -x ./xlang ]; then
     xl=./xlang
