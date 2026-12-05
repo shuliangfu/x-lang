@@ -1,65 +1,77 @@
-/*
- * Host-gcc twin of rt_cp_step_load_deps.
- * Root (s43 SI check): typool/gcc of this face calls driver_ptr_table_calloc(n_deps)
- *   (SI n_deps=3) and later rt_cp_step_pipeline → pipeline_set_dep_slots always
- *   walks 32 slots. gdb: pipe_load_ptr_slot+86 movzbl at i=24, off=0xc0,
- *   modules base ends at a page boundary (0x...f000). The loader itself is
- *   gcc-correct (i*8); the table is short. asm-backend already calloc(32)
- *   for the same reason (option n_deps=1). SI build uses that 32-wide path
- *   and is a later residual (post-SEH RIP=0 after funcs=1) — not this face.
- * Fold allowlist: rt_cp_step_load_deps only. Keep mid_ret / i32_le hooks.
- * PLATFORM: WINDOWS — PE fold first-wins; typool T JMP to this face.
- */
+/* s345: Darwin product rt_cp_step_load_deps drops pack loads and
+ * driver_codegen_outbuf_calloc / driver_pipeline_dep_ctx_calloc (~1560B).
+ * Authority rt_run_compiler_parsed.x:767. Product zero-inits nimp/out_buf;
+ * nimp==0 skips collect; out_buf stays 0 → rt_cp_diag(3,6,7) return 1.
+ * After s344 parse returns 0, check stops here (CHK001). Not the
+ * historical 3-vs-32 calloc residual (s330 -E face also was not that).
+ * Separate from s330 rt_xe_step_load_deps. Host-cc twin restores loads +
+ * calloc(32) for dar/dmod when n_deps>0 + outbuf/pctx seed. Do not
+ * re-fold s330/s336/s337/s343/s344. Do not fold STALE LEAF / dir_cap.
+ * Does not claim check green / 跑通 / STEP7.
+ * PLATFORM: Darwin official first-wins / LINK_WINNERS. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(__APPLE__)
 
 uint8_t *driver_parsed_work_p_get(int32_t i);
 void driver_parsed_work_p_set(int32_t i, uint8_t *v);
 int32_t driver_parsed_work_i_get(int32_t i);
 void driver_parsed_work_i_set(int32_t i, int32_t v);
 size_t driver_parsed_work_z_get(int32_t i);
-void driver_parsed_work_z_set(int32_t i, size_t v);
 uint8_t *driver_ptr_table_calloc(int32_t n);
 void driver_ptr_table_free(uint8_t *t);
 void driver_ptr_table_set(uint8_t *t, int32_t i, uint8_t *p);
 uint8_t *driver_size_table_calloc(int32_t n);
 void driver_size_table_free(uint8_t *t);
-int32_t xlang_collect_deps_transitive(uint8_t *module, size_t arena_sz, size_t module_sz,
-                                     uint8_t *lib_roots, int32_t n_lib, uint8_t *entry_dir,
-                                     uint8_t *defines, int32_t n_defines,
-                                     uint8_t *cls, uint8_t *clens, uint8_t *cpaths,
-                                     int32_t *n_closure);
+int32_t xlang_collect_deps_transitive(uint8_t *module, size_t asz, size_t msz,
+                                      uint8_t *lib, int32_t nlib, uint8_t *entry,
+                                      uint8_t *defs, int32_t ndef, uint8_t *dsrc,
+                                      uint8_t *dlens, uint8_t *dpath,
+                                      int32_t *n_deps);
 uint8_t *driver_codegen_outbuf_calloc(void);
-void driver_codegen_outbuf_free(uint8_t *p);
+void driver_codegen_outbuf_free(uint8_t *b);
 uint8_t *driver_pipeline_dep_ctx_calloc(void);
-void pipeline_dep_ctx_heap_destroy(uint8_t *ctx);
-void xlang_pipeline_fill_ctx_path_buffers(uint8_t *ctx, uint8_t *entry_dir,
-                                         uint8_t *lib_roots, int32_t n_lib);
-void xlang_pipeline_pctx_seed_dep_slots(uint8_t *ctx, uint8_t *dep_mods, uint8_t *dep_ar,
-                                       uint8_t *dep_paths, int32_t n);
-void driver_pipeline_dep_ctx_set_skip_codegen_dep_0(uint8_t *ctx, int32_t v);
+void pipeline_dep_ctx_heap_destroy(uint8_t *pctx);
+void xlang_pipeline_fill_ctx_path_buffers(uint8_t *pctx, uint8_t *entry,
+                                          uint8_t *lib, int32_t nlib);
+void xlang_pipeline_pctx_seed_dep_slots(uint8_t *pctx, uint8_t *dmod,
+                                        uint8_t *dar, uint8_t *dpath,
+                                        int32_t n_deps);
+void driver_pipeline_dep_ctx_set_skip_codegen_dep_0(uint8_t *pctx, int32_t v);
 void rt_cp_diag(uint8_t *path, int32_t kind_fn, int32_t code_fn, int32_t msg_fn);
-void rt_run_compiler_parsed_rt_cp_release_arena_module(uint8_t *arena, uint8_t *module);
+void ast_pool_arena_release(uint8_t *arena);
+void ast_pool_module_release(uint8_t *module);
 
-/* work-slot indices: same as pp_ / pi_ / pz_ slot helpers in rt_run_compiler_parsed.x */
-#define PP_MODULE 4
-#define PP_ENTRY 5
-#define PP_DSRC 6
-#define PP_DPATH 7
-#define PP_DLENS 8
-#define PP_DAR 9
-#define PP_DMOD 10
-#define PP_OUT 11
-#define PP_PCTX 12
-#define PP_LIB 16
-#define PP_DEFS 22
-#define PI_NLIB 0
-#define PI_NDEPS 1
-#define PI_NIMP 2
-#define PI_NDEF 6
-#define PZ_ASZ 1
-#define PZ_MSZ 2
+static int32_t pp_module(void) { return 4; }
+static int32_t pp_entry(void) { return 5; }
+static int32_t pp_dsrc(void) { return 6; }
+static int32_t pp_dpath(void) { return 7; }
+static int32_t pp_dlens(void) { return 8; }
+static int32_t pp_dar(void) { return 9; }
+static int32_t pp_dmod(void) { return 10; }
+static int32_t pp_out(void) { return 11; }
+static int32_t pp_pctx(void) { return 12; }
+static int32_t pp_lib(void) { return 16; }
+static int32_t pp_defs(void) { return 22; }
+static int32_t pi_nlib(void) { return 0; }
+static int32_t pi_ndeps(void) { return 1; }
+static int32_t pi_nimp(void) { return 2; }
+static int32_t pi_ndef(void) { return 6; }
+static int32_t pz_asz(void) { return 1; }
+static int32_t pz_msz(void) { return 2; }
+
+static void release_am(uint8_t *arena, uint8_t *module) {
+  if (arena) {
+    ast_pool_arena_release(arena);
+    free(arena);
+  }
+  if (module) {
+    ast_pool_module_release(module);
+    free(module);
+  }
+}
 
 int32_t rt_cp_step_load_deps(void) {
   uint8_t *module;
@@ -84,24 +96,15 @@ int32_t rt_cp_step_load_deps(void) {
   uint8_t *a;
   uint8_t *m;
 
-  module = driver_parsed_work_p_get(PP_MODULE);
-  asz = driver_parsed_work_z_get(PZ_ASZ);
-  msz = driver_parsed_work_z_get(PZ_MSZ);
-  lib = driver_parsed_work_p_get(PP_LIB);
-  nlib = driver_parsed_work_i_get(PI_NLIB);
-  entry = driver_parsed_work_p_get(PP_ENTRY);
-  defs = driver_parsed_work_p_get(PP_DEFS);
-  ndef = driver_parsed_work_i_get(PI_NDEF);
-  nimp = driver_parsed_work_i_get(PI_NIMP);
-
-  dsrc = 0;
-  dpath = 0;
-  dlens = 0;
-  dar = 0;
-  dmod = 0;
-  n_deps = 0;
-  out_buf = 0;
-  pctx = 0;
+  module = driver_parsed_work_p_get(pp_module());
+  asz = driver_parsed_work_z_get(pz_asz());
+  msz = driver_parsed_work_z_get(pz_msz());
+  lib = driver_parsed_work_p_get(pp_lib());
+  nlib = driver_parsed_work_i_get(pi_nlib());
+  entry = driver_parsed_work_p_get(pp_entry());
+  defs = driver_parsed_work_p_get(pp_defs());
+  ndef = driver_parsed_work_i_get(pi_ndef());
+  nimp = driver_parsed_work_i_get(pi_nimp());
 
   if (nimp > 0) {
     if (nimp <= 32) {
@@ -120,24 +123,25 @@ int32_t rt_cp_step_load_deps(void) {
         driver_ptr_table_free(dpath);
         return 1;
       }
-      rc = xlang_collect_deps_transitive(
-          module, asz, msz, lib, nlib, entry, defs, ndef, dsrc, dlens, dpath, &n_deps);
+      n_deps = 0;
+      rc = xlang_collect_deps_transitive(module, asz, msz, lib, nlib, entry, defs,
+                                         ndef, dsrc, dlens, dpath, &n_deps);
       if (rc != 0) {
         driver_ptr_table_free(dsrc);
         driver_ptr_table_free(dpath);
         driver_size_table_free(dlens);
         return 1;
       }
-      driver_parsed_work_p_set(PP_DSRC, dsrc);
-      driver_parsed_work_p_set(PP_DPATH, dpath);
-      driver_parsed_work_p_set(PP_DLENS, dlens);
-      driver_parsed_work_i_set(PI_NDEPS, n_deps);
+      driver_parsed_work_p_set(pp_dsrc(), dsrc);
+      driver_parsed_work_p_set(pp_dpath(), dpath);
+      driver_parsed_work_p_set(pp_dlens(), dlens);
+      driver_parsed_work_i_set(pi_ndeps(), n_deps);
     }
   }
 
-  n_deps = driver_parsed_work_i_get(PI_NDEPS);
+  n_deps = driver_parsed_work_i_get(pi_ndeps());
   if (n_deps > 0) {
-    /* Match pipeline_set_dep_slots walk of 32 slots; do not calloc(n_deps). */
+    /* Match authority: calloc(32) — not n_deps — so seed walks are safe. */
     dar = driver_ptr_table_calloc(32);
     dmod = driver_ptr_table_calloc(32);
     if (dar == 0) {
@@ -152,14 +156,14 @@ int32_t rt_cp_step_load_deps(void) {
       a = (uint8_t *)malloc(asz);
       m = (uint8_t *)malloc(msz);
       if (a == 0) {
-        rt_run_compiler_parsed_rt_cp_release_arena_module(0, m);
+        release_am(0, m);
         rt_cp_diag(0, 3, 5, 6);
         driver_ptr_table_free(dar);
         driver_ptr_table_free(dmod);
         return 1;
       }
       if (m == 0) {
-        rt_run_compiler_parsed_rt_cp_release_arena_module(a, 0);
+        release_am(a, 0);
         rt_cp_diag(0, 3, 5, 6);
         driver_ptr_table_free(dar);
         driver_ptr_table_free(dmod);
@@ -171,8 +175,8 @@ int32_t rt_cp_step_load_deps(void) {
       driver_ptr_table_set(dmod, j, m);
       j = j - 1;
     }
-    driver_parsed_work_p_set(PP_DAR, dar);
-    driver_parsed_work_p_set(PP_DMOD, dmod);
+    driver_parsed_work_p_set(pp_dar(), dar);
+    driver_parsed_work_p_set(pp_dmod(), dmod);
   }
 
   out_buf = driver_codegen_outbuf_calloc();
@@ -189,14 +193,17 @@ int32_t rt_cp_step_load_deps(void) {
     rt_cp_diag(0, 3, 6, 7);
     return 1;
   }
+
   xlang_pipeline_fill_ctx_path_buffers(pctx, entry, lib, nlib);
-  dmod = driver_parsed_work_p_get(PP_DMOD);
-  dar = driver_parsed_work_p_get(PP_DAR);
-  dpath = driver_parsed_work_p_get(PP_DPATH);
-  n_deps = driver_parsed_work_i_get(PI_NDEPS);
+  dmod = driver_parsed_work_p_get(pp_dmod());
+  dar = driver_parsed_work_p_get(pp_dar());
+  dpath = driver_parsed_work_p_get(pp_dpath());
+  n_deps = driver_parsed_work_i_get(pi_ndeps());
   xlang_pipeline_pctx_seed_dep_slots(pctx, dmod, dar, dpath, n_deps);
   driver_pipeline_dep_ctx_set_skip_codegen_dep_0(pctx, 0);
-  driver_parsed_work_p_set(PP_OUT, out_buf);
-  driver_parsed_work_p_set(PP_PCTX, pctx);
+  driver_parsed_work_p_set(pp_out(), out_buf);
+  driver_parsed_work_p_set(pp_pctx(), pctx);
   return 0;
 }
+
+#endif /* __APPLE__ */
