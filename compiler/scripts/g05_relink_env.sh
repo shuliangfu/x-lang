@@ -2154,6 +2154,8 @@ _G05_S349_IMPVAL=""
 _G05_S350_LIBROOT=""
 _G05_S353_PRECISE=""
 _G05_S355_COPYTEXT=""
+_G05_S356_SLINIT=""
+_G05_S356_SLINIT_DEM=""
 _G05_W235_PPDIR=""
 _G05_W236_DIAGAP=""
 _G05_W237_NEXTTOK=""
@@ -4443,6 +4445,57 @@ if [ -x ./xlang_asm ]; then
       echo "g05_relink_env: WARNING s355 lsp_diag_copy_text host-cc twin did not build" >&2
     fi
     unset _g05_copy_c _g05_copy_o
+  fi
+
+  # s356: Darwin tip first-wins pabi_weak pipeline_expr_struct_lit_init_ref
+  # drops note743y.6.7 self-ref guard (init_ref == expr_ref → 0). Nested
+  # struct lit then SEGV in glue_var_blk_walk_expr (check/build -E on
+  # knife256 lex_wb_*.x / minimal Outer{inn:{a,b}}). runtime_pipeline_abi.o
+  # still has the guard; pabi_weak/product do not. Host-cc wrap restores
+  # the guard around a demoted bag body (field_at+load). Do not wholesale-
+  # fold glue_var_blk_walk_expr / expr_sidecar mega. Do not re-fold
+  # s330/s336-s355. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S356_SLINIT=""
+  _G05_S356_SLINIT_DEM=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_sl_c=src/runtime_pipeline_abi_struct_lit_init_ref_guard_thin.c
+    _g05_sl_o=build_asm/selfhost_pabi/struct_lit_init_ref_guard_hostcc.o
+    _g05_sl_dem=build_asm/selfhost_pabi/struct_lit_init_ref_demoted_bag.o
+    _g05_sl_src=build_asm/selfhost_pabi/pabi_weak.o
+    _oc_sl=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then _oc_sl=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then _oc_sl=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then _oc_sl=objcopy
+    fi
+    if [ -f "$_g05_sl_c" ] && [ -s "$_g05_sl_src" ] && [ -n "$_oc_sl" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_sl_o}.tmp.o" "$_g05_sl_c" 2>/tmp/g05_s356_slinit.err; then
+        if nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref$"; then
+          mv -f "${_g05_sl_o}.tmp.o" "$_g05_sl_o"
+          cp -f "$_g05_sl_src" "$_g05_sl_dem"
+          if "$_oc_sl" --redefine-sym=_pipeline_expr_struct_lit_init_ref=_pipeline_expr_struct_lit_init_ref__demoted \
+               "$_g05_sl_dem" 2>/tmp/g05_s356_slinit_dem.err \
+            && "$_oc_sl" --keep-global-symbol=_pipeline_expr_struct_lit_init_ref__demoted \
+               "$_g05_sl_dem" 2>>/tmp/g05_s356_slinit_dem.err \
+            && nm "$_g05_sl_dem" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref__demoted$"; then
+            _G05_S356_SLINIT="$_g05_sl_o"
+            _G05_S356_SLINIT_DEM="$_g05_sl_dem"
+            echo "g05_relink_env: s356 host-cc struct_lit_init_ref guard (.c + demoted bag)" >&2
+          else
+            echo "g05_relink_env: WARNING s356 demoted bag failed" >&2
+            rm -f "$_g05_sl_dem"
+          fi
+        else
+          rm -f "${_g05_sl_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S356_SLINIT" ] && [ -n "$_G05_S356_SLINIT_DEM" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_expr_struct_lit_init_ref=$_G05_S356_SLINIT"
+    else
+      echo "g05_relink_env: WARNING s356 struct_lit_init_ref guard host-cc twin did not build" >&2
+    fi
+    unset _g05_sl_c _g05_sl_o _g05_sl_dem _g05_sl_src _oc_sl
   fi
 
   # s344: Darwin tip/product rt_cp_step_parse drops pack loads / sizeof /
@@ -10379,7 +10432,7 @@ _X_FRONTEND="parser_x.o ${_G05_LEXER_X_O:-lexer_x.o} ${_G05_TYPECK_X_O:-typeck_x
 # s280: emit_eof thin AFTER commit (new T; PE-patch wires typool pos>=len arm).
 # First-wins still applies per-symbol. PLATFORM: WINDOWS Soft Cap order.
 : "${_G05_W280_EMITEOF:=}"
-_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S355_COPYTEXT $_G05_S353_PRECISE $_G05_S350_LIBROOT $_G05_S349_IMPVAL $_G05_S348_CPDIAG $_G05_S347_CPPIPE $_G05_S346_CPOUT $_G05_S345_CPLD $_G05_S344_CPPARSE $_G05_S343_TRYC $_G05_S342_G02F $_G05_S341_AAPCS $_G05_S340_IFSTMT $_G05_S339_SFXLOOP $_G05_S338_LEXINIT $_G05_S337_CPREAD $_G05_S336_RCP $_G05_S335_SNAPLP $_G05_S334_EMITFROM $_G05_S333_FPUTS $_G05_S332_FINISH $_G05_S331_PRERUN $_G05_S330_LOADDEPS $_G05_S329_PARSE $_G05_S328_READPP $_G05_S327_EMITC $_G05_S326_ARGVSCAN $_G05_S325_STDSYS $_G05_S324_SYSMACOS $_G05_S323_SYSLINUX $_G05_S322_PAGEMMAP $_G05_S321_COREMEM $_G05_S320_ASYNCSCH $_G05_S319_STDMAP $_G05_S318_STDSET $_G05_S317_HEAPIMP $_G05_S316_LDISOBJ $_G05_S315_HEAPAPI $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
+_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S356_SLINIT $_G05_S356_SLINIT_DEM $_G05_S355_COPYTEXT $_G05_S353_PRECISE $_G05_S350_LIBROOT $_G05_S349_IMPVAL $_G05_S348_CPDIAG $_G05_S347_CPPIPE $_G05_S346_CPOUT $_G05_S345_CPLD $_G05_S344_CPPARSE $_G05_S343_TRYC $_G05_S342_G02F $_G05_S341_AAPCS $_G05_S340_IFSTMT $_G05_S339_SFXLOOP $_G05_S338_LEXINIT $_G05_S337_CPREAD $_G05_S336_RCP $_G05_S335_SNAPLP $_G05_S334_EMITFROM $_G05_S333_FPUTS $_G05_S332_FINISH $_G05_S331_PRERUN $_G05_S330_LOADDEPS $_G05_S329_PARSE $_G05_S328_READPP $_G05_S327_EMITC $_G05_S326_ARGVSCAN $_G05_S325_STDSYS $_G05_S324_SYSMACOS $_G05_S323_SYSLINUX $_G05_S322_PAGEMMAP $_G05_S321_COREMEM $_G05_S320_ASYNCSCH $_G05_S319_STDMAP $_G05_S318_STDSET $_G05_S317_HEAPIMP $_G05_S316_LDISOBJ $_G05_S315_HEAPAPI $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
 
 # 最终链接 obj 序（与 make g05-export-relink 一致）
 # ast_gen2.o: in LEGACY mode, append at link END (mirrors Makefile xlang-c LEGACY L2501
