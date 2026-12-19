@@ -29,6 +29,8 @@
  * s432: make2()[1] of a [2]u64 call is x1. Emit mov x0, x1.
  * u64 is kind 4. i64 paths stay. A stored [2]u64 still loads.
  * s433: make2()[0] of that call is already in x0. Emit nothing.
+ * s434: a non-literal index of that call already left the u64 in
+ * x0, so emit nothing. A stored [2]u64 still loads.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -315,6 +317,30 @@ static int32_t s430_is_i64_var_index(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when the index of a [2]u64 call is not a literal. Scale left the u64 in x0.
+ * PLATFORM: MACOS|DARWIN — i64 variable index stays on s430. */
+static int32_t s434_is_u64_var_index(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t ko;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s432_base_is_u64_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, idx_ref);
+    if (ko == 0) {
+        return 0;
+    }
+    return 1;
+}
+
 int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta,
                                        int32_t esz) {
     int32_t base_ref = 0;
@@ -368,6 +394,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* Variable index: scale already selected x0 or x1. Do not ldr. */
     if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
         s430_is_i64_var_index(arena, expr_ref) != 0) {
+        return 0;
+    }
+    /* Variable u64 index: scale already selected x0 or x1. Do not ldr. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s434_is_u64_var_index(arena, expr_ref) != 0) {
         return 0;
     }
     if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
