@@ -5484,6 +5484,20 @@ function w1521_try_emit_import_method(arena: *u8, elf_ctx: *u8, expr_ref: i32, c
 // passed the wrong base_ref slot (246) and compared the wrong ff_ok slot.
 // Import METHOD must not stay in the large tail either: typool compared
 // the wrong mod_ref / base_len slots and skipped mangle/call emit.
+/**
+ * METHOD_CALL dispatch: early builtins, field fn, import method, then tail.
+ * Darwin s372 host-cc twin is backend_call_dispatch_w1521_emit_method_body.
+ * The linked body calls early and then the tail.
+ * try_emit_method_field_fn and try_emit_import_method are missing,
+ * so fmt.println falls into the tail and hello -o returns CG002.
+ * @param arena *u8 — AST arena; null returns -1
+ * @param elf_ctx *u8 — ELF emit context; null returns -1
+ * @param expr_ref i32 — METHOD_CALL expression ref
+ * @param ctx *u8 — asm function context; null returns -1
+ * @param ta i32 — 0 x86_64, 1 arm64
+ * @return i32 — 0 ok, -1 fail
+ * PLATFORM: SHARED dispatch. The Darwin twin is the linked body.
+ */
 function w1521_emit_method_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
   if (elf_ctx == 0) { return 0 - 1; }
