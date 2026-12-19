@@ -4513,7 +4513,12 @@ if [ -x ./xlang_asm ]; then
     if [ -f "$_g05_sl_c" ] && [ -s "$_g05_sl_src" ] && [ -n "$_oc_sl" ]; then
       mkdir -p build_asm/selfhost_pabi
       if gcc -c -O2 -o "${_g05_sl_o}.tmp.o" "$_g05_sl_c" 2>/tmp/g05_s356_slinit.err; then
-        if nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref$"; then
+        if nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref$" \
+          && nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " U _arena_sidecar_get$" \
+          && nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " U _pipeline_arena_expr_ptr$" \
+          && nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " U _grow_vec_at$" \
+          && nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " U _pipe_load_i32_le$" \
+          && ! nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
           mv -f "${_g05_sl_o}.tmp.o" "$_g05_sl_o"
           cp -f "$_g05_sl_src" "$_g05_sl_dem"
           if "$_oc_sl" --redefine-sym=_pipeline_expr_struct_lit_init_ref=_pipeline_expr_struct_lit_init_ref__demoted \
@@ -4523,7 +4528,7 @@ if [ -x ./xlang_asm ]; then
             && nm "$_g05_sl_dem" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref__demoted$"; then
             _G05_S356_SLINIT="$_g05_sl_o"
             _G05_S356_SLINIT_DEM="$_g05_sl_dem"
-            echo "g05_relink_env: s356 host-cc struct_lit_init_ref guard (.c + demoted bag)" >&2
+            echo "g05_relink_env: s401 host-cc struct_lit_init_ref guard (.c + demoted bag)" >&2
           else
             echo "g05_relink_env: WARNING s356 demoted bag failed" >&2
             rm -f "$_g05_sl_dem"
