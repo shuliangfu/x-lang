@@ -24,6 +24,7 @@
  * return [1, 2, 3, 4] keeps element 1 in the high word of that same
  * x0, so the same literal also skips the add. s423: index literal 2
  * of that [4]i32 is the low word of x1, so do not add 8 to x0.
+ * s424: index literal 3 is the high word of x1, so do not add 12.
  * Index literal 0 already skips because iv == 0. Stored arrays and
  * every other shape still scale. Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -109,6 +110,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Element 2 lives in x1. Adding 8 would treat the x0 payload as a pointer. */
         if (ta == 1 && esz == 4 && iv == 2 && s420_base_is_ret8_i32_pair(arena, base_ref) == 4) {
+            return 0;
+        }
+        /* Element 3 is the high word of x1. Adding 12 would do the same. */
+        if (ta == 1 && esz == 4 && iv == 3 && s420_base_is_ret8_i32_pair(arena, base_ref) == 4) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
