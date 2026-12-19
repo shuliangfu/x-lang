@@ -41,6 +41,8 @@
  * s439: make2()[0] of that call is already in x0. Emit nothing.
  * s440: a non-literal index of that call already left the usize
  * in x0, so emit nothing. A stored [2]usize still loads.
+ * s441: make2()[1] of a [2]isize call is x1. Emit mov x0, x1.
+ * isize is kind 7. usize paths stay. A stored [2]isize still loads.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -385,6 +387,62 @@ static int32_t s437_is_f64_var_index(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when base is CALL/METHOD of [2]isize. TYPE_ISIZE is kind 7.
+ * PLATFORM: MACOS|DARWIN — usize stays on s438. f64 stays on s435. */
+static int32_t s441_base_is_isize_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 7) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when expr is literal index 1 of a [2]isize call. Element 1 is x1.
+ * PLATFORM: MACOS|DARWIN — usize index 1 stays on s438. */
+static int32_t s441_is_isize_index1(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t lit;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s441_base_is_isize_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 1) {
+        return 0;
+    }
+    return 1;
+}
+
 /* 1 when base is CALL/METHOD of [2]usize. TYPE_USIZE is kind 6.
  * PLATFORM: MACOS|DARWIN — f64 stays on s435. u64 stays on s432. */
 static int32_t s438_base_is_usize_pair(void *arena, int32_t base_ref) {
@@ -611,6 +669,15 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* Second usize is x1. keep would add 8 and ldr. */
     if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
         s438_is_usize_index1(arena, expr_ref) != 0) {
+        /* mov x0, x1 */
+        if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
+            return -1;
+        }
+        return 0;
+    }
+    /* Second isize is x1. keep would add 8 and ldr. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s441_is_isize_index1(arena, expr_ref) != 0) {
         /* mov x0, x1 */
         if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
             return -1;
