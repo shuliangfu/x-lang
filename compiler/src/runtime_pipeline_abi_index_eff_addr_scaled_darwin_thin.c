@@ -25,6 +25,7 @@
  * x0, so the same literal also skips the add. s423: index literal 2
  * of that [4]i32 is the low word of x1, so do not add 8 to x0.
  * s424: index literal 3 is the high word of x1, so do not add 12.
+ * s425: a non-literal index of that [4]i32 selects a lane from x0/x1.
  * Index literal 0 already skips because iv == 0. Stored arrays and
  * every other shape still scale. Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -50,6 +51,7 @@ extern int32_t pipeline_type_kind_ord_at(void *arena, int32_t type_ref);
 extern int32_t pipeline_type_array_size_at(void *arena, int32_t type_ref);
 extern int32_t pipeline_type_elem_ref_at(void *arena, int32_t type_ref);
 extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t elem);
+extern int32_t backend_enc_append_u32_le_c(void *elf_ctx, uint32_t word);
 
 /* 2 or 4 when base is a CALL or METHOD of that many i32 elements. 0 otherwise. */
 static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
@@ -77,6 +79,46 @@ static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
         return 0;
     }
     return n_arr;
+}
+
+/* Leave the selected i32 in w0. x0 holds elements 0 and 1. x1 holds 2 and 3. */
+static int32_t s425_extract_i32_lane(void *arena, void *elf_ctx, int32_t idx_ref, void *ctx,
+                                     int32_t ta) {
+    int32_t rc;
+    /* stp x0, x1, [sp, #-16]! */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xA9BF07E0u) != 0) {
+        return -1;
+    }
+    rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
+    if (rc != 0) {
+        return -1;
+    }
+    /* mov x4, x0. Then ldp the pair back and pick the lane. */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0003E4u) != 0) {
+        return -1;
+    }
+    /* ldp x2, x3, [sp], #16 */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xA8C10FE2u) != 0) {
+        return -1;
+    }
+    /* tst w4, #2; csel x2, x3, x2, ne. Bit 1 selects the high pair. */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x721F009Fu) != 0) {
+        return -1;
+    }
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x9A821062u) != 0) {
+        return -1;
+    }
+    /* lsr x3, x2, #32; tst w4, #1; csel x0, x3, x2, ne. */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xD360FC43u) != 0) {
+        return -1;
+    }
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x7200009Fu) != 0) {
+        return -1;
+    }
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x9A821060u) != 0) {
+        return -1;
+    }
+    return 0;
 }
 
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
@@ -124,6 +166,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
             }
         }
         return 0;
+    }
+    /* Element lives in x0/x1. Adding a scaled index would treat that payload as a pointer. */
+    if (ta == 1 && esz == 4 && s420_base_is_ret8_i32_pair(arena, base_ref) == 4) {
+        return s425_extract_i32_lane(arena, elf_ctx, idx_ref, ctx, ta);
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
     if (rc != 0) {
