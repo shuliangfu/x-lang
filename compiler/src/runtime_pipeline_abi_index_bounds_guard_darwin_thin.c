@@ -2,11 +2,11 @@
  * s411: Darwin tip glue_emit_index_bounds_guard_elf_c.
  * Authority: compiler/src/runtime_pipeline_abi_index_bounds_guard_thin.x
  * fixed-array literal arm (TYPE_ARRAY = 10, literal kind = 0).
- * xs[4] on a 4-element array adds the byte offset and loads. No compare.
  * A negative literal, or a literal at or past the array length, emits
- * the same panic as that arm. s412: a slice index follows the same .x
- * and calls glue_emit_slice_length_to_rbx_elf_c. The short name is the
- * s412 twin. Do not edit the .x. Do not retwin the s399 address math.
+ * the div-zero panic. s412: a slice index calls
+ * glue_emit_slice_length_to_rbx_elf_c. s413: a non-literal fixed-array
+ * index compares against the constant array_sz the same way a slice
+ * compares against length-1. Do not retwin the s399 address math.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -87,8 +87,69 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
             return 0;
         }
     }
-    /* Stage 12.0.5: a non-literal fixed array has no runtime panic. */
+    /* Non-literal fixed array. Length is the constant array_sz. */
     if (is_slice == 0) {
+        array_sz = pipeline_type_array_size_at(arena, base_ty);
+        if (array_sz <= 0) {
+            return 0;
+        }
+        ok_lo_len = pipeline_asm_emit_next_label_c(ctx, ok_lo, 64);
+        ok_hi_len = pipeline_asm_emit_next_label_c(ctx, ok_hi, 64);
+        if (ok_lo_len <= 0 || ok_hi_len <= 0) {
+            return -1;
+        }
+        rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_mov_imm32_to_rbx_arch(elf_ctx, 0, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_cmp_rax_rbx_arch(elf_ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_jge_arch(elf_ctx, ok_lo, ok_lo_len, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = pipeline_asm_emit_panic_int_div_zero_elf_c(elf_ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_label_arch(elf_ctx, ok_lo, ok_lo_len, 0, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_mov_imm32_to_rbx_arch(elf_ctx, array_sz, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_add_imm_to_rbx_arch(elf_ctx, -1, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_cmp_rbx_rax_arch(elf_ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_jge_arch(elf_ctx, ok_hi, ok_hi_len, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = pipeline_asm_emit_panic_int_div_zero_elf_c(elf_ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_label_arch(elf_ctx, ok_hi, ok_hi_len, 0, ta);
+        if (rc != 0) {
+            return -1;
+        }
         return 0;
     }
     ok_lo_len = pipeline_asm_emit_next_label_c(ctx, ok_lo, 64);
