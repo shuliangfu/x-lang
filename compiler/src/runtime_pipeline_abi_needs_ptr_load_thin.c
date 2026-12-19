@@ -12,6 +12,12 @@
  *
  * G.7: complete existing wave189 / param_ptr_slot authority; do not
  * open a second needs_ptr decision path.
+ *
+ * PLATFORM: WINDOWS s263 and MACOS|DARWIN s402. The Darwin product
+ * body allocates sub sp,#0xab0 then stores at [x29,#0xab0], which is
+ * the caller's saved x29. Pair-parameter field reads SIGBUS. This
+ * file is that same decision order; Darwin g05 gcc -O2 links it
+ * first and weakens the asm thin. Do not add a second C body.
  */
 #include <stdint.h>
 
