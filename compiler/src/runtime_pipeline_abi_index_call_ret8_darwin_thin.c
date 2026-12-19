@@ -12,7 +12,8 @@
  * nothing. s422: index literal 1 of that return is the high word
  * of x0, so it uses the same lsr. s423: index literal 2 of
  * that return is the low word of x1, so emit mov w0, w1.
- * Every other shape calls the renamed arms
+ * s424: index literal 3 is the high word of x1, so emit
+ * lsr x0, x1, #32. Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -81,6 +82,13 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* Element 2 of [4]i32 is w1. Do not ldrsw x0. [2]i32 index 2 stays on keep. */
     if (n_arr == 4 && lit_ok != 0 && lit == 2) {
         if (backend_enc_append_u32_le_c(elf_ctx, 0x2A0103E0u) != 0) {
+            return -1;
+        }
+        return 0;
+    }
+    /* Element 3 is the high word of x1. [2]i32 index 3 stays on keep. */
+    if (n_arr == 4 && lit_ok != 0 && lit == 3) {
+        if (backend_enc_append_u32_le_c(elf_ctx, 0xD360FC20u) != 0) {
             return -1;
         }
         return 0;
