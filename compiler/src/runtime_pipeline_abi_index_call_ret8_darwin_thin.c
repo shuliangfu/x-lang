@@ -5,7 +5,9 @@
  * emits ldrsw x0, [x0], so main treats that payload as a pointer
  * and prints OTHER. For ta == 1, element size 4, index literal 0,
  * and an 8-byte TYPE_ARRAY call or method, emit nothing: the later
- * sxtw reads element 0. Every other shape calls the renamed arms
+ * sxtw reads element 0. s420: the same shape with index literal 1
+ * emits lsr x0, x0, #32 so sxtw reads element 1. The scale twin must
+ * not have added 4 first. Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -23,6 +25,7 @@ extern int32_t pipeline_type_array_size_at(void *arena, int32_t type_ref);
 extern int32_t pipeline_type_elem_ref_at(void *arena, int32_t type_ref);
 extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t elem);
 extern int32_t pipeline_asm_cmp_expr_lit_i32_at(void *arena, int32_t expr_ref, int32_t *out_imm);
+extern int32_t backend_enc_append_u32_le_c(void *elf_ctx, uint32_t word);
 
 int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta,
                                        int32_t esz) {
@@ -70,9 +73,17 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
     lit_ok = pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit);
-    if (lit_ok == 0 || lit != 0) {
+    /* Index 0 stays a no-op. Index 1 shifts. Anything else stays on keep. */
+    if (lit_ok == 0 || (lit != 0 && lit != 1)) {
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
-    /* Low word of x0 is element 0. Do not ldrsw it. */
+    if (lit == 0) {
+        /* Low word of x0 is element 0. Do not ldrsw it. */
+        return 0;
+    }
+    /* lsr x0, x0, #32. High word is element 1. Later sxtw reads w0. */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xD360FC00u) != 0) {
+        return -1;
+    }
     return 0;
 }
