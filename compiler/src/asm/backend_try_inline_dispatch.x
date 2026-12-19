@@ -2063,7 +2063,25 @@ export function try_inline_var_field_sum_binop_elf(
     let base_l: i32 = pipeline_expr_field_access_base_ref(arena, left_ref);
     let base_r: i32 = pipeline_expr_field_access_base_ref(arena, right_ref);
     if (base_l <= 0) { return 0; }
-    if (base_r != base_l) { return 0; }
+    // p.a and p.b are distinct VAR exprs. Same name is one local.
+    if (base_r != base_l) {
+      if (pipeline_expr_kind_ord_at(arena, base_l) != 3) { return 0; }
+      if (pipeline_expr_kind_ord_at(arena, base_r) != 3) { return 0; }
+      let nlen_l: i32 = pipeline_expr_var_name_len(arena, base_l);
+      let nlen_r: i32 = pipeline_expr_var_name_len(arena, base_r);
+      if (nlen_l <= 0) { return 0; }
+      if (nlen_r != nlen_l) { return 0; }
+      if (nlen_l > 255) { return 0; }
+      let name_l: u8[256] = [];
+      let name_r: u8[256] = [];
+      pipeline_expr_var_name_into(arena, base_l, &name_l[0]);
+      pipeline_expr_var_name_into(arena, base_r, &name_r[0]);
+      let ni: i32 = 0;
+      while (ni < nlen_l) {
+        if (name_l[ni] != name_r[ni]) { return 0; }
+        ni = ni + 1;
+      }
+    }
     if (pipeline_expr_kind_ord_at(arena, base_l) != 3) { return 0; }
     let pctx: *u8 = g02f_load_ptr_at(ctx, 1384);
     if (pctx == 0) {
