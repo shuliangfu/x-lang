@@ -58,6 +58,8 @@
  * Spill that register and point x0 at it. Field a is the
  * low word. Field b is four bytes later.
  * s446: index 1 keeps the high word. Same spill as index 0.
+ * s447: a non-literal index selects x0 or x1, then spills that
+ * register. The field load still ldrsw's. Literals stay.
  * A stored array still scales.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -574,6 +576,23 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     /* Both isizes are full registers. Same select. Do not widen the usize gate. */
     if (ta == 1 && esz == 8 && s441_base_is_isize_pair(arena, base_ref) != 0) {
         return s430_extract_i64_pair(arena, elf_ctx, idx_ref, ctx, ta);
+    }
+    /* Named 8-byte pair: select the register, then leave its address.
+     * The field load still ldrsw's x0. Do not widen the isize gate. */
+    if (ta == 1 && esz == 8 && s444_base_is_named8_pair(arena, base_ref) != 0) {
+        rc = s430_extract_i64_pair(arena, elf_ctx, idx_ref, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        /* str x0, [sp, #-16]! */
+        if (backend_enc_append_u32_le_c(elf_ctx, 0xF81F0FE0u) != 0) {
+            return -1;
+        }
+        /* mov x0, sp */
+        if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E0u) != 0) {
+            return -1;
+        }
+        return 0;
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
     if (rc != 0) {
