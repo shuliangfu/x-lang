@@ -144,12 +144,9 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
         slot_off = found;
       }
     }
-    // Prefer-M2 SoftCap A2 (10.84): bump-alloc distinct homes WITHOUT idx!=0.
-    // Dig SoftCap Prefer passes idx/edi=0 for scalar lets, so idx*8 collapsed;
-    // BSS counter yields 24,32,40... for clamp18 singleton OR torn |off|>4096.
-    // Remapped home is written back for Prefer-find; dig SoftCap plant must
-    // also thread Cont ebp / slot_off into i64 enc_store (glue_store edx).
-    // PLATFORM: SHARED freestanding emit (Win SoftCap host).
+    // Torn frame offsets above 4096 are not a store immediate. Remap
+    // those onto a fresh 8-byte home and write the name table back.
+    // PLATFORM: SHARED — every arch keeps the torn-offset bump.
     let abs_off: i32 = slot_off;
     if (abs_off < 0) {
       abs_off = 0 - abs_off;
@@ -158,8 +155,16 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
     if (abs_off > 4096) {
       need_home = 1;
     }
+    // SoftCap on x86 hands every scalar let idx 0, so every offset is
+    // the clamp18 singleton 24. The BSS counter then yields 24, 32, 40.
+    // On AAPCS64, 24 is a real second local at [x29, #0x18]. Treating
+    // that as the sentinel stores the next i64 at 32 while the load
+    // still reads the slot table at 24.
+    // PLATFORM: DARWIN — ta == 1 keeps offset 24. ta == 0 keeps the bump.
     if (slot_off == 24) {
-      need_home = 1;
+      if (ta != 1) {
+        need_home = 1;
+      }
     }
     if (need_home != 0) {
       let bump: i32 = g_p1084_softcap_home_bump[0];
