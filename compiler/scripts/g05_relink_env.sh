@@ -8689,7 +8689,90 @@ EOF
         rm -f "$_pw.tmp.o"
       fi
     fi
-    _PABI_SELFHOST="$_pps_o $_PABI_SELFHOST"
+    # s402: product glue_local_var_slot_needs_ptr_load_elf_c frame is
+    # sub sp,#0xab0 but stores [x29,#0xab0] and past it, smashing the
+    # caller's saved x29. Pair-parameter field read then SIGBUS in the
+    # x86 load encoder. Existing Windows s263 C is the same decision
+    # order. gcc -O2 first-wins. Weaken the three symbols in the asm
+    # thin. w189 is the __text atom at offset 0, so Apple ld keeps it
+    # strong unless a brk stub is prefixed. Do not edit the .x.
+    # Do not write a second body. PLATFORM: MACOS|DARWIN.
+    _g05_np_c=src/runtime_pipeline_abi_needs_ptr_load_thin.c
+    _g05_np_o=""
+    _g05_np_ok=0
+    if [ -f "$_g05_np_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      _g05_np_out=build_asm/selfhost_pabi/needs_ptr_load_hostcc.o
+      if gcc -c -O2 -o "${_g05_np_out}.tmp.o" "$_g05_np_c" \
+          2>"${_g05_np_out}.err"; then
+        if nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _glue_local_var_slot_needs_ptr_load_elf_c$' \
+          && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _w189_param_at_is_type_ptr$' \
+          && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _w189_stack_off_is_emit_param_ptr_slot$' \
+          && ! nm "${_g05_np_out}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+          mv -f "${_g05_np_out}.tmp.o" "$_g05_np_out"
+          _g05_np_o="$_g05_np_out"
+          _g05_np_ok=1
+        else
+          rm -f "${_g05_np_out}.tmp.o"
+          echo "g05_relink_env: WARNING s402 needs_ptr_load nm gate failed" >&2
+        fi
+      else
+        echo "g05_relink_env: WARNING s402 needs_ptr_load gcc failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s402 needs_ptr_load source missing" >&2
+    fi
+    if [ "$_g05_np_ok" -eq 1 ]; then
+      if [ -z "$_oc" ]; then
+        echo "g05_relink_env: ERROR s402 objcopy missing; refuse two strong needs_ptr defs" >&2
+        exit 1
+      fi
+      for _psym in _w189_param_at_is_type_ptr _w189_stack_off_is_emit_param_ptr_slot \
+        _glue_local_var_slot_needs_ptr_load_elf_c; do
+        "$_oc" --weaken-symbol="$_psym" "$_pps_o" || {
+          echo "g05_relink_env: ERROR s402 weaken $_psym in param_ptr_slot failed" >&2
+          exit 1
+        }
+      done
+      if nm -nm "$_pps_o" 2>/dev/null \
+          | awk '$1=="0000000000000000" && /__TEXT,__text/ {print $NF; exit}' \
+          | grep -Eq '^_w189_param_at_is_type_ptr$|^_w189_stack_off_is_emit_param_ptr_slot$|^_glue_local_var_slot_needs_ptr_load_elf_c$'; then
+        printf '.text\n.globl _pps_a64_text_base\n.p2align 2\n_pps_a64_text_base:\n  brk #0x402\n' \
+          > build_asm/selfhost_pabi/pps_a64_base.s
+        if as -arch arm64 -o build_asm/selfhost_pabi/pps_a64_base.o \
+            build_asm/selfhost_pabi/pps_a64_base.s 2>"${_g05_np_out}.err" \
+          && ld -r -keep_private_externs -o "$_pps_o.tmp.o" \
+            build_asm/selfhost_pabi/pps_a64_base.o "$_pps_o" 2>>"${_g05_np_out}.err"; then
+          for _psym in _w189_param_at_is_type_ptr _w189_stack_off_is_emit_param_ptr_slot \
+            _glue_local_var_slot_needs_ptr_load_elf_c; do
+            "$_oc" --weaken-symbol="$_psym" "$_pps_o.tmp.o" || {
+              echo "g05_relink_env: ERROR s402 re-weaken $_psym failed" >&2
+              exit 1
+            }
+          done
+          mv -f "$_pps_o.tmp.o" "$_pps_o"
+        else
+          echo "g05_relink_env: ERROR s402 text-atom stub failed; refuse two strong needs_ptr defs" >&2
+          exit 1
+        fi
+        rm -f "$_pps_o.tmp.o"
+      fi
+      for _psym in _w189_param_at_is_type_ptr _w189_stack_off_is_emit_param_ptr_slot \
+        _glue_local_var_slot_needs_ptr_load_elf_c; do
+        if nm -m "$_pps_o" 2>/dev/null | grep -F "$_psym" | grep -qv weak; then
+          echo "g05_relink_env: ERROR s402 $_psym still strong in param_ptr_slot" >&2
+          exit 1
+        fi
+      done
+      _PABI_SELFHOST="$_g05_np_o $_pps_o $_PABI_SELFHOST"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_local_var_slot_needs_ptr_load_elf_c=$_g05_np_o _w189_param_at_is_type_ptr=$_g05_np_o _w189_stack_off_is_emit_param_ptr_slot=$_g05_np_o"
+      echo "g05_relink_env: s402 host-cc needs_ptr_load (.c + weakened asm thin)" >&2
+    else
+      _PABI_SELFHOST="$_pps_o $_PABI_SELFHOST"
+    fi
   fi
   # w2055 (Darwin twin of the Linux cimp.o): collect-deps import scan.
   # pabi_weak keeps an old C xlang_module_collect_imports_from_buf that calls
