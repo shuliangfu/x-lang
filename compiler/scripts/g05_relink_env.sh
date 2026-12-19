@@ -5989,11 +5989,14 @@ if [ -x ./xlang_asm ]; then
           && nm "${_g05_ix_o}.tmp.o" 2>/dev/null            | grep -qE " U _glue_emit_index_rax_plus_rbx_scaled_elf_c$" \
           && nm "${_g05_ix_o}.tmp.o" 2>/dev/null            | grep -qE " U _backend_enc_add_imm_to_rax_arch$" \
           && nm "${_g05_ix_o}.tmp.o" 2>/dev/null            | grep -qE " U _glue_emit_index_bounds_guard_elf_c$" \
+          && nm "${_g05_ix_o}.tmp.o" 2>/dev/null            | grep -qE " U _pipeline_type_array_size_at$" \
+          && nm "${_g05_ix_o}.tmp.o" 2>/dev/null            | grep -qE " U _glue_array_lit_force_esz_from_elem_type_c$" \
           && ! nm "${_g05_ix_o}.tmp.o" 2>/dev/null          | grep -q s295_loser \
           && ! nm "${_g05_ix_o}.tmp.o" 2>/dev/null          | grep -q slice_length_to_rbx; then
           mv -f "${_g05_ix_o}.tmp.o" "$_g05_ix_o"
           _G05_S399_IDXSCALE="$_g05_ix_o"
           echo "g05_relink_env: s399 host-cc index eff addr scaled Darwin (.c)" >&2
+          echo "g05_relink_env: s420 host-cc 8-byte array call index 1 skips add imm Darwin (.c)" >&2
         else
           rm -f "${_g05_ix_o}.tmp.o"
         fi
@@ -9855,10 +9858,12 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
         && nm "${_g05_i419_o}.tmp.o" 2>/dev/null | grep -qE " U _pipeline_expr_kind_ord_at$" \
         && nm "${_g05_i419_o}.tmp.o" 2>/dev/null | grep -qE " U _pipeline_type_array_size_at$" \
         && nm "${_g05_i419_o}.tmp.o" 2>/dev/null | grep -qE " U _pipeline_asm_cmp_expr_lit_i32_at$" \
+        && nm "${_g05_i419_o}.tmp.o" 2>/dev/null | grep -qE " U _backend_enc_append_u32_le_c$" \
         && ! nm "${_g05_i419_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
         mv -f "${_g05_i419_o}.tmp.o" "$_g05_i419_o"
         _G05_S419_IDXCALL="$_g05_i419_o"
         echo "g05_relink_env: s419 host-cc index of 8-byte array call skips ldrsw Darwin (.c)" >&2
+        echo "g05_relink_env: s420 host-cc index 1 of 8-byte array call is lsr x0 Darwin (.c)" >&2
       else
         rm -f "${_g05_i419_o}.tmp.o"
       fi
