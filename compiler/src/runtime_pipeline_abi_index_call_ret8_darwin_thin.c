@@ -23,6 +23,7 @@
  * A stored xs[1][0] still loads.
  * s428: make2()[1] of a [2]i64 call is x1. Emit mov x0, x1 and
  * do not ldr that payload. A stored [2]i64 still loads.
+ * s429: make2()[0] of that call is already in x0. Emit nothing.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -184,6 +185,29 @@ static int32_t s428_is_i64_index1(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when expr is literal index 0 of a [2]i64 call. The value is x0. */
+static int32_t s429_is_i64_index0(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t lit;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s428_base_is_i64_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 0) {
+        return 0;
+    }
+    return 1;
+}
+
 int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta,
                                        int32_t esz) {
     int32_t base_ref = 0;
@@ -213,6 +237,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
         if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
             return -1;
         }
+        return 0;
+    }
+    /* Element 0 is already in x0. Do not ldr the payload. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s429_is_i64_index0(arena, expr_ref) != 0) {
         return 0;
     }
     if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
