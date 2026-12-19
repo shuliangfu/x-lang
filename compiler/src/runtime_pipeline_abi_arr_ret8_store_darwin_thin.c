@@ -1,5 +1,10 @@
 /*
  * s417: Darwin 8-byte TYPE_ARRAY call/method return.
+ * s418: the same twin also stores a 16-byte return. The callee
+ * loads the two qwords into x0 and x1. The old body kept only
+ * x0 and ldrsw'd it, so return [1, 2, 3, 4] printed OTHER.
+ * nbytes == 16 stores x0 at the slot and x1 at slot+8.
+ * Do not retwin the 8-byte path. Does not claim three-end L4.
  * The linked glue_struct_lit_store_fixed_array_field_elf_c lives in
  * build_asm/selfhost_pabi/fa_array_lit_a64.o (frame 0x5d0). Its
  * CALL/METHOD arm always spills x0 and then ldrsw's it as E*.
@@ -7,9 +12,9 @@
  * literal into x0 (same value ABI as a local array return). make()
  * of return [1, 2] therefore puts 1 and 2 in x0, and main's ldrsw
  * reads that bit pattern as a pointer, so xs[0] prints OTHER.
- * This twin is only that decision. n*esz == 8, CALL or METHOD,
+ * This twin is only that decision. n*esz is 8 or 16, CALL or METHOD,
  * sret_direct == 0, foff == 0, ta == 1 (ARM64): emit the call, then
- * store the x0 payload at the frame slot. Every other shape calls
+ * store the payload at the frame slot. Every other shape calls
  * the renamed fa_array_lit body. INDEX and DEREF stay on that body
  * (they still leave a pointer). Do not edit the .x. Do not retwin
  * s416. Does not claim three-end L4 / STEP7.
@@ -29,6 +34,7 @@ extern int32_t glue_struct_field_frame_mag_c(int32_t base_off, int32_t foff, int
 extern int32_t pipeline_asm_emit_expr_elf_c(void *arena, void *elf_ctx, int32_t expr_ref,
                                            void *ctx, int32_t ta);
 extern int32_t backend_enc_store_rax_to_rbp_arch(void *elf_ctx, int32_t off, int32_t ta);
+extern int32_t backend_enc_mov_rbx_to_rax_arch(void *elf_ctx, int32_t ta);
 
 int32_t glue_struct_lit_store_fixed_array_field_elf_c(
     void *arena, void *elf_ctx, int32_t init_ref, void *ctx, int32_t ta,
@@ -59,12 +65,12 @@ int32_t glue_struct_lit_store_fixed_array_field_elf_c(
     n_arr = pipeline_type_array_size_at(arena, fty);
     elem = pipeline_type_elem_ref_at(arena, fty);
     esz = glue_array_lit_force_esz_from_elem_type_c(arena, elem);
-    if (n_arr <= 0 || n_arr > 8 || esz <= 0 || esz > 8) {
+    if (n_arr <= 0 || n_arr > 16 || esz <= 0 || esz > 16) {
         return glue_struct_lit_store_fixed_array_field_elf_c_s417_keep(
             arena, elf_ctx, init_ref, ctx, ta, sret_direct, base_off, foff, fty);
     }
     nbytes = n_arr * esz;
-    if (nbytes != 8) {
+    if (nbytes != 8 && nbytes != 16) {
         return glue_struct_lit_store_fixed_array_field_elf_c_s417_keep(
             arena, elf_ctx, init_ref, ctx, ta, sret_direct, base_off, foff, fty);
     }
@@ -80,6 +86,17 @@ int32_t glue_struct_lit_store_fixed_array_field_elf_c(
     rc = backend_enc_store_rax_to_rbp_arch(elf_ctx, field_mag, ta);
     if (rc != 0) {
         return -1;
+    }
+    /* 16-byte aggregate: x1 holds bytes [8, 16). STR X0 does not clobber x1. */
+    if (nbytes == 16) {
+        rc = backend_enc_mov_rbx_to_rax_arch(elf_ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        rc = backend_enc_store_rax_to_rbp_arch(elf_ctx, field_mag + 8, ta);
+        if (rc != 0) {
+            return -1;
+        }
     }
     return 0;
 }
