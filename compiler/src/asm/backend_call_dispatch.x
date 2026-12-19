@@ -5068,11 +5068,424 @@ function w1521_try_emit_method_field_fn(arena: *u8, elf_ctx: *u8, expr_ref: i32,
   return 0 - 1;
 }
 
+/**
+ * Emit one import-binding METHOD_CALL after the binding name matches.
+ * The import scan stays in w1521_try_emit_import_method.
+ * Darwin s373 host-cc twin keeps that scan's j increment.
+ * The linked scan jumped back to the j < nimp test with no j = j + 1
+ * when bind_eq returned 0, so hello -o stayed on import 0.
+ * @param arena *u8 — AST arena
+ * @param elf_ctx *u8 — ELF emit context
+ * @param expr_ref i32 — METHOD_CALL expression ref
+ * @param ctx *u8 — asm function context
+ * @param ta i32 — 0 x86_64, 1 arm64
+ * @param mod_ref *u8 — module whose import j matched
+ * @param j i32 — import index
+ * @param nargs i32 — method argument count
+ * @return i32 — 1 emitted, -1 fail
+ * PLATFORM: SHARED emit. The Darwin scan twin calls this.
+ */
+function w1521_emit_import_method_matched(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, mod_ref: *u8, j: i32, nargs: i32): i32 {
+  unsafe {
+    let name_len: i32 = pipeline_expr_method_call_name_len(arena, expr_ref);
+    let name: u8[256] = [];
+    pipeline_expr_method_call_name_into(arena, expr_ref, &name[0]);
+    let pre_buf: u8[128] = [];
+    let pre_len: i32 = glue_asm_fill_c_prefix_from_module_import(mod_ref, j, &pre_buf[0]);
+    if (pre_len <= 0) { return 0 - 1; }
+    // PLATFORM: SHARED — fmt.println string lit (METHOD_CALL). G.7 seed _impl same leaf.
+    let fmt_lit: i32 = glue_asm_try_emit_fmt_string_lit_import_call_elf_c(
+      arena, elf_ctx, expr_ref, ctx, ta, &pre_buf[0], pre_len, &name[0], name_len);
+    if (fmt_lit < 0) { return 0 - 1; }
+    if (fmt_lit > 0) { return 1; }
+    /* PLATFORM: SHARED — fmt.println(composite) JSON any (print_any). */
+    let fmt_any: i32 = glue_asm_try_emit_fmt_any_import_call_elf_c(
+      arena, elf_ctx, expr_ref, ctx, ta, &pre_buf[0], pre_len, &name[0], name_len);
+    if (fmt_any < 0) { return 0 - 1; }
+    if (fmt_any > 0) { return 1; }
+    let sym_flat: u8[256] = [];
+    /*
+     * PLATFORM: SHARED — import METHOD mangle (G.7 ≡ seed).
+     * Bare pre+name → U std_string_length / std_string_is_empty while
+     * string.o exports length_String / is_empty_String. Seed
+     * glue_asm_mangle_import_binding_call_sym_c is authority; pure PREFER
+     * must call the same surface (not bare build).
+     */
+    let sym_len: i32 = glue_asm_mangle_import_binding_call_sym_c(
+      arena, ctx, expr_ref, mod_ref, j, &pre_buf[0], pre_len, &name[0], name_len, 1, &sym_flat[0]
+    );
+    if (sym_len <= 0) { return 0 - 1; }
+    let n_ov: i32 = pipeline_codegen_call_num_args_override(&pre_buf[0], pre_len, &name[0], name_len, nargs);
+    /*
+     * PLATFORM: SHARED freestanding multi-arg · MACOS|ARM64 AAPCS64 + LINUX x86 SysV.
+     * Root (mac option residual): import-binding METHOD_CALL must spill-then-load
+     * (same as pipeline_asm_emit_call_args_elf_c / seed wave602). Direct place via
+     * x0 temp after nested CALL clobbers Option in x0 (unwrap_or(some(42),0)→0).
+     * Root (run-result 173 residual): pure import METHOD path hard-coded gp_units=1
+     * and used arg index as GP index → Result_i32 (16B INTEGER dual-GP) only packed
+     * lows into x0/x1; host core_result_or_i32 expects x0:x1 + x2:x3 → return -3.
+     * Free CALL already uses size→units + gp_start; import METHOD must match.
+     * Root (run-slice subslice_split_chunks SEGV): pure import METHOD started
+     * gp_cur at 0 while let-init sret had already placed hidden dest in rdi and
+     * set call_sret_reg_shift=1. Args overwrote rdi with arg0 → callee
+     * core_slice_split_at_i32 (sret, slice*, at) read at-as-pointer → SEGV.
+     * Seed twin already starts gp_cur at sret_sh; pure .x must match.
+     * G.7: one discipline for free CALL and import METHOD_CALL (dual-GP + sret).
+     */
+    {
+      let spill_off_m: i32[96] = [];
+      let gp_start_m: i32[96] = [];
+      let gp_units_m: i32[96] = [];
+      // is_mem_m: 0=reg/int, 1=x86 SysV MEMORY stack, 2=arm64 host-indirect lea.
+      let is_mem_m: i32[96] = [];
+      let is_sse_m: i32[96] = [];
+      let is_f64_m: i32[96] = [];
+      let arg_sz_m: i32[96] = [];
+      let i_m: i32 = 0;
+      let mem_stack_m: i32 = 0;
+      let xmm_cur_m: i32 = 0;
+      // PLATFORM: SHARED — SysV 6 (rdi..r9) / AAPCS64 8 (x0–x7).
+      // Seed twin pipeline_asm_emit_method_call_elf_c_impl must call this
+      // (not hardcode 6): Darwin product L2 is the seed; csv.parse_row's
+      // 7th GP is x6. Free CALL / UFCS already use glue_asm_call_reg_max.
+      let reg_max_m: i32 = glue_asm_call_reg_max(ta);
+      // SysV hidden sret consumes rdi (GP0); shift formals by sret_sh.
+      // PLATFORM: SHARED — LINUX+MACOS x86_64 SysV; AAPCS64 uses x8 (sret_sh=0).
+      let sret_sh_m: i32 = 0;
+      let sret_park_m: i32 = (0 - 2);
+      if (ta == 0) {
+        sret_sh_m = pipeline_asm_emit_call_sret_reg_shift_c();
+        if (sret_sh_m == 0) { sret_sh_m = w1545_pend_is(expr_ref); }
+        // Same flag scope as free CALL. Nested args must not
+        // inherit rdi/rcx. PLATFORM: LINUX+WINDOWS x86_64.
+        sret_park_m = w1546_park_call_sret_arg0(elf_ctx, ctx, ta);
+        if (sret_park_m == (0 - 1)) { return 0 - 1; }
+      }
+      let gp_cur_m: i32 = sret_sh_m;
+      if (reg_max_m < 1) { reg_max_m = 6; }
+      // w1521: arm64 X-to-X import METHOD (std .x bodies) → stack MEMORY.
+      let x_callee_m: i32 = 0;
+      if (ta == 1) {
+        x_callee_m = w1521_callee_is_xlang(arena, expr_ref);
+      }
+      /*
+       * Classify large POD for import METHOD → host-C std .o (string.o):
+       * - PLATFORM: LINUX|x86_64 SysV — MEMORY by-value on stack (gcc formals
+       *   at [rbp+0x10..]; run-string length(String) residual when lea→rdi).
+       * - PLATFORM: MACOS|ARM64 AAPCS64 — large composite as pointer in GP
+       *   (lea; host-C std_string_length_String takes x0=&String).
+       * Pure→pure UFCS still uses MEMORY stack on its own path (wave602).
+       * G.7: one authority with seed is_mem=1 (x86) / is_mem=2 (arm64).
+       */
+      while (i_m < nargs) {
+        let ar_m: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+        let pty_m: i32 = glue_call_param_type_ref_at(arena, expr_ref, i_m);
+        let sz_m: i32 = glue_sysv_arg_byte_size_c(arena, ctx, pty_m, ar_m);
+        let u_m: i32 = glue_sysv_arg_gp_units_from_size_c(sz_m);
+        spill_off_m[i_m] = 0 - 1;
+        is_mem_m[i_m] = 0;
+        is_sse_m[i_m] = 0;
+        is_f64_m[i_m] = 0;
+        arg_sz_m[i_m] = sz_m;
+        gp_start_m[i_m] = 0 - 1;
+        gp_units_m[i_m] = 0;
+        // PLATFORM: LINUX+MACOS x86_64 SysV — f32/f64 extras go xmm0–7.
+        // PLATFORM: MACOS|ARM64 AAPCS64 — same extras go s0–s7 / d0–d7
+        // (host-C gcc reads FP regs). Encoder now has fmov sK,w0.
+        // Param home reads f32 (kind 14) and f64 (kind 15) from
+        // sK/dK. Import METHOD, UFCS, the free CALL packer,
+        // and param home all use v-slots for both widths.
+        if (ta == 0 || ta == 1) {
+          is_sse_m[i_m] = glue_arg_ref_is_sse_float_c(arena, ar_m, pty_m);
+          is_f64_m[i_m] = glue_arg_ref_is_f64_width_c(arena, ctx, ar_m, pty_m);
+        }
+        if (is_sse_m[i_m] != 0) {
+          // PLATFORM: WINDOWS x86_64 — positional slot. gp_cur_m
+          // already includes the sret shift. Slot >= 4 clears
+          // is_sse so it is not a System V push.
+          // PLATFORM: LINUX+MACOS x86_64 SysV · MACOS|ARM64 — xmm/v file.
+          let win_m: i32 = 0;
+          if (ta == 0) {
+            unsafe {
+              if (link_abi_host_is_windows() != 0) { win_m = 1; }
+            }
+          }
+          if (win_m != 0) {
+            let use_xmm_m: i32 = 0;
+            let slot_m: i32 = 0;
+            w1547_win_place_float(&gp_cur_m, &use_xmm_m, &slot_m);
+            gp_start_m[i_m] = slot_m;
+            gp_units_m[i_m] = 1;
+            if (use_xmm_m == 0) {
+              is_sse_m[i_m] = 0;
+            }
+          } else {
+            if (xmm_cur_m >= 8) { return 0 - 1; }
+            gp_start_m[i_m] = xmm_cur_m;
+            gp_units_m[i_m] = 1;
+            xmm_cur_m = xmm_cur_m + 1;
+          }
+        } else {
+          if (u_m < 1) { u_m = 1; }
+          if (u_m > 2) { u_m = 2; }
+          if (glue_sysv_arg_is_memory_by_value_c(sz_m) != 0) {
+            if (ta == 0) {
+              // x86 SysV MEMORY: stack only (not lea into GP).
+              is_mem_m[i_m] = 1;
+              gp_start_m[i_m] = 0 - 1;
+              gp_units_m[i_m] = 0;
+            } else {
+              // w2060: ta==1 — HFA -> V regs; else byref helper.
+              let hn_m: i32 = glue_aapcs64_hfa_nregs_c(arena, ctx, pty_m);
+              if (hn_m != 0) {
+                is_mem_m[i_m] = 0;
+                is_sse_m[i_m] = 1;
+                is_f64_m[i_m] = 1;
+                if (xmm_cur_m + hn_m <= 8) {
+                  gp_start_m[i_m] = xmm_cur_m;
+                  gp_units_m[i_m] = hn_m;
+                  xmm_cur_m = xmm_cur_m + hn_m;
+                } else {
+                  return 0 - 1;
+                }
+              } else if (glue_aapcs64_arg_is_byref_c(arena, ctx, pty_m, sz_m) != 0) {
+                is_mem_m[i_m] = 2;
+                if (gp_cur_m + 1 <= reg_max_m) {
+                  gp_start_m[i_m] = gp_cur_m;
+                  gp_units_m[i_m] = 1;
+                  gp_cur_m = gp_cur_m + 1;
+                } else {
+                  gp_start_m[i_m] = 0 - 1;
+                  gp_units_m[i_m] = 1;
+                }
+              } else {
+                return 0 - 1;
+              }
+            }
+          } else if (gp_cur_m + u_m <= reg_max_m) {
+            gp_start_m[i_m] = gp_cur_m;
+            gp_units_m[i_m] = u_m;
+            gp_cur_m = gp_cur_m + u_m;
+          } else {
+            gp_start_m[i_m] = 0 - 1;
+            gp_units_m[i_m] = u_m;
+          }
+        }
+        i_m = i_m + 1;
+      }
+      // x86: MEMORY multi-word + excess integer stack (high→low) before reg load.
+      // PLATFORM: LINUX+MACOS x86_64 SysV — pad first for 16-align (seed twin).
+      if (ta == 0) {
+        let raw_mem: i32 = 0;
+        let pushed_total: i32 = 0;
+        i_m = 0;
+        while (i_m < nargs) {
+          if (is_mem_m[i_m] == 1) {
+            raw_mem = raw_mem + ((arg_sz_m[i_m] + 7) & (0 - 8));
+          } else if (gp_start_m[i_m] < 0) {
+            // A 9–16B INTEGER that missed the GP file is two
+            // eightbytes, matching the push below.
+            // PLATFORM: LINUX+MACOS x86_64 SysV.
+            if (gp_units_m[i_m] >= 2) {
+              raw_mem = raw_mem + 16;
+            } else {
+              raw_mem = raw_mem + 8;
+            }
+          }
+          i_m = i_m + 1;
+        }
+        while (((raw_mem + pushed_total) & 15) != 0) {
+          if (backend_enc_mov_imm32_to_w0_arch(elf_ctx, 0, ta) != 0) { return 0 - 1; }
+          if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) { return 0 - 1; }
+          pushed_total = pushed_total + 8;
+        }
+        i_m = nargs - 1;
+        while (i_m >= 0) {
+          if (is_mem_m[i_m] == 1) {
+            let arg_mem: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+            let pushed: i32 = 0;
+            if (arg_mem == 0) { return 0 - 1; }
+            pushed = pipeline_asm_push_sysv_memory_by_value_elf_c(
+              arena, elf_ctx, ctx, arg_mem, arg_sz_m[i_m], ta);
+            if (pushed < 0) { return 0 - 1; }
+            pushed_total = pushed_total + pushed;
+          } else if (gp_start_m[i_m] < 0) {
+            let arg_stk: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+            if (arg_stk != 0) {
+              if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_stk, i_m, ctx, ta) != 0) {
+                return 0 - 1;
+              }
+              let nb_m: i32 = glue_sysv_push_int_stack_arg_elf_c(elf_ctx, ta, gp_units_m[i_m]);
+              if (nb_m < 0) { return 0 - 1; }
+              pushed_total = pushed_total + nb_m;
+            }
+          }
+          i_m = i_m - 1;
+        }
+        mem_stack_m = pushed_total;
+      }
+      // Emit + spill register-class args (dual-GP; arm64 >16B → lea).
+      i_m = 0;
+      while (i_m < nargs) {
+        if (gp_start_m[i_m] >= 0) {
+          let arg_ref_m: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+          if (arg_ref_m != 0) {
+            if (is_mem_m[i_m] == 2) {
+              // PLATFORM: MACOS|ARM64 — host-C large POD addr into GP
+              // (VAR lea / nested CALL sret→temp+lea; save outer x8).
+              if (glue_emit_arm64_host_mem_arg_addr_to_rax_c(
+                    arena, elf_ctx, ctx, arg_ref_m, arg_sz_m[i_m], ta) != 0) {
+                return 0 - 1;
+              }
+            } else if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_ref_m, i_m, ctx, ta) != 0) {
+              return 0 - 1;
+            }
+            let so_m: i32 = glue_sysv_spill_rax_rdx_to_frame_c(elf_ctx, ctx, ta, gp_units_m[i_m]);
+            if (so_m < 0) { return 0 - 1; }
+            spill_off_m[i_m] = so_m;
+          }
+        }
+        i_m = i_m + 1;
+      }
+      // arm64 excess: place on [sp] via x0 *before* final GP load (do not clobber GPs).
+      // Skip is_mem==2 (already in GP); only true excess integer stack.
+      // w1521: is_mem==3 (X-to-X MEMORY) reserves + stores like UFCS wave606.
+      if (ta == 1) {
+        let stk_pos_m: i32 = 0;
+        let nw_m: i32 = 0;
+        let any3_m: i32 = 0;
+        i_m = 0;
+        while (i_m < nargs) {
+          if (is_mem_m[i_m] == 3) {
+            any3_m = 1;
+            nw_m = nw_m + glue_sysv_arg_stack_words_c(arg_sz_m[i_m], 0);
+          } else if (gp_start_m[i_m] < 0 && is_mem_m[i_m] != 2) {
+            nw_m = nw_m + 1;
+          }
+          i_m = i_m + 1;
+        }
+        if (any3_m != 0) {
+          mem_stack_m = (nw_m * 8 + 15) & (0 - 16);
+          if (backend_enc_call_stack_reserve_arch(elf_ctx, mem_stack_m, ta) != 0) { return 0 - 1; }
+        }
+        i_m = 0;
+        while (i_m < nargs) {
+          if (is_mem_m[i_m] == 3) {
+            let arg_m3: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+            if (arg_m3 == 0) { return 0 - 1; }
+            let moff_m3: i32 = glue_call_stk_extra_align(stk_pos_m, arg_sz_m[i_m], ta);
+            let st_m3: i32 = pipeline_asm_store_memory_by_value_to_sp_elf_c(
+              arena, elf_ctx, ctx, arg_m3, arg_sz_m[i_m], ta, moff_m3);
+            if (st_m3 < 0) { return 0 - 1; }
+            stk_pos_m = glue_call_stk_extra_advance(moff_m3, st_m3, ta);
+          } else if (gp_start_m[i_m] < 0) {
+            if (is_mem_m[i_m] != 2) {
+              let arg_stk_a: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
+              if (arg_stk_a != 0) {
+                if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_stk_a, i_m, ctx, ta) != 0) {
+                  return 0 - 1;
+                }
+                /* wave614: natural-packing cursor (see
+                 * glue_call_stk_extra_*). */
+                let aoff_m: i32 = glue_call_stk_extra_align(stk_pos_m, arg_sz_m[i_m], ta);
+                if (backend_enc_store_arg_sp_offset_arch(elf_ctx, aoff_m, arg_sz_m[i_m], ta) != 0) {
+                  return 0 - 1;
+                }
+                stk_pos_m = glue_call_stk_extra_advance(aoff_m, arg_sz_m[i_m], ta);
+              }
+            }
+          }
+          i_m = i_m + 1;
+        }
+      }
+      // Load high→low so x0/rax temp does not wipe lower final GPs.
+      // Dual-GP: load into gp_start_m and gp_start_m+1 (not bare arg index).
+      // SSE: reload bits then movd/movq into xmm[k] (≡ seed _impl).
+      i_m = nargs - 1;
+      while (i_m >= 0) {
+        if (spill_off_m[i_m] >= 0) {
+          if (is_sse_m[i_m] != 0) {
+            if (backend_enc_load_rbp_to_rax_arch(elf_ctx, spill_off_m[i_m], ta) != 0) {
+              return 0 - 1;
+            }
+            if (is_f64_m[i_m] != 0) {
+              if (backend_enc_mov_rax_to_xmm_arg_reg_arch(elf_ctx, gp_start_m[i_m], ta) != 0) {
+                return 0 - 1;
+              }
+            } else if (backend_enc_mov_eax_to_xmm_arg_reg_arch(elf_ctx, gp_start_m[i_m], ta) != 0) {
+              return 0 - 1;
+            }
+          } else if (glue_sysv_load_spill_to_arg_regs_elf_c(elf_ctx, ta, spill_off_m[i_m], gp_start_m[i_m], gp_units_m[i_m]) != 0) {
+            return 0 - 1;
+          }
+        }
+        i_m = i_m - 1;
+      }
+      if (w1546_reload_call_sret_arg0(elf_ctx, sret_park_m, ta) != 0) { return 0 - 1; }
+      if (w1545_pend_rcx_emit(elf_ctx, expr_ref) != 0) { return 0 - 1; }
+      if (glue_asm_enc_call_redirected(elf_ctx, &sym_flat[0], sym_len, ta) != 0) { return 0 - 1; }
+      // Cleanup: MEMORY multi-word bytes when tracked; else nargs-based.
+      {
+        let cln_m: i32 = mem_stack_m;
+        if (cln_m <= 0) {
+          cln_m = glue_asm_call_stack_cleanup_bytes(ta, n_ov);
+        }
+        if (cln_m < 0) { return 0 - 1; }
+        if (cln_m > 0) {
+          if (backend_enc_call_stack_cleanup_arch(elf_ctx, cln_m, ta) != 0) { return 0 - 1; }
+        }
+      }
+    }
+    /*
+     * PLATFORM: SHARED freestanding — after import METHOD_CALL, harvest
+     * ret into full GPR (i32 sxtw / u32 zxt / f32 xmm). G.7 complete:
+     * seed _impl always harvests here; pure .x previously returned after
+     * cleanup only → AAPCS64 `ldr w0` zero-extends -1 to 0xFFFFFFFF,
+     * then full-x0 signed cmp (`call() >= 0`) is true (run-mem exit 8).
+     * Free CALL already harvests via glue_asm_emit_call_with_cleanup;
+     * import METHOD must match (same authority glue_asm_harvest_call_ret_to_gpr_c).
+     */
+    if (glue_asm_harvest_call_ret_to_gpr_c(arena, elf_ctx, expr_ref, ta) != 0) {
+      return 0 - 1;
+    }
+    // PLATFORM: MACOS|ARM64 AAPCS64 — host-C returns f32/f64 in s0/d0.
+    // Shared harvest is x86-only so local xlang f32 CALL stays GP-in/GP-out.
+    // Import METHOD callee is gcc: move s0/d0 → w0/x0 after the no-op harvest.
+    if (ta == 1) {
+      let rk_m: i32 = pipeline_asm_call_return_type_kind_ord_c(arena, expr_ref);
+      if (rk_m == 14) {
+        if (backend_enc_mov_xmm_arg_reg_to_eax_arch(elf_ctx, 0, ta) != 0) {
+          return 0 - 1;
+        }
+      } else if (rk_m == 15) {
+        if (backend_enc_mov_xmm_arg_reg_to_rax_arch(elf_ctx, 0, ta) != 0) {
+          return 0 - 1;
+        }
+      }
+    }
+    return 1;
+  }
+  return 0 - 1;
+}
+
 // Import-binding METHOD_CALL `option.none_i32(...)` / `m.f(...)`.
 // typool of this arm in w1521_emit_method_body_tail compared the wrong
 // mod_ref / base_len slots and returned 0 without emitting a call.
 // Small-wrapper 3-way calls this helper; predicates use %eax. Return
 // -1 fail / 1 emitted / 0 fall through (no matching import).
+/**
+ * Scan module imports for one METHOD_CALL binding, then emit the match.
+ * Darwin s373 host-cc twin is backend_call_dispatch_w1521_try_emit_import_method.
+ * The linked while compared j with nimp and jumped back with no j = j + 1
+ * when bind_eq returned 0, so hello -o stayed on import 0.
+ * @param arena *u8 — AST arena; null returns -1
+ * @param elf_ctx *u8 — ELF emit context; null returns -1
+ * @param expr_ref i32 — METHOD_CALL expression ref
+ * @param ctx *u8 — asm function context; null returns -1
+ * @param ta i32 — 0 x86_64, 1 arm64
+ * @return i32 — 1 emitted, 0 no match, -1 fail
+ * PLATFORM: SHARED scan. The Darwin twin is the linked body.
+ */
 function w1521_try_emit_import_method(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
   if (elf_ctx == 0) { return 0 - 1; }
@@ -5088,388 +5501,13 @@ function w1521_try_emit_import_method(arena: *u8, elf_ctx: *u8, expr_ref: i32, c
     let name_len: i32 = pipeline_expr_method_call_name_len(arena, expr_ref);
     if (name_len <= 0) { return 0; }
     if (name_len > 255) { return 0 - 1; }
-    let name: u8[256] = [];
-    pipeline_expr_method_call_name_into(arena, expr_ref, &name[0]);
     let nargs: i32 = pipeline_expr_method_call_num_args_at(arena, expr_ref);
     if (nargs < 0) { return 0 - 1; }
     let j: i32 = 0;
     let nimp: i32 = parser_get_module_num_imports(mod_ref);
     while (j < nimp) {
       if (w1521_method_import_bind_eq(arena, expr_ref, mod_ref, j) != 0) {
-        let pre_buf: u8[128] = [];
-        let pre_len: i32 = glue_asm_fill_c_prefix_from_module_import(mod_ref, j, &pre_buf[0]);
-        if (pre_len <= 0) { return 0 - 1; }
-        // PLATFORM: SHARED — fmt.println string lit (METHOD_CALL). G.7 seed _impl same leaf.
-        let fmt_lit: i32 = glue_asm_try_emit_fmt_string_lit_import_call_elf_c(
-          arena, elf_ctx, expr_ref, ctx, ta, &pre_buf[0], pre_len, &name[0], name_len);
-        if (fmt_lit < 0) { return 0 - 1; }
-        if (fmt_lit > 0) { return 1; }
-        /* PLATFORM: SHARED — fmt.println(composite) JSON any (print_any). */
-        let fmt_any: i32 = glue_asm_try_emit_fmt_any_import_call_elf_c(
-          arena, elf_ctx, expr_ref, ctx, ta, &pre_buf[0], pre_len, &name[0], name_len);
-        if (fmt_any < 0) { return 0 - 1; }
-        if (fmt_any > 0) { return 1; }
-        let sym_flat: u8[256] = [];
-        /*
-         * PLATFORM: SHARED — import METHOD mangle (G.7 ≡ seed).
-         * Bare pre+name → U std_string_length / std_string_is_empty while
-         * string.o exports length_String / is_empty_String. Seed
-         * glue_asm_mangle_import_binding_call_sym_c is authority; pure PREFER
-         * must call the same surface (not bare build).
-         */
-        let sym_len: i32 = glue_asm_mangle_import_binding_call_sym_c(
-          arena, ctx, expr_ref, mod_ref, j, &pre_buf[0], pre_len, &name[0], name_len, 1, &sym_flat[0]
-        );
-        if (sym_len <= 0) { return 0 - 1; }
-        let n_ov: i32 = pipeline_codegen_call_num_args_override(&pre_buf[0], pre_len, &name[0], name_len, nargs);
-        /*
-         * PLATFORM: SHARED freestanding multi-arg · MACOS|ARM64 AAPCS64 + LINUX x86 SysV.
-         * Root (mac option residual): import-binding METHOD_CALL must spill-then-load
-         * (same as pipeline_asm_emit_call_args_elf_c / seed wave602). Direct place via
-         * x0 temp after nested CALL clobbers Option in x0 (unwrap_or(some(42),0)→0).
-         * Root (run-result 173 residual): pure import METHOD path hard-coded gp_units=1
-         * and used arg index as GP index → Result_i32 (16B INTEGER dual-GP) only packed
-         * lows into x0/x1; host core_result_or_i32 expects x0:x1 + x2:x3 → return -3.
-         * Free CALL already uses size→units + gp_start; import METHOD must match.
-         * Root (run-slice subslice_split_chunks SEGV): pure import METHOD started
-         * gp_cur at 0 while let-init sret had already placed hidden dest in rdi and
-         * set call_sret_reg_shift=1. Args overwrote rdi with arg0 → callee
-         * core_slice_split_at_i32 (sret, slice*, at) read at-as-pointer → SEGV.
-         * Seed twin already starts gp_cur at sret_sh; pure .x must match.
-         * G.7: one discipline for free CALL and import METHOD_CALL (dual-GP + sret).
-         */
-        {
-          let spill_off_m: i32[96] = [];
-          let gp_start_m: i32[96] = [];
-          let gp_units_m: i32[96] = [];
-          // is_mem_m: 0=reg/int, 1=x86 SysV MEMORY stack, 2=arm64 host-indirect lea.
-          let is_mem_m: i32[96] = [];
-          let is_sse_m: i32[96] = [];
-          let is_f64_m: i32[96] = [];
-          let arg_sz_m: i32[96] = [];
-          let i_m: i32 = 0;
-          let mem_stack_m: i32 = 0;
-          let xmm_cur_m: i32 = 0;
-          // PLATFORM: SHARED — SysV 6 (rdi..r9) / AAPCS64 8 (x0–x7).
-          // Seed twin pipeline_asm_emit_method_call_elf_c_impl must call this
-          // (not hardcode 6): Darwin product L2 is the seed; csv.parse_row's
-          // 7th GP is x6. Free CALL / UFCS already use glue_asm_call_reg_max.
-          let reg_max_m: i32 = glue_asm_call_reg_max(ta);
-          // SysV hidden sret consumes rdi (GP0); shift formals by sret_sh.
-          // PLATFORM: SHARED — LINUX+MACOS x86_64 SysV; AAPCS64 uses x8 (sret_sh=0).
-          let sret_sh_m: i32 = 0;
-          let sret_park_m: i32 = (0 - 2);
-          if (ta == 0) {
-            sret_sh_m = pipeline_asm_emit_call_sret_reg_shift_c();
-            if (sret_sh_m == 0) { sret_sh_m = w1545_pend_is(expr_ref); }
-            // Same flag scope as free CALL. Nested args must not
-            // inherit rdi/rcx. PLATFORM: LINUX+WINDOWS x86_64.
-            sret_park_m = w1546_park_call_sret_arg0(elf_ctx, ctx, ta);
-            if (sret_park_m == (0 - 1)) { return 0 - 1; }
-          }
-          let gp_cur_m: i32 = sret_sh_m;
-          if (reg_max_m < 1) { reg_max_m = 6; }
-          // w1521: arm64 X-to-X import METHOD (std .x bodies) → stack MEMORY.
-          let x_callee_m: i32 = 0;
-          if (ta == 1) {
-            x_callee_m = w1521_callee_is_xlang(arena, expr_ref);
-          }
-          /*
-           * Classify large POD for import METHOD → host-C std .o (string.o):
-           * - PLATFORM: LINUX|x86_64 SysV — MEMORY by-value on stack (gcc formals
-           *   at [rbp+0x10..]; run-string length(String) residual when lea→rdi).
-           * - PLATFORM: MACOS|ARM64 AAPCS64 — large composite as pointer in GP
-           *   (lea; host-C std_string_length_String takes x0=&String).
-           * Pure→pure UFCS still uses MEMORY stack on its own path (wave602).
-           * G.7: one authority with seed is_mem=1 (x86) / is_mem=2 (arm64).
-           */
-          while (i_m < nargs) {
-            let ar_m: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-            let pty_m: i32 = glue_call_param_type_ref_at(arena, expr_ref, i_m);
-            let sz_m: i32 = glue_sysv_arg_byte_size_c(arena, ctx, pty_m, ar_m);
-            let u_m: i32 = glue_sysv_arg_gp_units_from_size_c(sz_m);
-            spill_off_m[i_m] = 0 - 1;
-            is_mem_m[i_m] = 0;
-            is_sse_m[i_m] = 0;
-            is_f64_m[i_m] = 0;
-            arg_sz_m[i_m] = sz_m;
-            gp_start_m[i_m] = 0 - 1;
-            gp_units_m[i_m] = 0;
-            // PLATFORM: LINUX+MACOS x86_64 SysV — f32/f64 extras go xmm0–7.
-            // PLATFORM: MACOS|ARM64 AAPCS64 — same extras go s0–s7 / d0–d7
-            // (host-C gcc reads FP regs). Encoder now has fmov sK,w0.
-            // Param home reads f32 (kind 14) and f64 (kind 15) from
-            // sK/dK. Import METHOD, UFCS, the free CALL packer,
-            // and param home all use v-slots for both widths.
-            if (ta == 0 || ta == 1) {
-              is_sse_m[i_m] = glue_arg_ref_is_sse_float_c(arena, ar_m, pty_m);
-              is_f64_m[i_m] = glue_arg_ref_is_f64_width_c(arena, ctx, ar_m, pty_m);
-            }
-            if (is_sse_m[i_m] != 0) {
-              // PLATFORM: WINDOWS x86_64 — positional slot. gp_cur_m
-              // already includes the sret shift. Slot >= 4 clears
-              // is_sse so it is not a System V push.
-              // PLATFORM: LINUX+MACOS x86_64 SysV · MACOS|ARM64 — xmm/v file.
-              let win_m: i32 = 0;
-              if (ta == 0) {
-                unsafe {
-                  if (link_abi_host_is_windows() != 0) { win_m = 1; }
-                }
-              }
-              if (win_m != 0) {
-                let use_xmm_m: i32 = 0;
-                let slot_m: i32 = 0;
-                w1547_win_place_float(&gp_cur_m, &use_xmm_m, &slot_m);
-                gp_start_m[i_m] = slot_m;
-                gp_units_m[i_m] = 1;
-                if (use_xmm_m == 0) {
-                  is_sse_m[i_m] = 0;
-                }
-              } else {
-                if (xmm_cur_m >= 8) { return 0 - 1; }
-                gp_start_m[i_m] = xmm_cur_m;
-                gp_units_m[i_m] = 1;
-                xmm_cur_m = xmm_cur_m + 1;
-              }
-            } else {
-              if (u_m < 1) { u_m = 1; }
-              if (u_m > 2) { u_m = 2; }
-              if (glue_sysv_arg_is_memory_by_value_c(sz_m) != 0) {
-                if (ta == 0) {
-                  // x86 SysV MEMORY: stack only (not lea into GP).
-                  is_mem_m[i_m] = 1;
-                  gp_start_m[i_m] = 0 - 1;
-                  gp_units_m[i_m] = 0;
-                } else {
-                  // w2060: ta==1 — HFA -> V regs; else byref helper.
-                  let hn_m: i32 = glue_aapcs64_hfa_nregs_c(arena, ctx, pty_m);
-                  if (hn_m != 0) {
-                    is_mem_m[i_m] = 0;
-                    is_sse_m[i_m] = 1;
-                    is_f64_m[i_m] = 1;
-                    if (xmm_cur_m + hn_m <= 8) {
-                      gp_start_m[i_m] = xmm_cur_m;
-                      gp_units_m[i_m] = hn_m;
-                      xmm_cur_m = xmm_cur_m + hn_m;
-                    } else {
-                      return 0 - 1;
-                    }
-                  } else if (glue_aapcs64_arg_is_byref_c(arena, ctx, pty_m, sz_m) != 0) {
-                    is_mem_m[i_m] = 2;
-                    if (gp_cur_m + 1 <= reg_max_m) {
-                      gp_start_m[i_m] = gp_cur_m;
-                      gp_units_m[i_m] = 1;
-                      gp_cur_m = gp_cur_m + 1;
-                    } else {
-                      gp_start_m[i_m] = 0 - 1;
-                      gp_units_m[i_m] = 1;
-                    }
-                  } else {
-                    return 0 - 1;
-                  }
-                }
-              } else if (gp_cur_m + u_m <= reg_max_m) {
-                gp_start_m[i_m] = gp_cur_m;
-                gp_units_m[i_m] = u_m;
-                gp_cur_m = gp_cur_m + u_m;
-              } else {
-                gp_start_m[i_m] = 0 - 1;
-                gp_units_m[i_m] = u_m;
-              }
-            }
-            i_m = i_m + 1;
-          }
-          // x86: MEMORY multi-word + excess integer stack (high→low) before reg load.
-          // PLATFORM: LINUX+MACOS x86_64 SysV — pad first for 16-align (seed twin).
-          if (ta == 0) {
-            let raw_mem: i32 = 0;
-            let pushed_total: i32 = 0;
-            i_m = 0;
-            while (i_m < nargs) {
-              if (is_mem_m[i_m] == 1) {
-                raw_mem = raw_mem + ((arg_sz_m[i_m] + 7) & (0 - 8));
-              } else if (gp_start_m[i_m] < 0) {
-                // A 9–16B INTEGER that missed the GP file is two
-                // eightbytes, matching the push below.
-                // PLATFORM: LINUX+MACOS x86_64 SysV.
-                if (gp_units_m[i_m] >= 2) {
-                  raw_mem = raw_mem + 16;
-                } else {
-                  raw_mem = raw_mem + 8;
-                }
-              }
-              i_m = i_m + 1;
-            }
-            while (((raw_mem + pushed_total) & 15) != 0) {
-              if (backend_enc_mov_imm32_to_w0_arch(elf_ctx, 0, ta) != 0) { return 0 - 1; }
-              if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) { return 0 - 1; }
-              pushed_total = pushed_total + 8;
-            }
-            i_m = nargs - 1;
-            while (i_m >= 0) {
-              if (is_mem_m[i_m] == 1) {
-                let arg_mem: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-                let pushed: i32 = 0;
-                if (arg_mem == 0) { return 0 - 1; }
-                pushed = pipeline_asm_push_sysv_memory_by_value_elf_c(
-                  arena, elf_ctx, ctx, arg_mem, arg_sz_m[i_m], ta);
-                if (pushed < 0) { return 0 - 1; }
-                pushed_total = pushed_total + pushed;
-              } else if (gp_start_m[i_m] < 0) {
-                let arg_stk: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-                if (arg_stk != 0) {
-                  if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_stk, i_m, ctx, ta) != 0) {
-                    return 0 - 1;
-                  }
-                  let nb_m: i32 = glue_sysv_push_int_stack_arg_elf_c(elf_ctx, ta, gp_units_m[i_m]);
-                  if (nb_m < 0) { return 0 - 1; }
-                  pushed_total = pushed_total + nb_m;
-                }
-              }
-              i_m = i_m - 1;
-            }
-            mem_stack_m = pushed_total;
-          }
-          // Emit + spill register-class args (dual-GP; arm64 >16B → lea).
-          i_m = 0;
-          while (i_m < nargs) {
-            if (gp_start_m[i_m] >= 0) {
-              let arg_ref_m: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-              if (arg_ref_m != 0) {
-                if (is_mem_m[i_m] == 2) {
-                  // PLATFORM: MACOS|ARM64 — host-C large POD addr into GP
-                  // (VAR lea / nested CALL sret→temp+lea; save outer x8).
-                  if (glue_emit_arm64_host_mem_arg_addr_to_rax_c(
-                        arena, elf_ctx, ctx, arg_ref_m, arg_sz_m[i_m], ta) != 0) {
-                    return 0 - 1;
-                  }
-                } else if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_ref_m, i_m, ctx, ta) != 0) {
-                  return 0 - 1;
-                }
-                let so_m: i32 = glue_sysv_spill_rax_rdx_to_frame_c(elf_ctx, ctx, ta, gp_units_m[i_m]);
-                if (so_m < 0) { return 0 - 1; }
-                spill_off_m[i_m] = so_m;
-              }
-            }
-            i_m = i_m + 1;
-          }
-          // arm64 excess: place on [sp] via x0 *before* final GP load (do not clobber GPs).
-          // Skip is_mem==2 (already in GP); only true excess integer stack.
-          // w1521: is_mem==3 (X-to-X MEMORY) reserves + stores like UFCS wave606.
-          if (ta == 1) {
-            let stk_pos_m: i32 = 0;
-            let nw_m: i32 = 0;
-            let any3_m: i32 = 0;
-            i_m = 0;
-            while (i_m < nargs) {
-              if (is_mem_m[i_m] == 3) {
-                any3_m = 1;
-                nw_m = nw_m + glue_sysv_arg_stack_words_c(arg_sz_m[i_m], 0);
-              } else if (gp_start_m[i_m] < 0 && is_mem_m[i_m] != 2) {
-                nw_m = nw_m + 1;
-              }
-              i_m = i_m + 1;
-            }
-            if (any3_m != 0) {
-              mem_stack_m = (nw_m * 8 + 15) & (0 - 16);
-              if (backend_enc_call_stack_reserve_arch(elf_ctx, mem_stack_m, ta) != 0) { return 0 - 1; }
-            }
-            i_m = 0;
-            while (i_m < nargs) {
-              if (is_mem_m[i_m] == 3) {
-                let arg_m3: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-                if (arg_m3 == 0) { return 0 - 1; }
-                let moff_m3: i32 = glue_call_stk_extra_align(stk_pos_m, arg_sz_m[i_m], ta);
-                let st_m3: i32 = pipeline_asm_store_memory_by_value_to_sp_elf_c(
-                  arena, elf_ctx, ctx, arg_m3, arg_sz_m[i_m], ta, moff_m3);
-                if (st_m3 < 0) { return 0 - 1; }
-                stk_pos_m = glue_call_stk_extra_advance(moff_m3, st_m3, ta);
-              } else if (gp_start_m[i_m] < 0) {
-                if (is_mem_m[i_m] != 2) {
-                  let arg_stk_a: i32 = pipeline_expr_method_call_arg_ref(arena, expr_ref, i_m);
-                  if (arg_stk_a != 0) {
-                    if (glue_emit_one_call_arg_elf_c(arena, elf_ctx, expr_ref, arg_stk_a, i_m, ctx, ta) != 0) {
-                      return 0 - 1;
-                    }
-                    /* wave614: natural-packing cursor (see
-                     * glue_call_stk_extra_*). */
-                    let aoff_m: i32 = glue_call_stk_extra_align(stk_pos_m, arg_sz_m[i_m], ta);
-                    if (backend_enc_store_arg_sp_offset_arch(elf_ctx, aoff_m, arg_sz_m[i_m], ta) != 0) {
-                      return 0 - 1;
-                    }
-                    stk_pos_m = glue_call_stk_extra_advance(aoff_m, arg_sz_m[i_m], ta);
-                  }
-                }
-              }
-              i_m = i_m + 1;
-            }
-          }
-          // Load high→low so x0/rax temp does not wipe lower final GPs.
-          // Dual-GP: load into gp_start_m and gp_start_m+1 (not bare arg index).
-          // SSE: reload bits then movd/movq into xmm[k] (≡ seed _impl).
-          i_m = nargs - 1;
-          while (i_m >= 0) {
-            if (spill_off_m[i_m] >= 0) {
-              if (is_sse_m[i_m] != 0) {
-                if (backend_enc_load_rbp_to_rax_arch(elf_ctx, spill_off_m[i_m], ta) != 0) {
-                  return 0 - 1;
-                }
-                if (is_f64_m[i_m] != 0) {
-                  if (backend_enc_mov_rax_to_xmm_arg_reg_arch(elf_ctx, gp_start_m[i_m], ta) != 0) {
-                    return 0 - 1;
-                  }
-                } else if (backend_enc_mov_eax_to_xmm_arg_reg_arch(elf_ctx, gp_start_m[i_m], ta) != 0) {
-                  return 0 - 1;
-                }
-              } else if (glue_sysv_load_spill_to_arg_regs_elf_c(elf_ctx, ta, spill_off_m[i_m], gp_start_m[i_m], gp_units_m[i_m]) != 0) {
-                return 0 - 1;
-              }
-            }
-            i_m = i_m - 1;
-          }
-          if (w1546_reload_call_sret_arg0(elf_ctx, sret_park_m, ta) != 0) { return 0 - 1; }
-          if (w1545_pend_rcx_emit(elf_ctx, expr_ref) != 0) { return 0 - 1; }
-          if (glue_asm_enc_call_redirected(elf_ctx, &sym_flat[0], sym_len, ta) != 0) { return 0 - 1; }
-          // Cleanup: MEMORY multi-word bytes when tracked; else nargs-based.
-          {
-            let cln_m: i32 = mem_stack_m;
-            if (cln_m <= 0) {
-              cln_m = glue_asm_call_stack_cleanup_bytes(ta, n_ov);
-            }
-            if (cln_m < 0) { return 0 - 1; }
-            if (cln_m > 0) {
-              if (backend_enc_call_stack_cleanup_arch(elf_ctx, cln_m, ta) != 0) { return 0 - 1; }
-            }
-          }
-        }
-        /*
-         * PLATFORM: SHARED freestanding — after import METHOD_CALL, harvest
-         * ret into full GPR (i32 sxtw / u32 zxt / f32 xmm). G.7 complete:
-         * seed _impl always harvests here; pure .x previously returned after
-         * cleanup only → AAPCS64 `ldr w0` zero-extends -1 to 0xFFFFFFFF,
-         * then full-x0 signed cmp (`call() >= 0`) is true (run-mem exit 8).
-         * Free CALL already harvests via glue_asm_emit_call_with_cleanup;
-         * import METHOD must match (same authority glue_asm_harvest_call_ret_to_gpr_c).
-         */
-        if (glue_asm_harvest_call_ret_to_gpr_c(arena, elf_ctx, expr_ref, ta) != 0) {
-          return 0 - 1;
-        }
-        // PLATFORM: MACOS|ARM64 AAPCS64 — host-C returns f32/f64 in s0/d0.
-        // Shared harvest is x86-only so local xlang f32 CALL stays GP-in/GP-out.
-        // Import METHOD callee is gcc: move s0/d0 → w0/x0 after the no-op harvest.
-        if (ta == 1) {
-          let rk_m: i32 = pipeline_asm_call_return_type_kind_ord_c(arena, expr_ref);
-          if (rk_m == 14) {
-            if (backend_enc_mov_xmm_arg_reg_to_eax_arch(elf_ctx, 0, ta) != 0) {
-              return 0 - 1;
-            }
-          } else if (rk_m == 15) {
-            if (backend_enc_mov_xmm_arg_reg_to_rax_arch(elf_ctx, 0, ta) != 0) {
-              return 0 - 1;
-            }
-          }
-        }
-        return 1;
+        return w1521_emit_import_method_matched(arena, elf_ctx, expr_ref, ctx, ta, mod_ref, j, nargs);
       }
       j = j + 1;
     }
