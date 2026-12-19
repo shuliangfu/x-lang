@@ -9899,6 +9899,7 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
         echo "g05_relink_env: s439 host-cc index 0 of usize pair call skips ldr Darwin (.c)" >&2
         echo "g05_relink_env: s440 host-cc index var of usize pair call skips ldr Darwin (.c)" >&2
         echo "g05_relink_env: s441 host-cc index 1 of isize pair call is mov x0 x1 Darwin (.c)" >&2
+        echo "g05_relink_env: s442 host-cc index 0 of isize pair call skips ldr Darwin (.c)" >&2
       else
         rm -f "${_g05_i419_o}.tmp.o"
       fi
