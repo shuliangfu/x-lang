@@ -9864,6 +9864,7 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
         _G05_S419_IDXCALL="$_g05_i419_o"
         echo "g05_relink_env: s419 host-cc index of 8-byte array call skips ldrsw Darwin (.c)" >&2
         echo "g05_relink_env: s420 host-cc index 1 of 8-byte array call is lsr x0 Darwin (.c)" >&2
+        echo "g05_relink_env: s421 host-cc index 0 of 16-byte array call skips ldrsw Darwin (.c)" >&2
       else
         rm -f "${_g05_i419_o}.tmp.o"
       fi
