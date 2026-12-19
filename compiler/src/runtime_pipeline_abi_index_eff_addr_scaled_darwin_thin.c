@@ -49,15 +49,16 @@
  * Skip that add. isize is kind 7. usize stays on s438.
  * s443: a non-literal index of that call selects x0 or x1.
  * A stored [2]isize still scales.
- * s444: make2()[1].a of a [2] named 8-byte struct. Element 1
- * is in x1. Field a is its low word. The field load still
- * does ldrsw through x0, so spill that word and point x0
- * at it. Do not add 8. isize stays on s441. A stored array
- * still scales.
- * s445: make2()[0].a of that call. Element 0 is already in x0.
- * Field a is its low word. Spill that word and point x0 at it.
- * Do not leave the payload for ldrsw. Index 1 stays on s444.
- * Stored arrays and every other shape still scale.
+ * s444: make2()[1] of a [2] named 8-byte struct. Element 1 is
+ * the whole of x1. Field a is the low word. Field b is the
+ * high word. Spill x1 and point x0 at it. mov w0, w1 would
+ * clear field b. The field load still ldrsw's x0, and adds
+ * 4 for field b. Do not add 8. isize stays on s441.
+ * s445: make2()[0] of that call. Element 0 is already in x0.
+ * Spill that register and point x0 at it. Field a is the
+ * low word. Field b is four bytes later.
+ * s446: index 1 keeps the high word. Same spill as index 0.
+ * A stored array still scales.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -504,12 +505,13 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         if (ta == 1 && esz == 8 && iv == 1 && s441_base_is_isize_pair(arena, base_ref) != 0) {
             return 0;
         }
-        /* Element 1 of a named 8-byte pair is in x1. Field a is w1.
-         * The caller still ldrsw's x0, so leave the address of that word. */
+        /* Element 1 is the whole of x1. Field a is the low word.
+         * Field b is the high word. mov w0, w1 would clear it.
+         * The caller ldrsw's x0 and adds the field offset. */
         if (ta == 1 && esz == 8 && iv == 1 &&
             s444_base_is_named8_pair(arena, base_ref) != 0) {
-            /* mov w0, w1 */
-            if (backend_enc_append_u32_le_c(elf_ctx, 0x2A0103E0u) != 0) {
+            /* mov x0, x1 */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
                 return -1;
             }
             /* str x0, [sp, #-16]! */
