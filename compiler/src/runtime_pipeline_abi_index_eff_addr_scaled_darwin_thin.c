@@ -20,7 +20,9 @@
  * s420: make()[1] of return [1, 2] is an 8-byte payload in x0, not a
  * pointer. Adding iv*esz (4) then ldrsw treats that payload as an
  * address. For ta == 1, esz == 4, index literal 1, and a CALL or
- * METHOD whose type is [2]i32, skip the add. Index literal 0 already
+ * METHOD whose type is [2]i32, skip the add. s422: make4()[1] of
+ * return [1, 2, 3, 4] keeps element 1 in the high word of that same
+ * x0, so the same literal also skips the add. Index literal 0 already
  * skips because iv == 0. Stored arrays and every other shape still
  * scale. The arms twin shifts the high word. Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -47,11 +49,12 @@ extern int32_t pipeline_type_array_size_at(void *arena, int32_t type_ref);
 extern int32_t pipeline_type_elem_ref_at(void *arena, int32_t type_ref);
 extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t elem);
 
-/* 1 when base is a CALL or METHOD that returns the probed 8-byte [2]i32. */
+/* 1 when base is a CALL or METHOD of [2]i32, or of [4]i32 whose low half is in x0. */
 static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
     int32_t bko;
     int32_t bty;
     int32_t elem;
+    int32_t n_arr;
     if (base_ref <= 0) {
         return 0;
     }
@@ -63,7 +66,8 @@ static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
     if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
         return 0;
     }
-    if (pipeline_type_array_size_at(arena, bty) != 2) {
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2 && n_arr != 4) {
         return 0;
     }
     elem = pipeline_type_elem_ref_at(arena, bty);

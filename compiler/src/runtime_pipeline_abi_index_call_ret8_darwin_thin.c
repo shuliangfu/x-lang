@@ -9,7 +9,8 @@
  * emits lsr x0, x0, #32 so sxtw reads element 1. The scale twin must
  * not have added 4 first. s421: index literal 0 of a 16-byte
  * [4]i32 call also leaves element 0 in the low word of x0, so emit
- * nothing. Index 1 of that return stays on keep. Every other shape
+ * nothing. s422: index literal 1 of that return is the high word
+ * of x0, so it uses the same lsr. Every other shape
  * calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -71,18 +72,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     n_arr = pipeline_type_array_size_at(arena, bty);
     elem = pipeline_type_elem_ref_at(arena, bty);
     elem_esz = glue_array_lit_force_esz_from_elem_type_c(arena, elem);
-    /* 8-byte [2]i32, or the probed 16-byte [4]i32 index 0. */
+    /* [2]i32, or [4]i32 whose first two elements sit in x0. */
     if (elem_esz != 4 || (n_arr != 2 && n_arr != 4)) {
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
     lit_ok = pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit);
-    if (n_arr == 4) {
-        /* Low word of x0 is element 0. Do not ldrsw it. Other indexes stay on keep. */
-        if (lit_ok == 0 || lit != 0) {
-            return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
-        }
-        return 0;
-    }
     /* Index 0 stays a no-op. Index 1 shifts. Anything else stays on keep. */
     if (lit_ok == 0 || (lit != 0 && lit != 1)) {
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
