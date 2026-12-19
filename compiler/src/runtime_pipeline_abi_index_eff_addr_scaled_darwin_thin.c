@@ -37,7 +37,8 @@
  * Skip that add. u64 is kind 4. i64, f64, and a stored array
  * still use their own paths. s434: a non-literal index of that
  * call selects x0 or x1 the same way an i64 pair does. A stored
- * [2]u64 still scales.
+ * [2]u64 still scales. s436: make2()[1] of a [2]f64 call is
+ * the whole of x1. Skip that add. f64 is kind 15.
  * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -184,6 +185,38 @@ static int32_t s432_base_is_u64_pair(void *arena, int32_t base_ref) {
     elem = pipeline_type_elem_ref_at(arena, bty);
     /* TYPE_U64 = 4. i64 is 5 and f64 is 15. */
     if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 4) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when base is CALL/METHOD of [2]f64. TYPE_F64 is kind 15.
+ * PLATFORM: MACOS|DARWIN — u64 stays on s432. i64 stays on s428. */
+static int32_t s436_base_is_f64_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 15) {
         return 0;
     }
     if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
@@ -342,6 +375,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Second u64 of [2]u64 is the whole of x1. Adding 8 does the same. */
         if (ta == 1 && esz == 8 && iv == 1 && s432_base_is_u64_pair(arena, base_ref) != 0) {
+            return 0;
+        }
+        /* Second f64 of [2]f64 is the whole of x1. Adding 8 does the same. */
+        if (ta == 1 && esz == 8 && iv == 1 && s436_base_is_f64_pair(arena, base_ref) != 0) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
