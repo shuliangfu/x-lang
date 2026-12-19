@@ -31,8 +31,10 @@
  * Adding 8 treats the x0 payload as a pointer. Skip that add.
  * s428: make2()[1] of a [2]i64 call is the whole of x1. Skip that
  * add too. A stored [2]i64 still scales. Index literal 0
- * already skips because iv == 0. Stored arrays and every other
- * shape still scale. Do not edit the .x.
+ * already skips because iv == 0. s430: a non-literal index of
+ * that call selects x0 or x1 from bit 0. A stored [2]i64 still
+ * scales. Stored arrays and every other shape still scale.
+ * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -224,6 +226,36 @@ static int32_t s426_extract_i32_pair(void *arena, void *elf_ctx, int32_t idx_ref
     return 0;
 }
 
+/* [2]i64 call: element 0 is x0 and element 1 is x1. Bit 0 picks x1. */
+static int32_t s430_extract_i64_pair(void *arena, void *elf_ctx, int32_t idx_ref, void *ctx,
+                                     int32_t ta) {
+    int32_t rc;
+    /* stp x0, x1, [sp, #-16]! */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xA9BF07E0u) != 0) {
+        return -1;
+    }
+    rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
+    if (rc != 0) {
+        return -1;
+    }
+    /* mov x4, x0 */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0003E4u) != 0) {
+        return -1;
+    }
+    /* ldp x2, x3, [sp], #16 */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xA8C10FE2u) != 0) {
+        return -1;
+    }
+    /* tst w4, #1; csel x0, x3, x2, ne */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x7200009Fu) != 0) {
+        return -1;
+    }
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x9A821060u) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -285,6 +317,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     /* Both i32 elements sit in x0. A scaled add would treat that payload as a pointer. */
     if (ta == 1 && esz == 4 && s420_base_is_ret8_i32_pair(arena, base_ref) == 2) {
         return s426_extract_i32_pair(arena, elf_ctx, idx_ref, ctx, ta);
+    }
+    /* Both i64s are full registers. Bit 0 of the index picks x1. */
+    if (ta == 1 && esz == 8 && s428_base_is_i64_pair(arena, base_ref) != 0) {
+        return s430_extract_i64_pair(arena, elf_ctx, idx_ref, ctx, ta);
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
     if (rc != 0) {
