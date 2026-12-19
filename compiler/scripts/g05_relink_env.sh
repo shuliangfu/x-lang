@@ -6252,11 +6252,12 @@ if [ -x ./xlang_asm ]; then
           && nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -qE " U _glue_struct_lit_store_fixed_array_field_elf_c_s417_keep$" \
           && nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
           && nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -qE " U _backend_enc_store_rax_to_rbp_arch$" \
+          && nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -qE " U _backend_enc_mov_rbx_to_rax_arch$" \
           && nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -qE " U _glue_struct_field_frame_mag_c$" \
           && ! nm "${_g05_r8_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
           mv -f "${_g05_r8_o}.tmp.o" "$_g05_r8_o"
           _G05_S417_RET8="$_g05_r8_o"
-          echo "g05_relink_env: s417 host-cc 8-byte array call return stores x0 Darwin (.c)" >&2
+          echo "g05_relink_env: s418 host-cc 16-byte array call return stores x0 and x1 Darwin (.c)" >&2
         else
           rm -f "${_g05_r8_o}.tmp.o"
         fi
