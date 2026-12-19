@@ -6003,6 +6003,7 @@ if [ -x ./xlang_asm ]; then
           echo "g05_relink_env: s425 host-cc 16-byte array call variable index skips scaled add Darwin (.c)" >&2
           echo "g05_relink_env: s426 host-cc 8-byte array call variable index skips scaled add Darwin (.c)" >&2
           echo "g05_relink_env: s427 host-cc second row of array call skips add imm Darwin (.c)" >&2
+          echo "g05_relink_env: s428 host-cc index 1 of i64 pair call skips add imm Darwin (.c)" >&2
         else
           rm -f "${_g05_ix_o}.tmp.o"
         fi
@@ -9877,6 +9878,7 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
         echo "g05_relink_env: s425 host-cc variable index of 16-byte array call skips ldrsw Darwin (.c)" >&2
         echo "g05_relink_env: s426 host-cc variable index of 8-byte array call skips ldrsw Darwin (.c)" >&2
         echo "g05_relink_env: s427 host-cc index 1 of two-row array call is mov x0 x1 Darwin (.c)" >&2
+        echo "g05_relink_env: s428 host-cc index 1 of i64 pair call is mov x0 x1 Darwin (.c)" >&2
       else
         rm -f "${_g05_i419_o}.tmp.o"
       fi
