@@ -43,6 +43,8 @@ function w289_f64_from_bits(lo: i32, hi: i32): f64 {
  * Prefer float_val; if 0.0 but bits_lo/hi non-zero, reconstruct via IEEE LE words.
  * Integer-looking tokens get a trailing ".0". Returns 0 on success, -1 on failure.
  * Pipe-cell: ban mid `n=snprintf` / `rc=append_cstr`.
+ * Darwin s370 host-cc twin is this body. The linked snprintf call lands
+ * inside xlang_import_path_to_file_path_impl, so a 0.0 literal returns -1.
  * PLATFORM: SHARED freestanding Cap leave (wave521 peer-flat).
  */
 #[no_mangle]
