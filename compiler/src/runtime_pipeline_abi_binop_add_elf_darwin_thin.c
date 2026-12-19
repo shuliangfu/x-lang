@@ -1,0 +1,142 @@
+/*
+ * s386: Darwin tip pipeline_asm_emit_binop_add_elf_c.
+ * Authority: compiler/src/runtime_pipeline_abi.x pipeline_asm_emit_binop_add_elf_c.
+ * Same-TU s295 G.7 redefine of pipeline_asm_emit_expr_elf_c rewrote the
+ * left-assoc call onto pipeline_asm_emit_expr_elf_c__s295_loser_*. That
+ * loser rec never calls pipeline_asm_emit_binop_add_elf_c, so (a + b) + c
+ * emits only the right addend. This twin calls the winner short name.
+ * Do not unwind s295. Do not re-fold s340 or s368-s385. Do not edit the .x.
+ * Does not claim three-end L4 / STEP7.
+ * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
+ */
+#include <stdint.h>
+
+extern int32_t glue_try_emit_mixed_f32_f64_arith_elf_c(void *arena, void *elf_ctx, void *ctx,
+                                                      int32_t left_ref, int32_t right_ref,
+                                                      int32_t ta, int32_t op_kind);
+extern int32_t glue_try_emit_ptr_arith_scaled_elf_c(void *arena, void *elf_ctx, void *ctx,
+                                                   int32_t left_ref, int32_t right_ref,
+                                                   int32_t ta, int32_t is_sub);
+extern int32_t try_inline_var_field_sum_binop_elf(void *arena, void *elf_ctx, int32_t left_ref,
+                                                 int32_t right_ref, void *ctx, int32_t ta);
+extern int32_t pipeline_asm_cmp_expr_lit_i32_at(void *arena, int32_t expr_ref, int32_t *out_imm);
+extern int32_t pipeline_asm_emit_expr_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, void *ctx,
+                                           int32_t ta);
+extern void glue_binop_var_slot_cache_invalidate_rbx(void);
+extern void glue_binop_var_slot_cache_invalidate_rax(void);
+extern int32_t backend_enc_mov_imm32_to_rbx_arch(void *elf_ctx, int32_t imm, int32_t ta);
+extern int32_t glue_emit_binop_add_rax_rbx_elf_c(void *arena, void *elf_ctx, void *ctx,
+                                                int32_t left_ref, int32_t right_ref, int32_t ta);
+extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
+extern void glue_asm73_left_assoc_spill_rbx_before_var_load_elf_c(void *arena, void *ctx,
+                                                                 int32_t right_ref, int32_t ta,
+                                                                 void *elf_ctx);
+extern int32_t glue_try_binop_load_operand_elf_c(void *arena, void *elf_ctx, int32_t expr_ref,
+                                                void *ctx, int32_t ta, int32_t to_rbx);
+extern int32_t glue_try_binop_commutative_rax_rbx_elf_c(void *arena, void *elf_ctx,
+                                                       int32_t left_ref, int32_t right_ref,
+                                                       void *ctx, int32_t ta);
+extern int32_t glue_finish_binop_commutative_slow_rax_rbx_elf_c(void *arena, void *elf_ctx,
+                                                              int32_t left_ref, int32_t right_ref,
+                                                              void *ctx, int32_t ta);
+
+int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
+                                         int32_t right_ref, void *ctx, int32_t ta) {
+    int32_t lit_slot[1];
+    int32_t lit_imm;
+    int32_t vr;
+    int32_t inl;
+    int32_t mixed_rc;
+    int32_t ptr_rc;
+
+    lit_slot[0] = 0;
+    mixed_rc = glue_try_emit_mixed_f32_f64_arith_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta, 4);
+    if (mixed_rc == 0) {
+        return 0;
+    }
+    if (mixed_rc == -1) {
+        return -1;
+    }
+    ptr_rc = glue_try_emit_ptr_arith_scaled_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta, 0);
+    if (ptr_rc == 0) {
+        return 0;
+    }
+    if (ptr_rc == -1) {
+        return -1;
+    }
+    inl = try_inline_var_field_sum_binop_elf(arena, elf_ctx, left_ref, right_ref, ctx, ta);
+    if (inl != 0) {
+        if (inl < 0) {
+            return -1;
+        }
+        return 0;
+    }
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, left_ref, &lit_slot[0]) != 0) {
+        lit_imm = lit_slot[0];
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rbx();
+        if (backend_enc_mov_imm32_to_rbx_arch(elf_ctx, lit_imm, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, right_ref, &lit_slot[0]) != 0) {
+        lit_imm = lit_slot[0];
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rbx();
+        if (backend_enc_mov_imm32_to_rbx_arch(elf_ctx, lit_imm, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Right VAR and a left that may clobber rbx: emit left fully, then load right. */
+    if (pipeline_expr_kind_ord_at(arena, right_ref) == 3 &&
+        (glue_expr_emit_may_clobber_rbx_elf_c(arena, left_ref) != 0)) {
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        glue_binop_var_slot_cache_invalidate_rbx();
+        glue_asm73_left_assoc_spill_rbx_before_var_load_elf_c(arena, ctx, right_ref, ta, elf_ctx);
+        if (glue_try_binop_load_operand_elf_c(arena, elf_ctx, right_ref, ctx, ta, 1) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    vr = glue_try_binop_commutative_rax_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta);
+    if (vr == 0) {
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    if (vr == -1) {
+        return -1;
+    }
+    if (glue_finish_binop_commutative_slow_rax_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta) != 0) {
+        return -1;
+    }
+    if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+        return -1;
+    }
+    glue_binop_var_slot_cache_invalidate_rax();
+    return 0;
+}
