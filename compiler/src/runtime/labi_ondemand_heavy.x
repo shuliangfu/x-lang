@@ -1525,6 +1525,75 @@ function labi_od_resolve_or_try(primary: *u8, rel: *u8, lib_roots: **u8, n_lib_r
  * PLATFORM: SHARED orch — dual-end L2 (POSIX product; Windows hybrid not gold).
  * Track-L: #[no_mangle] product short name (mega call sites / old wrapper).
  */
+/**
+ * s326 peel: scan already-pushed argv and OR-in page_mmap / sys_linux /
+ * sys_macos / sys facade needs. Extracted from
+ * xlang_asm_ld_append_on_demand_user_objs so Darwin host-cc can first-wins
+ * this narrow face (product parent dropped ai++, smashed null-check, forced
+ * is_obj=0). Parent must CALL this export.
+ * @param argv **u8 — ld argv bank
+ * @param la_now i32 — snapshot of la[0] at scan start
+ * @param need_pm *i32 — OR-in page_mmap need
+ * @param need_sl *i32 — OR-in sys_linux need
+ * @param need_sm *i32 — OR-in sys_macos need
+ * @param need_sy *i32 — OR-in std.sys facade need
+ * PLATFORM: SHARED — peel of freestanding-gated argv scan.
+ */
+#[no_mangle]
+export function labi_od_scan_argv_or_in_sys_needs(
+  argv: **u8,
+  la_now: i32,
+  need_pm: *i32,
+  need_sl: *i32,
+  need_sm: *i32,
+  need_sy: *i32
+): void {
+  if (argv == 0 as **u8) {
+    return;
+  }
+  if (need_pm == 0 as *i32) {
+    return;
+  }
+  if (need_sl == 0 as *i32) {
+    return;
+  }
+  if (need_sm == 0 as *i32) {
+    return;
+  }
+  if (need_sy == 0 as *i32) {
+    return;
+  }
+  let ai: i32 = 0;
+  while (ai < la_now) {
+    let e: *u8 = argv[ai];
+    if (e == 0 as *u8) {
+      // stop like mega for-loop && argv[ai]
+      ai = la_now;
+    }
+    if (e != 0 as *u8) {
+      let is_obj: i32 = 0;
+      unsafe {
+        is_obj = link_abi_ld_argv_entry_is_obj(e);
+      }
+      if (is_obj != 0) {
+        if (link_abi_user_o_needs_std_heap_page_mmap(e) != 0) {
+          need_pm[0] = 1;
+        }
+        if (link_abi_user_o_needs_std_sys_linux(e) != 0) {
+          need_sl[0] = 1;
+        }
+        if (link_abi_user_o_needs_std_sys_macos(e) != 0) {
+          need_sm[0] = 1;
+        }
+        if (link_abi_user_o_needs_std_sys(e) != 0) {
+          need_sy[0] = 1;
+        }
+      }
+    }
+    ai = ai + 1;
+  }
+}
+
 #[no_mangle]
 export function xlang_asm_ld_append_on_demand_user_objs(link_argv0: *u8, user_o: *u8, lib_roots: **u8, n_lib_roots: i32, bank: *u8, argv: **u8, la: *i32, max_la: i32, flags: *u8): void {
   // PLATFORM: SHARED — LANG-007 S0: Cap-T001 whole-body unsafe FFI gate.
@@ -1930,37 +1999,9 @@ export function xlang_asm_ld_append_on_demand_user_objs(link_argv0: *u8, user_o:
       let need_sl: i32 = link_abi_user_o_needs_std_sys_linux(user_o);
       let need_sm: i32 = link_abi_user_o_needs_std_sys_macos(user_o);
       let need_sy: i32 = link_abi_user_o_needs_std_sys(user_o);
-      // Scan already-pushed argv for formal heap → page_mmap needs
-      let ai: i32 = 0;
+      // s326: peel argv scan → labi_od_scan_argv_or_in_sys_needs (host-cc first-wins)
       let la_now: i32 = la[0];
-      while (ai < la_now) {
-        let e: *u8 = argv[ai];
-        if (e == 0 as *u8) {
-          // stop like mega for-loop && argv[ai]
-          ai = la_now;
-        }
-        if (e != 0 as *u8) {
-          let is_obj: i32 = 0;
-          unsafe {
-            is_obj = link_abi_ld_argv_entry_is_obj(e);
-          }
-          if (is_obj != 0) {
-            if (link_abi_user_o_needs_std_heap_page_mmap(e) != 0) {
-              need_pm = 1;
-            }
-            if (link_abi_user_o_needs_std_sys_linux(e) != 0) {
-              need_sl = 1;
-            }
-            if (link_abi_user_o_needs_std_sys_macos(e) != 0) {
-              need_sm = 1;
-            }
-            if (link_abi_user_o_needs_std_sys(e) != 0) {
-              need_sy = 1;
-            }
-          }
-        }
-        ai = ai + 1;
-      }
+      labi_od_scan_argv_or_in_sys_needs(argv, la_now, &need_pm, &need_sl, &need_sm, &need_sy);
       let need_any_sys: i32 = 0;
       if (need_sl != 0) {
         need_any_sys = 1;
