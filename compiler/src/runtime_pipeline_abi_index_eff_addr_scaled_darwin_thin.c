@@ -33,7 +33,10 @@
  * add too. A stored [2]i64 still scales. Index literal 0
  * already skips because iv == 0. s430: a non-literal index of
  * that call selects x0 or x1 from bit 0. A stored [2]i64 still
- * scales. Stored arrays and every other shape still scale.
+ * scales. s432: make2()[1] of a [2]u64 call is the whole of x1.
+ * Skip that add. u64 is kind 4. i64, f64, and a stored array
+ * still use their own paths.
+ * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -145,6 +148,40 @@ static int32_t s428_base_is_i64_pair(void *arena, int32_t base_ref) {
     elem = pipeline_type_elem_ref_at(arena, bty);
     /* TYPE_I64 = 5. u64 is 4 and f64 is 15. */
     if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 5) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when base is CALL/METHOD of [2]u64. Element kind 4, eight bytes.
+ * A stored local is not a call. i64 stays on s428. f64 stays off.
+ * PLATFORM: MACOS|DARWIN */
+static int32_t s432_base_is_u64_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    /* TYPE_U64 = 4. i64 is 5 and f64 is 15. */
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 4) {
         return 0;
     }
     if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
@@ -299,6 +336,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Second i64 of [2]i64 is the whole of x1. Adding 8 does the same. */
         if (ta == 1 && esz == 8 && iv == 1 && s428_base_is_i64_pair(arena, base_ref) != 0) {
+            return 0;
+        }
+        /* Second u64 of [2]u64 is the whole of x1. Adding 8 does the same. */
+        if (ta == 1 && esz == 8 && iv == 1 && s432_base_is_u64_pair(arena, base_ref) != 0) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
