@@ -39,6 +39,8 @@
  * call selects x0 or x1 the same way an i64 pair does. A stored
  * [2]u64 still scales. s436: make2()[1] of a [2]f64 call is
  * the whole of x1. Skip that add. f64 is kind 15.
+ * s437: a non-literal index of that call selects x0 or x1.
+ * A stored [2]f64 still scales.
  * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -404,6 +406,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     }
     /* Both u64s are full registers. Same select. Do not widen the i64 gate. */
     if (ta == 1 && esz == 8 && s432_base_is_u64_pair(arena, base_ref) != 0) {
+        return s430_extract_i64_pair(arena, elf_ctx, idx_ref, ctx, ta);
+    }
+    /* Both f64s are full registers. Same select. Do not widen the u64 gate. */
+    if (ta == 1 && esz == 8 && s436_base_is_f64_pair(arena, base_ref) != 0) {
         return s430_extract_i64_pair(arena, elf_ctx, idx_ref, ctx, ta);
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
