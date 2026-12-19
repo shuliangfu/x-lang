@@ -5,7 +5,10 @@
  * left-assoc call onto pipeline_asm_emit_expr_elf_c__s295_loser_*. That
  * loser rec never emits a nested binop, so (a & b) & c is c & c.
  * This twin calls the winner short name. Do not unwind s295.
- * Do not re-fold s386-s389. Do not edit the .x.
+ * Do not re-fold s386-s389.
+ * s408: p.a & p.b makes commutative return -1 with the code buffer
+ * unchanged. Emit each field, push/pop, then and. Scalar and still
+ * uses the commutative hit. Do not retwin s390 or s407.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -31,6 +34,8 @@ extern int32_t glue_try_binop_commutative_rax_rbx_elf_c(void *arena, void *elf_c
 extern int32_t glue_finish_binop_commutative_slow_rax_rbx_elf_c(void *arena, void *elf_ctx,
                                                               int32_t left_ref, int32_t right_ref,
                                                               void *ctx, int32_t ta);
+extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
 
 int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
@@ -97,8 +102,25 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
         glue_binop_var_slot_cache_invalidate_rax();
         return 0;
     }
+    /* Fields are not a var/var load. Commutative returns -1 and emits nothing. */
     if (vr == -1) {
-        return -1;
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_and_rbx_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
     }
     if (glue_finish_binop_commutative_slow_rax_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta) != 0) {
         return -1;
