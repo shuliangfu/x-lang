@@ -16,6 +16,11 @@
  * lsr x0, x1, #32. s425: a non-literal index of that return
  * already left the lane in w0, so emit nothing.
  * s426: a non-literal index of [2]i32 did the same from x0 alone.
+ * s427: rows()[1] of a [2][2]i32 call leaves that row in x1. The
+ * index result is still an array and the stride is 8, so the i32
+ * prefix does not see it. Emit mov x0, x1. The inner literal 0
+ * of that row is the low word already in w0, so emit nothing.
+ * A stored xs[1][0] still loads. [2]i64 stays on the old load.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -36,6 +41,93 @@ extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t el
 extern int32_t pipeline_asm_cmp_expr_lit_i32_at(void *arena, int32_t expr_ref, int32_t *out_imm);
 extern int32_t backend_enc_append_u32_le_c(void *elf_ctx, uint32_t word);
 
+/* 1 when base is CALL/METHOD of [2] arrays and each row is 8 bytes.
+ * [2]i64 is not this shape: its element is a scalar. */
+static int32_t s427_base_is_two_row_call(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 10) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when expr is the literal index 1 of that two-row call. */
+static int32_t s427_is_second_row_lit(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t lit;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s427_base_is_two_row_call(arena, base_ref) == 0) {
+        return 0;
+    }
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 1) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when this index is literal 0 of rows()[0] or rows()[1].
+ * The row is already in x0. A VAR outer base is not this shape. */
+static int32_t s427_low_word_of_selected_row(void *arena, int32_t outer_ix, int32_t idx_ref) {
+    int32_t lit;
+    int32_t outer_base;
+    int32_t outer_idx;
+    int32_t olit;
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 0) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, outer_ix) != 47) {
+        return 0;
+    }
+    outer_base = pipeline_expr_index_base_ref(arena, outer_ix);
+    outer_idx = pipeline_expr_index_index_ref(arena, outer_ix);
+    if (outer_base <= 0 || outer_idx <= 0) {
+        return 0;
+    }
+    if (s427_base_is_two_row_call(arena, outer_base) == 0) {
+        return 0;
+    }
+    olit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, outer_idx, &olit) == 0) {
+        return 0;
+    }
+    if (olit != 0 && olit != 1) {
+        return 0;
+    }
+    return 1;
+}
+
 int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta,
                                        int32_t esz) {
     int32_t base_ref = 0;
@@ -49,6 +141,15 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     int32_t lit_ok = 0;
     int32_t lit = 0;
     int32_t idx_ko = 0;
+    /* Second [2]i32 row is x1. esz is 8, so the i32 gate below misses it. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s427_is_second_row_lit(arena, expr_ref) != 0) {
+        /* mov x0, x1 */
+        if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
+            return -1;
+        }
+        return 0;
+    }
     if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
@@ -63,8 +164,12 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
     bko = pipeline_expr_kind_ord_at(arena, base_ref);
-    /* CALL=48, METHOD=49. A pointer base still needs the indirect load. */
+    /* CALL=48, METHOD=49. A pointer base still needs the indirect load.
+     * rows()[0][0] and rows()[1][0] already have the low word in w0. */
     if (bko != 48 && bko != 49) {
+        if (s427_low_word_of_selected_row(arena, base_ref, idx_ref) != 0) {
+            return 0;
+        }
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
     bty = pipeline_expr_resolved_type_ref(arena, base_ref);

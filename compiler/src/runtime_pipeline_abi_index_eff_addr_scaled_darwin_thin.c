@@ -27,8 +27,11 @@
  * s424: index literal 3 is the high word of x1, so do not add 12.
  * s425: a non-literal index of that [4]i32 selects a lane from x0/x1.
  * s426: a non-literal index of [2]i32 selects a lane from x0 alone.
- * Index literal 0 already skips because iv == 0. Stored arrays and
- * every other shape still scale. Do not edit the .x.
+ * s427: rows()[1] of a [2][2]i32 call is the second 8-byte row in x1.
+ * Adding 8 treats the x0 payload as a pointer. Skip that add.
+ * [2]i64 is a scalar element and still scales. Index literal 0
+ * already skips because iv == 0. Stored arrays and every other
+ * shape still scale. Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -80,6 +83,38 @@ static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
         return 0;
     }
     return n_arr;
+}
+
+/* 1 when base is CALL/METHOD of [2] arrays and each row is 8 bytes.
+ * [2]i64 has element size 8 too, but that element is not an array. */
+static int32_t s427_base_is_two_row_call(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 10) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
 }
 
 /* Leave the selected i32 in w0. x0 holds elements 0 and 1. x1 holds 2 and 3. */
@@ -190,6 +225,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Element 3 is the high word of x1. Adding 12 would do the same. */
         if (ta == 1 && esz == 4 && iv == 3 && s420_base_is_ret8_i32_pair(arena, base_ref) == 4) {
+            return 0;
+        }
+        /* Second row of [2][2]i32 sits in x1. Adding 8 treats x0 as a pointer. */
+        if (ta == 1 && esz == 8 && iv == 1 && s427_base_is_two_row_call(arena, base_ref) != 0) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
