@@ -70,6 +70,13 @@
  * stays a memory address. A struct bigger than 16 bytes is
  * already a pointer. [2]i64 and the named 8-byte pair stay
  * on s428 and s444. Do not edit the .x.
+ * s450: make().xs[1] on Hold32 { xs: [2]i32 } is a field of an
+ * 8-byte named struct call. The call leaves both i32s in x0
+ * and does not write x1. The fallthrough adds 4 and the
+ * caller ldrsw's, so the packed payload is used as a pointer.
+ * Spill x0 alone and point x0 at that slot before the add.
+ * Do not stp x1. A 16-byte struct stays on s449. A direct
+ * [2]i32 call stays on s420.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -459,16 +466,19 @@ static int32_t s430_extract_i64_pair(void *arena, void *elf_ctx, int32_t idx_ref
     return 0;
 }
 
-/* 1 when base is a field of a CALL/METHOD that returns a 16-byte
- * named struct, and that field sits at offset 0. x0/x1 still hold
- * the struct. Size other than 16 is a pointer or a single register.
- * PLATFORM: MACOS|DARWIN — s444's [2] named-8 pair is not a field. */
-static int32_t s449_base_is_reg16_struct_field(void *arena, void *ctx, int32_t base_ref) {
+/* 16 or 8 when base is a field of a CALL/METHOD that returns a
+ * named struct of that size, and the field sits at offset 0.
+ * 16 means x0/x1 still hold the struct. 8 means only x0 does.
+ * Any other size is a pointer or not this gate. 0 means no match.
+ * PLATFORM: MACOS|DARWIN — s444's [2] named-8 pair is not a field.
+ * A direct array call stays on s420 or s428. */
+static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_ref) {
     int32_t bko;
     int32_t recv;
     int32_t rko;
     int32_t rty;
     int32_t off;
+    int32_t sz;
     void *mod;
     if (base_ref <= 0 || arena == 0) {
         return 0;
@@ -498,19 +508,31 @@ static int32_t s449_base_is_reg16_struct_field(void *arena, void *ctx, int32_t b
     if (mod == 0) {
         return 0;
     }
-    if (glue_type_size_simple(mod, arena, rty, 0) != 16) {
+    sz = glue_type_size_simple(mod, arena, rty, 0);
+    if (sz != 16 && sz != 8) {
         return 0;
     }
     off = pipeline_expr_field_access_layout_offset(arena, mod, base_ref);
     if (off != 0) {
         return 0;
     }
-    return 1;
+    return sz;
 }
 
 /* stp x0, x1, [sp, #-16]! ; mov x0, sp. The caller then adds the index. */
 static int32_t s449_spill_reg16_struct(void *elf_ctx) {
     if (backend_enc_append_u32_le_c(elf_ctx, 0xA9BF07E0u) != 0) {
+        return -1;
+    }
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E0u) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+/* str x0, [sp, #-16]! ; mov x0, sp. x1 is not part of this return. */
+static int32_t s450_spill_reg8_struct(void *elf_ctx) {
+    if (backend_enc_append_u32_le_c(elf_ctx, 0xF81F0FE0u) != 0) {
         return -1;
     }
     if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E0u) != 0) {
@@ -613,10 +635,17 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
             }
             return 0;
         }
-        /* 16-byte struct call: x0/x1 are the payload. Spill, then add. */
-        if (ta == 1 && s449_base_is_reg16_struct_field(arena, ctx, base_ref) != 0) {
-            if (s449_spill_reg16_struct(elf_ctx) != 0) {
-                return -1;
+        /* Register struct: spill the payload, then add the index. */
+        if (ta == 1) {
+            int32_t zreg = s449_reg_struct_field_size(arena, ctx, base_ref);
+            if (zreg == 16) {
+                if (s449_spill_reg16_struct(elf_ctx) != 0) {
+                    return -1;
+                }
+            } else if (zreg == 8) {
+                if (s450_spill_reg8_struct(elf_ctx) != 0) {
+                    return -1;
+                }
             }
         }
         if (esz != 0 && iv != 0) {
@@ -674,9 +703,16 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         return 0;
     }
     /* Same spill for a non-literal index. The scale then uses the address. */
-    if (ta == 1 && s449_base_is_reg16_struct_field(arena, ctx, base_ref) != 0) {
-        if (s449_spill_reg16_struct(elf_ctx) != 0) {
-            return -1;
+    if (ta == 1) {
+        int32_t zreg = s449_reg_struct_field_size(arena, ctx, base_ref);
+        if (zreg == 16) {
+            if (s449_spill_reg16_struct(elf_ctx) != 0) {
+                return -1;
+            }
+        } else if (zreg == 8) {
+            if (s450_spill_reg8_struct(elf_ctx) != 0) {
+                return -1;
+            }
         }
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
