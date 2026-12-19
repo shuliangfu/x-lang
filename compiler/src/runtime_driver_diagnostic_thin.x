@@ -1697,6 +1697,12 @@ export function driver_diagnostic_codegen_emit_func_fail(module: *u8, func_index
     let namebuf: u8[80] = [];
     let out_i: i32 = 0;
     let k: i32 = 0;
+    /*
+     * Copy at most 72 name bytes. Both indexes advance each iteration.
+     * Darwin s369 host-cc twin is this body: the linked face dropped
+     * out_i = out_i + 1 and k = k + 1, then hello -E spun with empty stderr.
+     * PLATFORM: SHARED.
+     */
     while (k < nl && k < 72) {
       namebuf[out_i] = pipeline_module_func_name_byte_at(module, func_index, k);
       out_i = out_i + 1;
