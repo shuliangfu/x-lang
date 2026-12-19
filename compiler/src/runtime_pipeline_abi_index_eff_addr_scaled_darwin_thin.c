@@ -49,6 +49,11 @@
  * Skip that add. isize is kind 7. usize stays on s438.
  * s443: a non-literal index of that call selects x0 or x1.
  * A stored [2]isize still scales.
+ * s444: make2()[1].a of a [2] named 8-byte struct. Element 1
+ * is in x1. Field a is its low word. The field load still
+ * does ldrsw through x0, so spill that word and point x0
+ * at it. Do not add 8. isize stays on s441. A stored array
+ * still scales.
  * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -267,6 +272,39 @@ static int32_t s441_base_is_isize_pair(void *arena, int32_t base_ref) {
     return 1;
 }
 
+/* 1 when base is CALL/METHOD of [2]T and T is a named 8-byte struct.
+ * TYPE_NAMED is kind 8. PLATFORM: MACOS|DARWIN — isize stays on s441.
+ * A stored array is not a call. */
+static int32_t s444_base_is_named8_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 8) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
 /* 1 when base is CALL/METHOD of [2]usize. TYPE_USIZE is kind 6.
  * PLATFORM: MACOS|DARWIN — f64 stays on s436. u64 stays on s432. */
 static int32_t s438_base_is_usize_pair(void *arena, int32_t base_ref) {
@@ -461,6 +499,24 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Second isize of [2]isize is the whole of x1. Adding 8 does the same. */
         if (ta == 1 && esz == 8 && iv == 1 && s441_base_is_isize_pair(arena, base_ref) != 0) {
+            return 0;
+        }
+        /* Element 1 of a named 8-byte pair is in x1. Field a is w1.
+         * The caller still ldrsw's x0, so leave the address of that word. */
+        if (ta == 1 && esz == 8 && iv == 1 &&
+            s444_base_is_named8_pair(arena, base_ref) != 0) {
+            /* mov w0, w1 */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0x2A0103E0u) != 0) {
+                return -1;
+            }
+            /* str x0, [sp, #-16]! */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0xF81F0FE0u) != 0) {
+                return -1;
+            }
+            /* mov x0, sp */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E0u) != 0) {
+                return -1;
+            }
             return 0;
         }
         if (esz != 0 && iv != 0) {
