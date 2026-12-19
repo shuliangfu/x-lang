@@ -22,9 +22,10 @@
  * address. For ta == 1, esz == 4, index literal 1, and a CALL or
  * METHOD whose type is [2]i32, skip the add. s422: make4()[1] of
  * return [1, 2, 3, 4] keeps element 1 in the high word of that same
- * x0, so the same literal also skips the add. Index literal 0 already
- * skips because iv == 0. Stored arrays and every other shape still
- * scale. The arms twin shifts the high word. Do not edit the .x.
+ * x0, so the same literal also skips the add. s423: index literal 2
+ * of that [4]i32 is the low word of x1, so do not add 8 to x0.
+ * Index literal 0 already skips because iv == 0. Stored arrays and
+ * every other shape still scale. Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -49,7 +50,7 @@ extern int32_t pipeline_type_array_size_at(void *arena, int32_t type_ref);
 extern int32_t pipeline_type_elem_ref_at(void *arena, int32_t type_ref);
 extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t elem);
 
-/* 1 when base is a CALL or METHOD of [2]i32, or of [4]i32 whose low half is in x0. */
+/* 2 or 4 when base is a CALL or METHOD of that many i32 elements. 0 otherwise. */
 static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
     int32_t bko;
     int32_t bty;
@@ -74,7 +75,7 @@ static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
     if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 4) {
         return 0;
     }
-    return 1;
+    return n_arr;
 }
 
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
@@ -104,6 +105,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         iv = pipeline_expr_int_val_at(arena, idx_ref);
         /* Payload is already in x0. Adding 4 would make the later lsr wrong. */
         if (ta == 1 && esz == 4 && iv == 1 && s420_base_is_ret8_i32_pair(arena, base_ref) != 0) {
+            return 0;
+        }
+        /* Element 2 lives in x1. Adding 8 would treat the x0 payload as a pointer. */
+        if (ta == 1 && esz == 4 && iv == 2 && s420_base_is_ret8_i32_pair(arena, base_ref) == 4) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
