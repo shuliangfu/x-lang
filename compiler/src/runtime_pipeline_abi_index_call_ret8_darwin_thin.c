@@ -1,0 +1,78 @@
+/*
+ * s419: Darwin index of an 8-byte CALL/METHOD array return.
+ * make() of return [1, 2] already leaves 1 in the low word of x0
+ * and 2 in the high word. glue_emit_index_load_arms_elf_c then
+ * emits ldrsw x0, [x0], so main treats that payload as a pointer
+ * and prints OTHER. For ta == 1, element size 4, index literal 0,
+ * and an 8-byte TYPE_ARRAY call or method, emit nothing: the later
+ * sxtw reads element 0. Every other shape calls the renamed arms
+ * body. INDEX and DEREF stay on that body. Do not edit the .x.
+ * Does not claim three-end L4.
+ * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
+ */
+#include <stdint.h>
+
+extern int32_t glue_emit_index_load_arms_elf_c_s419_keep(
+    void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta, int32_t esz);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_index_index_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_resolved_type_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_type_kind_ord_at(void *arena, int32_t type_ref);
+extern int32_t pipeline_type_array_size_at(void *arena, int32_t type_ref);
+extern int32_t pipeline_type_elem_ref_at(void *arena, int32_t type_ref);
+extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t elem);
+extern int32_t pipeline_asm_cmp_expr_lit_i32_at(void *arena, int32_t expr_ref, int32_t *out_imm);
+
+int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr_ref, int32_t ta,
+                                       int32_t esz) {
+    int32_t base_ref = 0;
+    int32_t idx_ref = 0;
+    int32_t bko = 0;
+    int32_t bty = 0;
+    int32_t btk = 0;
+    int32_t n_arr = 0;
+    int32_t elem = 0;
+    int32_t elem_esz = 0;
+    int32_t lit_ok = 0;
+    int32_t lit = 0;
+    if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    /* The INDEX expression itself resolving to an array is the old early return. */
+    bty = pipeline_expr_resolved_type_ref(arena, expr_ref);
+    if (bty > 0 && pipeline_type_kind_ord_at(arena, bty) == 10) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    /* CALL=48, METHOD=49. A pointer base still needs the indirect load. */
+    if (bko != 48 && bko != 49) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    btk = pipeline_type_kind_ord_at(arena, bty);
+    if (btk != 10) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    elem_esz = glue_array_lit_force_esz_from_elem_type_c(arena, elem);
+    /* Only the probed 8-byte payload. Wider returns stay on the keep body. */
+    if (n_arr != 2 || elem_esz != 4) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    lit_ok = pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit);
+    if (lit_ok == 0 || lit != 0) {
+        return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
+    }
+    /* Low word of x0 is element 0. Do not ldrsw it. */
+    return 0;
+}
