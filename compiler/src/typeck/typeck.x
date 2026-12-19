@@ -13743,6 +13743,13 @@ ctx: *PipelineDepCtx): i32 {
     mod = module;
     if (dep >= 0 && ctx != 0 as *PipelineDepCtx) {
       dm = pipeline_dep_ctx_module_at(ctx, dep);
+      /*
+       * Score this ctx module. driver_dep_module_buf is a different table:
+       * index 0 there is often std.io.core while ctx slot 0 is the import
+       * find already resolved (hello -E T001, fi from the real callee).
+       * A non-null ctx module stays. Darwin s368 host-cc twin is that body.
+       * PLATFORM: SHARED.
+       */
       if (dm != 0 as *Module) {
         mod = dm;
       }
