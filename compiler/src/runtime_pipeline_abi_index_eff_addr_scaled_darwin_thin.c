@@ -45,6 +45,8 @@
  * Skip that add. usize is kind 6. f64 stays on s436.
  * s440: a non-literal index of that call selects x0 or x1.
  * A stored [2]usize still scales.
+ * s441: make2()[1] of a [2]isize call is the whole of x1.
+ * Skip that add. isize is kind 7. usize stays on s438.
  * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -223,6 +225,38 @@ static int32_t s436_base_is_f64_pair(void *arena, int32_t base_ref) {
     }
     elem = pipeline_type_elem_ref_at(arena, bty);
     if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 15) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when base is CALL/METHOD of [2]isize. TYPE_ISIZE is kind 7.
+ * PLATFORM: MACOS|DARWIN — usize stays on s438. f64 stays on s436. */
+static int32_t s441_base_is_isize_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 7) {
         return 0;
     }
     if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
@@ -421,6 +455,10 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Second usize of [2]usize is the whole of x1. Adding 8 does the same. */
         if (ta == 1 && esz == 8 && iv == 1 && s438_base_is_usize_pair(arena, base_ref) != 0) {
+            return 0;
+        }
+        /* Second isize of [2]isize is the whole of x1. Adding 8 does the same. */
+        if (ta == 1 && esz == 8 && iv == 1 && s441_base_is_isize_pair(arena, base_ref) != 0) {
             return 0;
         }
         if (esz != 0 && iv != 0) {
