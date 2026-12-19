@@ -2116,6 +2116,53 @@ _G05_S311_TIMEOS=""
 _G05_S312_ENVOS=""
 _G05_S313_STDNET=""
 _G05_S314_STDVEC=""
+_G05_S315_HEAPAPI=""
+_G05_S316_LDISOBJ=""
+_G05_S317_HEAPIMP=""
+_G05_S318_STDSET=""
+_G05_S319_STDMAP=""
+_G05_S320_ASYNCSCH=""
+_G05_S321_COREMEM=""
+_G05_S322_PAGEMMAP=""
+_G05_S323_SYSLINUX=""
+_G05_S324_SYSMACOS=""
+_G05_S325_STDSYS=""
+_G05_S326_ARGVSCAN=""
+_G05_S327_EMITC=""
+_G05_S328_READPP=""
+_G05_S329_PARSE=""
+_G05_S330_LOADDEPS=""
+_G05_S331_PRERUN=""
+_G05_S332_FINISH=""
+_G05_S333_FPUTS=""
+_G05_S334_EMITFROM=""
+_G05_S335_SNAPLP=""
+_G05_S336_RCP=""
+_G05_S337_CPREAD=""
+_G05_S338_LEXINIT=""
+_G05_S339_SFXLOOP=""
+_G05_S340_IFSTMT=""
+_G05_S341_AAPCS=""
+_G05_S342_G02F=""
+_G05_S343_TRYC=""
+_G05_S344_CPPARSE=""
+_G05_S345_CPLD=""
+_G05_S346_CPOUT=""
+_G05_S347_CPPIPE=""
+_G05_S348_CPDIAG=""
+_G05_S349_IMPVAL=""
+_G05_S350_LIBROOT=""
+_G05_S353_PRECISE=""
+_G05_S355_COPYTEXT=""
+_G05_S356_SLINIT=""
+_G05_S356_SLINIT_DEM=""
+_G05_S357_CPPRERUN=""
+_G05_S358_GETDEP=""
+_G05_S359_PADDIAG=""
+_G05_S360_APPENDNAME=""
+_G05_S361_GENTARGS=""
+_G05_S362_BRACKINIT=""
+_G05_S363_LAYOUTX=""
 _G05_W235_PPDIR=""
 _G05_W236_DIAGAP=""
 _G05_W237_NEXTTOK=""
@@ -3300,6 +3347,1482 @@ if [ -x ./xlang_asm ]; then
       echo "g05_relink_env: WARNING s314 link_abi_user_o_needs_std_vec / link_abi_user_o_needs_std_http host-cc twin did not build" >&2
     fi
     unset _g05_vec_c _g05_vec_o
+  fi
+  # s315: official link_abi_user_o_needs_std_heap_api typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_heap_api_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool typool-count
+  # typool typool-is 32; then typool typool-correct knife256/10.2 post-loop
+  # probe of std/string/string.o for UNDEF std_heap_arena64_alloc via
+  # xlang_link_obj_needs_undef_sym_impl (do not drop this residual). The
+  # landed official Darwin typool typool-first T drops typool typool-sym_at
+  # (sets typool typool-sym = 0), drops xlang_link_obj_needs_undef_sym, and
+  # drops the i increment (back-edge with no i update, infinite when
+  # n > 0). Official authority is labi_ondemand_list.x:1602, not
+  # runtime_link_abi.x:786 and not the typeck soft wrapper. typool typool-first
+  # T typool typool-on typool typool-this typool typool-path typool typool-is typool typool-this typool typool-face.
+  # LINK_WINNERS first-wins so s308 G.7 retarget binds rewritten same-TU
+  # refs. Do not emit a second strong T for a G.7 loser name. Do not
+  # unwind s285, s295 G.7, s307, s308, s309, s310, s311, s312, s313,
+  # or s314. Darwin-only; LINK_WINNERS first-wins.
+  _G05_S315_HEAPAPI=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_heap_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_heap_api_thin.c
+    _g05_heap_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_heap_api_hostcc.o
+    if [ -f "$_g05_heap_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_heap_o}.tmp.o" "$_g05_heap_c" 2>/tmp/g05_s315_heapapi.err; then
+        if nm "${_g05_heap_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_heap_api$"; then
+          mv -f "${_g05_heap_o}.tmp.o" "$_g05_heap_o"
+          _G05_S315_HEAPAPI="$_g05_heap_o"
+          echo "g05_relink_env: s315 host-cc link_abi_user_o_needs_std_heap_api (.c)" >&2
+        else
+          rm -f "${_g05_heap_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S315_HEAPAPI" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_heap_api=$_G05_S315_HEAPAPI"
+    else
+      echo "g05_relink_env: WARNING s315 link_abi_user_o_needs_std_heap_api host-cc twin did not build" >&2
+    fi
+    unset _g05_heap_c _g05_heap_o
+  fi
+  # s316: official link_abi_ld_argv_entry_is_obj typool typool-correct
+  # returns 0 for null/empty path, then increments n while s[n] != 0,
+  # then labi_suffix_eq2(.o) / labi_suffix_eq4(.obj). Authority
+  # labi_path_pure.x. The landed official Darwin typool typool-first T
+  # drops the n increment (back-edge +168 -> +108, infinite when
+  # s[0] != 0). Shown 100% after s315 under
+  # link_abi_link_needs_std_heap_import /
+  # xlang_asm_ld_append_on_demand_user_objs. Same dropped-increment
+  # class as s301-s315. Do not unwind s285, s295 G.7, s307-s315.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S316_LDISOBJ=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ldis_c=src/runtime_pipeline_abi_link_abi_ld_argv_entry_is_obj_thin.c
+    _g05_ldis_o=build_asm/selfhost_pabi/link_abi_ld_argv_entry_is_obj_hostcc.o
+    if [ -f "$_g05_ldis_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ldis_o}.tmp.o" "$_g05_ldis_c" 2>/tmp/g05_s316_ldisobj.err; then
+        if nm "${_g05_ldis_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_ld_argv_entry_is_obj$"; then
+          mv -f "${_g05_ldis_o}.tmp.o" "$_g05_ldis_o"
+          _G05_S316_LDISOBJ="$_g05_ldis_o"
+          echo "g05_relink_env: s316 host-cc link_abi_ld_argv_entry_is_obj (.c)" >&2
+        else
+          rm -f "${_g05_ldis_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S316_LDISOBJ" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_ld_argv_entry_is_obj=$_G05_S316_LDISOBJ"
+    else
+      echo "g05_relink_env: WARNING s316 link_abi_ld_argv_entry_is_obj host-cc twin did not build" >&2
+    fi
+    unset _g05_ldis_c _g05_ldis_o
+  fi
+  # s317: official link_abi_link_needs_std_heap_import typool typool-correct
+  # increments i while i < la after ld_argv + heap_api checks. Authority
+  # labi_ondemand_heavy.x. The landed official Darwin typool typool-first T
+  # drops the i increment (back-edge +468 -> +260, infinite when la > 0).
+  # Shown after s316 cleared ld_argv +140 hang. Same dropped-increment
+  # class as s301-s316. Do not unwind s285, s295 G.7, s307-s316.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S317_HEAPIMP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_himp_c=src/runtime_pipeline_abi_link_abi_link_needs_std_heap_import_thin.c
+    _g05_himp_o=build_asm/selfhost_pabi/link_abi_link_needs_std_heap_import_hostcc.o
+    if [ -f "$_g05_himp_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_himp_o}.tmp.o" "$_g05_himp_c" 2>/tmp/g05_s317_heapimp.err; then
+        if nm "${_g05_himp_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_link_needs_std_heap_import$"; then
+          mv -f "${_g05_himp_o}.tmp.o" "$_g05_himp_o"
+          _G05_S317_HEAPIMP="$_g05_himp_o"
+          echo "g05_relink_env: s317 host-cc link_abi_link_needs_std_heap_import (.c)" >&2
+        else
+          rm -f "${_g05_himp_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S317_HEAPIMP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_link_needs_std_heap_import=$_G05_S317_HEAPIMP"
+    else
+      echo "g05_relink_env: WARNING s317 link_abi_link_needs_std_heap_import host-cc twin did not build" >&2
+    fi
+    unset _g05_himp_c _g05_himp_o
+  fi
+  # s318: official link_abi_user_o_needs_std_set typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_set_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 20. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at (sets typool typool-sym = 0),
+  # drops xlang_link_obj_needs_undef_sym, and drops the i increment
+  # (back-edge +264 -> +116, infinite when n > 0). Official authority
+  # is labi_ondemand_list.x:1034. Shown 100% after s317. Same class as
+  # s314 vec/http and s315 heap_api. Do not invent needs_std_map as this
+  # UNIQUE unless pinned. Do not unwind s285, s295 G.7, s307-s317.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S318_STDSET=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_set_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_set_thin.c
+    _g05_set_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_set_hostcc.o
+    if [ -f "$_g05_set_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_set_o}.tmp.o" "$_g05_set_c" 2>/tmp/g05_s318_stdset.err; then
+        if nm "${_g05_set_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_set$"; then
+          mv -f "${_g05_set_o}.tmp.o" "$_g05_set_o"
+          _G05_S318_STDSET="$_g05_set_o"
+          echo "g05_relink_env: s318 host-cc link_abi_user_o_needs_std_set (.c)" >&2
+        else
+          rm -f "${_g05_set_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S318_STDSET" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_set=$_G05_S318_STDSET"
+    else
+      echo "g05_relink_env: WARNING s318 link_abi_user_o_needs_std_set host-cc twin did not build" >&2
+    fi
+    unset _g05_set_c _g05_set_o
+  fi
+  # s319: official link_abi_user_o_needs_std_map typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_map_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 15. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (back-edge +264 -> +116, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1084. Shown 100% after s318. Same
+  # class as s314-s318. Do not invent queue_api as this UNIQUE unless
+  # pinned. Do not unwind s285, s295 G.7, s307-s318.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S319_STDMAP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_map_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_map_thin.c
+    _g05_map_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_map_hostcc.o
+    if [ -f "$_g05_map_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_map_o}.tmp.o" "$_g05_map_c" 2>/tmp/g05_s319_stdmap.err; then
+        if nm "${_g05_map_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_map$"; then
+          mv -f "${_g05_map_o}.tmp.o" "$_g05_map_o"
+          _G05_S319_STDMAP="$_g05_map_o"
+          echo "g05_relink_env: s319 host-cc link_abi_user_o_needs_std_map (.c)" >&2
+        else
+          rm -f "${_g05_map_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S319_STDMAP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_map=$_G05_S319_STDMAP"
+    else
+      echo "g05_relink_env: WARNING s319 link_abi_user_o_needs_std_map host-cc twin did not build" >&2
+    fi
+    unset _g05_map_c _g05_map_o
+  fi
+  # s320: official link_abi_user_o_needs_async_scheduler typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_async_scheduler_sym_at
+  # and xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 35. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (back-edge +264 -> +116, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1739. Shown 100% after s319. Same
+  # class as s314-s319. Do not invent zlib as this UNIQUE unless pinned.
+  # Do not unwind s285, s295 G.7, s307-s319.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S320_ASYNCSCH=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_asch_c=src/runtime_pipeline_abi_link_abi_user_o_needs_async_scheduler_thin.c
+    _g05_asch_o=build_asm/selfhost_pabi/link_abi_user_o_needs_async_scheduler_hostcc.o
+    if [ -f "$_g05_asch_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_asch_o}.tmp.o" "$_g05_asch_c" 2>/tmp/g05_s320_asyncsch.err; then
+        if nm "${_g05_asch_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_async_scheduler$"; then
+          mv -f "${_g05_asch_o}.tmp.o" "$_g05_asch_o"
+          _G05_S320_ASYNCSCH="$_g05_asch_o"
+          echo "g05_relink_env: s320 host-cc link_abi_user_o_needs_async_scheduler (.c)" >&2
+        else
+          rm -f "${_g05_asch_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S320_ASYNCSCH" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_async_scheduler=$_G05_S320_ASYNCSCH"
+    else
+      echo "g05_relink_env: WARNING s320 link_abi_user_o_needs_async_scheduler host-cc twin did not build" >&2
+    fi
+    unset _g05_asch_c _g05_asch_o
+  fi
+  # s321: official link_abi_user_o_needs_core_mem typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_core_mem_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 31. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (back-edge +264 -> +116, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1259. Shown 100% after s320. Same
+  # class as s314-s320. Do not invent neighbors as this UNIQUE unless
+  # pinned. Do not unwind s285, s295 G.7, s307-s320.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S321_COREMEM=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cmem_c=src/runtime_pipeline_abi_link_abi_user_o_needs_core_mem_thin.c
+    _g05_cmem_o=build_asm/selfhost_pabi/link_abi_user_o_needs_core_mem_hostcc.o
+    if [ -f "$_g05_cmem_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cmem_o}.tmp.o" "$_g05_cmem_c" 2>/tmp/g05_s321_coremem.err; then
+        if nm "${_g05_cmem_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_core_mem$"; then
+          mv -f "${_g05_cmem_o}.tmp.o" "$_g05_cmem_o"
+          _G05_S321_COREMEM="$_g05_cmem_o"
+          echo "g05_relink_env: s321 host-cc link_abi_user_o_needs_core_mem (.c)" >&2
+        else
+          rm -f "${_g05_cmem_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S321_COREMEM" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_core_mem=$_G05_S321_COREMEM"
+    else
+      echo "g05_relink_env: WARNING s321 link_abi_user_o_needs_core_mem host-cc twin did not build" >&2
+    fi
+    unset _g05_cmem_c _g05_cmem_o
+  fi
+  # s322: official link_abi_user_o_needs_std_heap_page_mmap typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_page_mmap_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 5. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (back-edge +264 -> +116, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1377. Shown 100% after s321. Same
+  # class as s314-s321. Do not invent neighbors as this UNIQUE unless
+  # pinned. Do not unwind s285, s295 G.7, s307-s321.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S322_PAGEMMAP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_pmmap_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_heap_page_mmap_thin.c
+    _g05_pmmap_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_heap_page_mmap_hostcc.o
+    if [ -f "$_g05_pmmap_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_pmmap_o}.tmp.o" "$_g05_pmmap_c" 2>/tmp/g05_s322_pagemmap.err; then
+        if nm "${_g05_pmmap_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_heap_page_mmap$"; then
+          mv -f "${_g05_pmmap_o}.tmp.o" "$_g05_pmmap_o"
+          _G05_S322_PAGEMMAP="$_g05_pmmap_o"
+          echo "g05_relink_env: s322 host-cc link_abi_user_o_needs_std_heap_page_mmap (.c)" >&2
+        else
+          rm -f "${_g05_pmmap_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S322_PAGEMMAP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_heap_page_mmap=$_G05_S322_PAGEMMAP"
+    else
+      echo "g05_relink_env: WARNING s322 link_abi_user_o_needs_std_heap_page_mmap host-cc twin did not build" >&2
+    fi
+    unset _g05_pmmap_c _g05_pmmap_o
+  fi
+  # s323: official link_abi_user_o_needs_std_sys_linux typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_sys_linux_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 34. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (back-edge +264 -> +116, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1435. Shown 100% on run_main7 after
+  # s322. Same class as s314-s322. Do not invent neighbors as this
+  # UNIQUE unless pinned. Do not unwind s285, s295 G.7, s307-s322.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S323_SYSLINUX=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_slin_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_sys_linux_thin.c
+    _g05_slin_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_sys_linux_hostcc.o
+    if [ -f "$_g05_slin_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_slin_o}.tmp.o" "$_g05_slin_c" 2>/tmp/g05_s323_syslinux.err; then
+        if nm "${_g05_slin_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_sys_linux$"; then
+          mv -f "${_g05_slin_o}.tmp.o" "$_g05_slin_o"
+          _G05_S323_SYSLINUX="$_g05_slin_o"
+          echo "g05_relink_env: s323 host-cc link_abi_user_o_needs_std_sys_linux (.c)" >&2
+        else
+          rm -f "${_g05_slin_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S323_SYSLINUX" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_sys_linux=$_G05_S323_SYSLINUX"
+    else
+      echo "g05_relink_env: WARNING s323 link_abi_user_o_needs_std_sys_linux host-cc twin did not build" >&2
+    fi
+    unset _g05_slin_c _g05_slin_o
+  fi
+  # s324: official link_abi_user_o_needs_std_sys_macos typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_sys_macos_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 13. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (sampled +120/+144, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1488. Shown 100% on run_main7 after
+  # s323. Same class as s314-s323. Do not invent neighbors as this
+  # UNIQUE unless pinned. Do not unwind s285, s295 G.7, s307-s323.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S324_SYSMACOS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_smac_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_sys_macos_thin.c
+    _g05_smac_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_sys_macos_hostcc.o
+    if [ -f "$_g05_smac_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_smac_o}.tmp.o" "$_g05_smac_c" 2>/tmp/g05_s324_sysmacos.err; then
+        if nm "${_g05_smac_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_sys_macos$"; then
+          mv -f "${_g05_smac_o}.tmp.o" "$_g05_smac_o"
+          _G05_S324_SYSMACOS="$_g05_smac_o"
+          echo "g05_relink_env: s324 host-cc link_abi_user_o_needs_std_sys_macos (.c)" >&2
+        else
+          rm -f "${_g05_smac_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S324_SYSMACOS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_sys_macos=$_G05_S324_SYSMACOS"
+    else
+      echo "g05_relink_env: WARNING s324 link_abi_user_o_needs_std_sys_macos host-cc twin did not build" >&2
+    fi
+    unset _g05_smac_c _g05_smac_o
+  fi
+  # s325: official link_abi_user_o_needs_std_sys typool typool-correct
+  # returns 0 for empty/empty path, then calls labi_od_sys_sym_at and
+  # xlang_link_obj_needs_undef_sym and increments i; official typool
+  # typool-count typool typool-is 8. The landed official Darwin typool
+  # typool-first T drops typool typool-sym_at, drops undef-sym, and drops
+  # the i increment (sampled +120/+144, infinite when n > 0).
+  # Authority labi_ondemand_list.x:1540. Shown 100% on run_main7 after
+  # s324. Same class as s314-s324. Do not invent neighbors as this
+  # UNIQUE unless pinned. Do not unwind s285, s295 G.7, s307-s324.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S325_STDSYS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ssys_c=src/runtime_pipeline_abi_link_abi_user_o_needs_std_sys_thin.c
+    _g05_ssys_o=build_asm/selfhost_pabi/link_abi_user_o_needs_std_sys_hostcc.o
+    if [ -f "$_g05_ssys_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ssys_o}.tmp.o" "$_g05_ssys_c" 2>/tmp/g05_s325_stdsys.err; then
+        if nm "${_g05_ssys_o}.tmp.o" 2>/dev/null              | grep -qE " T _link_abi_user_o_needs_std_sys$"; then
+          mv -f "${_g05_ssys_o}.tmp.o" "$_g05_ssys_o"
+          _G05_S325_STDSYS="$_g05_ssys_o"
+          echo "g05_relink_env: s325 host-cc link_abi_user_o_needs_std_sys (.c)" >&2
+        else
+          rm -f "${_g05_ssys_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S325_STDSYS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _link_abi_user_o_needs_std_sys=$_G05_S325_STDSYS"
+    else
+      echo "g05_relink_env: WARNING s325 link_abi_user_o_needs_std_sys host-cc twin did not build" >&2
+    fi
+    unset _g05_ssys_c _g05_ssys_o
+  fi
+  # s326: peel argv scan → labi_od_scan_argv_or_in_sys_needs (narrow).
+  # Parent xlang_asm_ld_append_on_demand_user_objs must CALL this export;
+  # do not wholesale first-wins the ~25KB parent. Authority
+  # labi_ondemand_heavy.x peel of ~1935-1965. Same dropped-increment
+  # class as s316/s317 plus smashed null / is_obj=0. Do not invent
+  # neighbors as this UNIQUE unless pinned. Do not unwind s285,
+  # s295 G.7, s307-s325. Darwin-only; LINK_WINNERS first-wins.
+  _G05_S326_ARGVSCAN=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ascan_c=src/runtime_pipeline_abi_labi_od_scan_argv_or_in_sys_needs_thin.c
+    _g05_ascan_o=build_asm/selfhost_pabi/labi_od_scan_argv_or_in_sys_needs_hostcc.o
+    if [ -f "$_g05_ascan_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ascan_o}.tmp.o" "$_g05_ascan_c" 2>/tmp/g05_s326_argvscan.err; then
+        if nm "${_g05_ascan_o}.tmp.o" 2>/dev/null              | grep -qE " T _labi_od_scan_argv_or_in_sys_needs$"; then
+          mv -f "${_g05_ascan_o}.tmp.o" "$_g05_ascan_o"
+          _G05_S326_ARGVSCAN="$_g05_ascan_o"
+          echo "g05_relink_env: s326 host-cc labi_od_scan_argv_or_in_sys_needs (.c)" >&2
+        else
+          rm -f "${_g05_ascan_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S326_ARGVSCAN" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _labi_od_scan_argv_or_in_sys_needs=$_G05_S326_ARGVSCAN"
+    else
+      echo "g05_relink_env: WARNING s326 labi_od_scan_argv_or_in_sys_needs host-cc twin did not build" >&2
+    fi
+    unset _g05_ascan_c _g05_ascan_o
+  fi
+  # s327: official driver_run_x_emit_c typool body drops take_c_path /
+  # take_want_extern / malloc / all rt_xe_step_* — path stays 0, silent
+  # return 1 (build -E rc=1 empty ~17ms, no hang). Authority
+  # rt_run_x_emit.x:1155. Broken T ~936B → whole-function host-cc
+  # first-wins (not a 25KB parent peel). Do not invent check CHK001 as
+  # this UNIQUE unless pinned. Do not unwind s285, s295 G.7, s307-s326.
+  # Darwin-only; LINK_WINNERS first-wins.
+  _G05_S327_EMITC=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_emitc_c=src/runtime_pipeline_abi_driver_run_x_emit_c_thin.c
+    _g05_emitc_o=build_asm/selfhost_pabi/driver_run_x_emit_c_hostcc.o
+    if [ -f "$_g05_emitc_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_emitc_o}.tmp.o" "$_g05_emitc_c" 2>/tmp/g05_s327_emitc.err; then
+        if nm "${_g05_emitc_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_run_x_emit_c$"; then
+          mv -f "${_g05_emitc_o}.tmp.o" "$_g05_emitc_o"
+          _G05_S327_EMITC="$_g05_emitc_o"
+          echo "g05_relink_env: s327 host-cc driver_run_x_emit_c (.c)" >&2
+        else
+          rm -f "${_g05_emitc_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S327_EMITC" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_run_x_emit_c=$_G05_S327_EMITC"
+    else
+      echo "g05_relink_env: WARNING s327 driver_run_x_emit_c host-cc twin did not build" >&2
+    fi
+    unset _g05_emitc_c _g05_emitc_o
+  fi
+  # s328: official rt_xe_step_read_pp typool body drops work_p_get /
+  # runtime_read_file_malloc / xlang_preprocess_with_path — path/raw stay
+  # 0 → rt_xe_diag(null) return 1 (build -E after s327). Authority
+  # rt_run_x_emit.x:528. Broken T ~400B → whole-function host-cc
+  # first-wins. Do not invent check CHK001 as this UNIQUE unless pinned.
+  # Do not unwind s285, s295 G.7, s307-s327. Darwin-only; LINK_WINNERS.
+  _G05_S328_READPP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_rpp_c=src/runtime_pipeline_abi_rt_xe_step_read_pp_thin.c
+    _g05_rpp_o=build_asm/selfhost_pabi/rt_xe_step_read_pp_hostcc.o
+    if [ -f "$_g05_rpp_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_rpp_o}.tmp.o" "$_g05_rpp_c" 2>/tmp/g05_s328_readpp.err; then
+        if nm "${_g05_rpp_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_xe_step_read_pp$"; then
+          mv -f "${_g05_rpp_o}.tmp.o" "$_g05_rpp_o"
+          _G05_S328_READPP="$_g05_rpp_o"
+          echo "g05_relink_env: s328 host-cc rt_xe_step_read_pp (.c)" >&2
+        else
+          rm -f "${_g05_rpp_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S328_READPP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_xe_step_read_pp=$_G05_S328_READPP"
+    else
+      echo "g05_relink_env: WARNING s328 rt_xe_step_read_pp host-cc twin did not build" >&2
+    fi
+    unset _g05_rpp_c _g05_rpp_o
+  fi
+  # s329: official rt_xe_step_parse typool body drops work_p_get /
+  # work_z_get / pipeline_sizeof_* / malloc / driver_parse_into_buf_rc —
+  # arena stays 0 → early return 1 (build -E after s328). Authority
+  # rt_run_x_emit.x:569. Broken T ~1048B → whole-function host-cc
+  # first-wins. Do not invent check CHK001 as this UNIQUE unless pinned.
+  # Do not unwind s285, s295 G.7, s307-s328. Darwin-only; LINK_WINNERS.
+  _G05_S329_PARSE=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_parse_c=src/runtime_pipeline_abi_rt_xe_step_parse_thin.c
+    _g05_parse_o=build_asm/selfhost_pabi/rt_xe_step_parse_hostcc.o
+    if [ -f "$_g05_parse_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_parse_o}.tmp.o" "$_g05_parse_c" 2>/tmp/g05_s329_parse.err; then
+        if nm "${_g05_parse_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_xe_step_parse$"; then
+          mv -f "${_g05_parse_o}.tmp.o" "$_g05_parse_o"
+          _G05_S329_PARSE="$_g05_parse_o"
+          echo "g05_relink_env: s329 host-cc rt_xe_step_parse (.c)" >&2
+        else
+          rm -f "${_g05_parse_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S329_PARSE" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_xe_step_parse=$_G05_S329_PARSE"
+    else
+      echo "g05_relink_env: WARNING s329 rt_xe_step_parse host-cc twin did not build" >&2
+    fi
+    unset _g05_parse_c _g05_parse_o
+  fi
+  # s330: official rt_xe_step_load_deps typool body drops work_p_get /
+  # work_i_get / work_z_get / entry_dir_slot / effective_lib_roots /
+  # asm_direct_import_only / ptr_table_calloc / size_table_calloc —
+  # ds stays 0 → early return 1 (build -E after s329). Authority
+  # rt_run_x_emit.x:666. Broken T ~1444B → whole-function host-cc
+  # first-wins. Current fail is dropped calls (not assumed 3-vs-32).
+  # Do not invent check CHK001 as this UNIQUE unless pinned. Do not
+  # unwind s285, s295 G.7, s307-s329. Darwin-only; LINK_WINNERS.
+  _G05_S330_LOADDEPS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ld_c=src/runtime_pipeline_abi_rt_xe_step_load_deps_thin.c
+    _g05_ld_o=build_asm/selfhost_pabi/rt_xe_step_load_deps_hostcc.o
+    if [ -f "$_g05_ld_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ld_o}.tmp.o" "$_g05_ld_c" 2>/tmp/g05_s330_loaddeps.err; then
+        if nm "${_g05_ld_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_xe_step_load_deps$"; then
+          mv -f "${_g05_ld_o}.tmp.o" "$_g05_ld_o"
+          _G05_S330_LOADDEPS="$_g05_ld_o"
+          echo "g05_relink_env: s330 host-cc rt_xe_step_load_deps (.c)" >&2
+        else
+          rm -f "${_g05_ld_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S330_LOADDEPS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_xe_step_load_deps=$_G05_S330_LOADDEPS"
+    else
+      echo "g05_relink_env: WARNING s330 rt_xe_step_load_deps host-cc twin did not build" >&2
+    fi
+    unset _g05_ld_c _g05_ld_o
+  fi
+  # s331: official rt_xe_step_prerun typool body drops work_p_get /
+  # work_i_get / outbuf_calloc / dep_ctx_calloc — out_buf stays 0 →
+  # early return 1 (build -E after s330). Authority rt_run_x_emit.x:828.
+  # Broken T ~2124B → whole-function host-cc first-wins. Do not invent
+  # check CHK001 as this UNIQUE unless pinned. Do not unwind s285,
+  # s295 G.7, s307-s330. Darwin-only; LINK_WINNERS.
+  _G05_S331_PRERUN=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_pre_c=src/runtime_pipeline_abi_rt_xe_step_prerun_thin.c
+    _g05_pre_o=build_asm/selfhost_pabi/rt_xe_step_prerun_hostcc.o
+    if [ -f "$_g05_pre_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_pre_o}.tmp.o" "$_g05_pre_c" 2>/tmp/g05_s331_prerun.err; then
+        if nm "${_g05_pre_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_xe_step_prerun$"; then
+          mv -f "${_g05_pre_o}.tmp.o" "$_g05_pre_o"
+          _G05_S331_PRERUN="$_g05_pre_o"
+          echo "g05_relink_env: s331 host-cc rt_xe_step_prerun (.c)" >&2
+        else
+          rm -f "${_g05_pre_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S331_PRERUN" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_xe_step_prerun=$_G05_S331_PRERUN"
+    else
+      echo "g05_relink_env: WARNING s331 rt_xe_step_prerun host-cc twin did not build" >&2
+    fi
+    unset _g05_pre_c _g05_pre_o
+  fi
+  # s332: official rt_xe_step_finish typool body drops work_p/z/i_get /
+  # large_stack / outbuf_len/data / get_module_num_funcs /
+  # report_precise — out_len stays 0 → rt_xe_diag(0,4,9,10) return 1
+  # (build -E after s331). Authority rt_run_x_emit.x:1043. Broken T
+  # ~988B → whole-function host-cc first-wins. Proven dropped-call
+  # (large_stack never hit). Do not invent check CHK001 as this UNIQUE
+  # unless pinned. Do not unwind s285, s295 G.7, s307-s331. Darwin-only;
+  # LINK_WINNERS.
+  _G05_S332_FINISH=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_fin_c=src/runtime_pipeline_abi_rt_xe_step_finish_thin.c
+    _g05_fin_o=build_asm/selfhost_pabi/rt_xe_step_finish_hostcc.o
+    if [ -f "$_g05_fin_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_fin_o}.tmp.o" "$_g05_fin_c" 2>/tmp/g05_s332_finish.err; then
+        if nm "${_g05_fin_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_xe_step_finish$"; then
+          mv -f "${_g05_fin_o}.tmp.o" "$_g05_fin_o"
+          _G05_S332_FINISH="$_g05_fin_o"
+          echo "g05_relink_env: s332 host-cc rt_xe_step_finish (.c)" >&2
+        else
+          rm -f "${_g05_fin_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S332_FINISH" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_xe_step_finish=$_G05_S332_FINISH"
+    else
+      echo "g05_relink_env: WARNING s332 rt_xe_step_finish host-cc twin did not build" >&2
+    fi
+    unset _g05_fin_c _g05_fin_o
+  fi
+  # s333: Darwin tip diag_io_fputs SEGV on stale/unmapped s (strlen ldrb
+  # +228). After s332, smoke_summary → diag_ctx_get_file=0x89cd320 →
+  # fprint_loc → EXC_BAD_ACCESS. Same class as Win diag_io_fputs safe
+  # fix. Authority diag_thin.x:1643. Broken T ~456B → whole-function
+  # host-cc first-wins with readable-cstr guard. Do not invent check
+  # CHK001 as this UNIQUE unless pinned. Do not unwind s285, s295 G.7,
+  # s307-s332. Darwin-only; LINK_WINNERS.
+  _G05_S333_FPUTS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_fp_c=src/runtime_pipeline_abi_diag_io_fputs_thin.c
+    _g05_fp_o=build_asm/selfhost_pabi/diag_io_fputs_hostcc.o
+    if [ -f "$_g05_fp_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_fp_o}.tmp.o" "$_g05_fp_c" 2>/tmp/g05_s333_fputs.err; then
+        if nm "${_g05_fp_o}.tmp.o" 2>/dev/null              | grep -qE " T _diag_io_fputs$"; then
+          mv -f "${_g05_fp_o}.tmp.o" "$_g05_fp_o"
+          _G05_S333_FPUTS="$_g05_fp_o"
+          echo "g05_relink_env: s333 host-cc diag_io_fputs (.c)" >&2
+        else
+          rm -f "${_g05_fp_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S333_FPUTS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _diag_io_fputs=$_G05_S333_FPUTS"
+    else
+      echo "g05_relink_env: WARNING s333 diag_io_fputs host-cc twin did not build" >&2
+    fi
+    unset _g05_fp_c _g05_fp_o
+  fi
+  # s334: official driver_run_x_emit_c_from_compile_state never forwards
+  # state.out_path_* ; finish always fwrite_stdout → build -E -o leaves
+  # PATH empty (C on stdout). Authority rt_dispatch_impl.x:266. Broken T
+  # ~812B → whole-function host-cc first-wins: dup2 -o onto fd 1 around
+  # driver_run_x_emit_c. Do not invent check CHK001 as this UNIQUE unless
+  # pinned. Do not unwind s285, s295 G.7, s307-s333. Darwin-only;
+  # LINK_WINNERS.
+  _G05_S334_EMITFROM=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ef_c=src/runtime_pipeline_abi_driver_run_x_emit_c_from_compile_state_thin.c
+    _g05_ef_o=build_asm/selfhost_pabi/driver_run_x_emit_c_from_compile_state_hostcc.o
+    if [ -f "$_g05_ef_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ef_o}.tmp.o" "$_g05_ef_c" 2>/tmp/g05_s334_emitfrom.err; then
+        if nm "${_g05_ef_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_run_x_emit_c_from_compile_state$"; then
+          mv -f "${_g05_ef_o}.tmp.o" "$_g05_ef_o"
+          _G05_S334_EMITFROM="$_g05_ef_o"
+          echo "g05_relink_env: s334 host-cc driver_run_x_emit_c_from_compile_state (.c)" >&2
+        else
+          rm -f "${_g05_ef_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S334_EMITFROM" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_run_x_emit_c_from_compile_state=$_G05_S334_EMITFROM"
+    else
+      echo "g05_relink_env: WARNING s334 from_compile_state host-cc twin did not build" >&2
+    fi
+    unset _g05_ef_c _g05_ef_o
+  fi
+  # s335: Darwin tip diag_snap_load_ptr truncates LE pointers — product
+  # m4=m2*m2 wraps to 0 so bytes[4..7] drop; diag_set_file stores full
+  # 0x1…… path, get_file returns 0x0…… → s333 guard skips → ` --> :0:0`.
+  # Authority diag_thin.x:443. Broken T ~756B → whole-function host-cc
+  # first-wins (plain LE u64 load). Do not invent check CHK001 as this
+  # UNIQUE. Do not unwind s285, s295 G.7, s307-s334. Darwin-only;
+  # LINK_WINNERS.
+  _G05_S335_SNAPLP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_sl_c=src/runtime_pipeline_abi_diag_snap_load_ptr_thin.c
+    _g05_sl_o=build_asm/selfhost_pabi/diag_snap_load_ptr_hostcc.o
+    if [ -f "$_g05_sl_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_sl_o}.tmp.o" "$_g05_sl_c" 2>/tmp/g05_s335_snaplp.err; then
+        if nm "${_g05_sl_o}.tmp.o" 2>/dev/null              | grep -qE " T _diag_snap_load_ptr$"; then
+          mv -f "${_g05_sl_o}.tmp.o" "$_g05_sl_o"
+          _G05_S335_SNAPLP="$_g05_sl_o"
+          echo "g05_relink_env: s335 host-cc diag_snap_load_ptr (.c)" >&2
+        else
+          rm -f "${_g05_sl_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S335_SNAPLP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _diag_snap_load_ptr=$_G05_S335_SNAPLP"
+    else
+      echo "g05_relink_env: WARNING s335 diag_snap_load_ptr host-cc twin did not build" >&2
+    fi
+    unset _g05_sl_c _g05_sl_o
+  fi
+  # s336: Darwin tip driver_run_compiler_parsed drops all driver_parsed_*
+  # pack loads after bump_stack_limit; path stays 0 → early return 1 →
+  # check CHK001. Authority rt_run_compiler_parsed.x:1309. Broken T
+  # ~1368B → whole-function host-cc first-wins. Do not invent
+  # diag_snap_load_usize as this UNIQUE. Do not unwind s285, s295 G.7,
+  # s307-s335. Darwin-only; LINK_WINNERS.
+  _G05_S336_RCP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_rcp_c=src/runtime_pipeline_abi_driver_run_compiler_parsed_thin.c
+    _g05_rcp_o=build_asm/selfhost_pabi/driver_run_compiler_parsed_hostcc.o
+    if [ -f "$_g05_rcp_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_rcp_o}.tmp.o" "$_g05_rcp_c" 2>/tmp/g05_s336_rcp.err; then
+        if nm "${_g05_rcp_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_run_compiler_parsed$"; then
+          mv -f "${_g05_rcp_o}.tmp.o" "$_g05_rcp_o"
+          _G05_S336_RCP="$_g05_rcp_o"
+          echo "g05_relink_env: s336 host-cc driver_run_compiler_parsed (.c)" >&2
+        else
+          rm -f "${_g05_rcp_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S336_RCP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_run_compiler_parsed=$_G05_S336_RCP"
+    else
+      echo "g05_relink_env: WARNING s336 driver_run_compiler_parsed host-cc twin did not build" >&2
+    fi
+    unset _g05_rcp_c _g05_rcp_o
+  fi
+  # s337: Darwin tip rt_cp_step_read_pp drops work_p_get / read_file /
+  # preprocess — raw stays 0 → return 1 → check CHK001. Authority
+  # rt_run_compiler_parsed.x:573. Broken T ~440B → whole-function host-cc
+  # first-wins (check-lane twin of s328 xe read_pp). Do not invent
+  # diag_snap_load_usize as this UNIQUE. Do not unwind s285, s295 G.7,
+  # s307-s336. Darwin-only; LINK_WINNERS.
+  _G05_S337_CPREAD=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cpr_c=src/runtime_pipeline_abi_rt_cp_step_read_pp_thin.c
+    _g05_cpr_o=build_asm/selfhost_pabi/rt_cp_step_read_pp_hostcc.o
+    if [ -f "$_g05_cpr_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cpr_o}.tmp.o" "$_g05_cpr_c" 2>/tmp/g05_s337_cpread.err; then
+        if nm "${_g05_cpr_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_read_pp$"; then
+          mv -f "${_g05_cpr_o}.tmp.o" "$_g05_cpr_o"
+          _G05_S337_CPREAD="$_g05_cpr_o"
+          echo "g05_relink_env: s337 host-cc rt_cp_step_read_pp (.c)" >&2
+        else
+          rm -f "${_g05_cpr_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S337_CPREAD" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_read_pp=$_G05_S337_CPREAD"
+    else
+      echo "g05_relink_env: WARNING s337 rt_cp_step_read_pp host-cc twin did not build" >&2
+    fi
+    unset _g05_cpr_c _g05_cpr_o
+  fi
+
+  # s338: Darwin lexer_init (note743y.6.22 shim) smashes first 16B of
+  # source when leftover x0 is a high arena ptr (out >= sp-128 is true
+  # for arena-above-SP). parse_into -> nf=0 -> P001. Host-cc ret-by-value
+  # never-store first-wins the tiny export. Do not fold parse_into_buf.
+  # Do not invent diag_snap_load_usize. Darwin-only; LINK_WINNERS.
+  _G05_S338_LEXINIT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_li_c=src/runtime_pipeline_abi_lexer_init_thin.c
+    _g05_li_o=build_asm/selfhost_pabi/lexer_init_hostcc.o
+    if [ -f "$_g05_li_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_li_o}.tmp.o" "$_g05_li_c" 2>/tmp/g05_s338_lexinit.err; then
+        if nm "${_g05_li_o}.tmp.o" 2>/dev/null              | grep -qE " T _lexer_init$"; then
+          mv -f "${_g05_li_o}.tmp.o" "$_g05_li_o"
+          _G05_S338_LEXINIT="$_g05_li_o"
+          echo "g05_relink_env: s338 host-cc lexer_init (.c)" >&2
+        else
+          rm -f "${_g05_li_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S338_LEXINIT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _lexer_init=$_G05_S338_LEXINIT"
+    else
+      echo "g05_relink_env: WARNING s338 lexer_init host-cc twin did not build" >&2
+    fi
+    unset _g05_li_c _g05_li_o
+  fi
+
+  # s339: Darwin tip/override parser_asm_primary_suffix_loop_x_into_c deferred
+  # LBRACKET (no cmp #0x56) → EXPR_INDEX soft-skip → check_lint absent →
+  # find_by_name miss → XT001 on check_one_finalize_rc (fmt_check_cmd_thin.x).
+  # Host-cc twin from runtime_pipeline_abi_primary_suffix_loop_thin.c (LBRACKET
+  # hosted; LT/LBRACE stay deferred). Do not fold try_c=2 or diag_snap_load_usize.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED first-wins.
+  _G05_S339_SFXLOOP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_sfx_c=src/runtime_pipeline_abi_primary_suffix_loop_thin.c
+    _g05_sfx_o=build_asm/selfhost_pabi/primary_suffix_loop_hostcc.o
+    if [ -f "$_g05_sfx_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_sfx_o}.tmp.o" "$_g05_sfx_c" 2>/tmp/g05_s339_sfxloop.err; then
+        if nm "${_g05_sfx_o}.tmp.o" 2>/dev/null              | grep -qE " T _parser_asm_primary_suffix_loop_x_into_c$"; then
+          mv -f "${_g05_sfx_o}.tmp.o" "$_g05_sfx_o"
+          _G05_S339_SFXLOOP="$_g05_sfx_o"
+          echo "g05_relink_env: s339 host-cc primary_suffix_loop (.c)" >&2
+        else
+          rm -f "${_g05_sfx_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S339_SFXLOOP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _parser_asm_primary_suffix_loop_x_into_c=$_G05_S339_SFXLOOP"
+    else
+      echo "g05_relink_env: WARNING s339 primary_suffix_loop host-cc twin did not build" >&2
+    fi
+    unset _g05_sfx_c _g05_sfx_o
+  fi
+  # s340: (1) Darwin pabi_weak same-TU — s295 G.7 redefine-sym of
+  # pipeline_asm_emit_expr_elf_c rewrote call sites inside
+  # pipeline_asm_emit_block_if_stmt_elf onto
+  # pipeline_asm_emit_expr_elf_c__s295_loser_* (returns -1) → CG002 on any
+  # if-stmt (p_bare_if / check_stats_add_file / fmt_check_cmd_thin). Host-cc
+  # twin calls winner short name pipeline_asm_emit_expr_elf_c. Do not unwind
+  # s295 G.7. Do not fold try_c=2 / diag_snap_load_usize / STALE LEAF.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED first-wins.
+  _G05_S340_IFSTMT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_ifs_c=src/runtime_pipeline_abi_block_if_stmt_thin.c
+    _g05_ifs_o=build_asm/selfhost_pabi/block_if_stmt_hostcc.o
+    if [ -f "$_g05_ifs_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_ifs_o}.tmp.o" "$_g05_ifs_c" 2>/tmp/g05_s340_ifstmt.err; then
+        if nm "${_g05_ifs_o}.tmp.o" 2>/dev/null              | grep -qE " T _pipeline_asm_emit_block_if_stmt_elf$"; then
+          mv -f "${_g05_ifs_o}.tmp.o" "$_g05_ifs_o"
+          _G05_S340_IFSTMT="$_g05_ifs_o"
+          echo "g05_relink_env: s340 host-cc block_if_stmt (.c)" >&2
+        else
+          rm -f "${_g05_ifs_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S340_IFSTMT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_block_if_stmt_elf=$_G05_S340_IFSTMT"
+    else
+      echo "g05_relink_env: WARNING s340 block_if_stmt host-cc twin did not build" >&2
+    fi
+    unset _g05_ifs_c _g05_ifs_o
+    # s340b: typool backend_enc_cmp_setcc_movzbl_arch always returns -1
+    # (arch dispatch dropped). Host-cc twin restores ta→arch_* enc.
+    _g05_scc_c=src/runtime_pipeline_abi_cmp_setcc_movzbl_arch_thin.c
+    _g05_scc_o=build_asm/selfhost_pabi/cmp_setcc_movzbl_arch_hostcc.o
+    _G05_S340_SETCC=""
+    if [ -f "$_g05_scc_c" ]; then
+      if gcc -c -O2 -o "${_g05_scc_o}.tmp.o" "$_g05_scc_c" 2>/tmp/g05_s340_setcc.err; then
+        if nm "${_g05_scc_o}.tmp.o" 2>/dev/null              | grep -qE " T _backend_enc_cmp_setcc_movzbl_arch$"; then
+          mv -f "${_g05_scc_o}.tmp.o" "$_g05_scc_o"
+          _G05_S340_SETCC="$_g05_scc_o"
+          echo "g05_relink_env: s340 host-cc cmp_setcc_movzbl_arch (.c)" >&2
+        else
+          rm -f "${_g05_scc_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S340_SETCC" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _backend_enc_cmp_setcc_movzbl_arch=$_G05_S340_SETCC"
+      # also first-wins in DRIVER_SEED via appending to IFSTMT bag
+      _G05_S340_IFSTMT="$_G05_S340_IFSTMT $_G05_S340_SETCC"
+    else
+      echo "g05_relink_env: WARNING s340 cmp_setcc_movzbl_arch host-cc twin did not build" >&2
+    fi
+    unset _g05_scc_c _g05_scc_o
+  fi
+  # s341: Darwin tip/product glue_aapcs64_call_mem_temp_bytes_c typool
+  # drops j=j+1 (and arg-ref/tot); while (j<nargs) bare back-edge → hang
+  # under w499_mega_emit_frame → compute_frame_size / call-spill on
+  # fmt_check_cmd_thin.x. Host-cc twin restores increment. Do not
+  # wholesale-fold mega_emit_frame / glue_tail / HARD BAN. Do not fold
+  # try_c=2 / diag_snap_load_usize / STALE LEAF. Darwin-only;
+  # LINK_WINNERS + DRIVER_SEED first-wins.
+  _G05_S341_AAPCS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_aap_c=src/runtime_pipeline_abi_aapcs64_call_mem_temp_bytes_thin.c
+    _g05_aap_o=build_asm/selfhost_pabi/aapcs64_call_mem_temp_bytes_hostcc.o
+    if [ -f "$_g05_aap_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_aap_o}.tmp.o" "$_g05_aap_c" 2>/tmp/g05_s341_aapcs.err; then
+        if nm "${_g05_aap_o}.tmp.o" 2>/dev/null              | grep -qE " T _glue_aapcs64_call_mem_temp_bytes_c$"; then
+          mv -f "${_g05_aap_o}.tmp.o" "$_g05_aap_o"
+          _G05_S341_AAPCS="$_g05_aap_o"
+          echo "g05_relink_env: s341 host-cc aapcs64_call_mem_temp_bytes (.c)" >&2
+        else
+          rm -f "${_g05_aap_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S341_AAPCS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_aapcs64_call_mem_temp_bytes_c=$_G05_S341_AAPCS"
+    else
+      echo "g05_relink_env: WARNING s341 aapcs64_call_mem_temp_bytes host-cc twin did not build" >&2
+    fi
+    unset _g05_aap_c _g05_aap_o
+  fi
+  # s345: Darwin tip/product rt_cp_step_load_deps drops pack loads +
+  # outbuf/pctx calloc (~1560B); out_buf stays 0 → rt_cp_diag return 1
+  # after s344 parse. Authority rt_run_compiler_parsed.x:767. Not 3-vs-32
+  # calloc residual. Separate from s330 rt_xe_step_load_deps. Host-cc
+  # twin restores loads+calloc. Do not re-fold s330/s336-s344. Darwin-
+  # only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S345_CPLD=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cpld_c=src/runtime_pipeline_abi_rt_cp_step_load_deps_thin.c
+    _g05_cpld_o=build_asm/selfhost_pabi/rt_cp_step_load_deps_hostcc.o
+    if [ -f "$_g05_cpld_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cpld_o}.tmp.o" "$_g05_cpld_c" 2>/tmp/g05_s345_cpld.err; then
+        if nm "${_g05_cpld_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_load_deps$"; then
+          mv -f "${_g05_cpld_o}.tmp.o" "$_g05_cpld_o"
+          _G05_S345_CPLD="$_g05_cpld_o"
+          echo "g05_relink_env: s345 host-cc rt_cp_step_load_deps (.c)" >&2
+        else
+          rm -f "${_g05_cpld_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S345_CPLD" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_load_deps=$_G05_S345_CPLD"
+    else
+      echo "g05_relink_env: WARNING s345 rt_cp_step_load_deps host-cc twin did not build" >&2
+    fi
+    unset _g05_cpld_c _g05_cpld_o
+  fi
+  # s346: Darwin tip/product rt_cp_step_open_out drops pack loads / malloc /
+  # driver_parsed_open_out_file (~276B); tmp stays 0 → return 1 after s345
+  # load_deps. Authority rt_run_compiler_parsed.x:932. Null out_path is
+  # legitimate check stdout emit via open_out_file — product fail is not
+  # that skip. Host-cc twin restores loads+malloc+open. Do not re-fold
+  # s330/s336-s345. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S346_CPOUT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cpout_c=src/runtime_pipeline_abi_rt_cp_step_open_out_thin.c
+    _g05_cpout_o=build_asm/selfhost_pabi/rt_cp_step_open_out_hostcc.o
+    if [ -f "$_g05_cpout_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cpout_o}.tmp.o" "$_g05_cpout_c" 2>/tmp/g05_s346_cpout.err; then
+        if nm "${_g05_cpout_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_open_out$"; then
+          mv -f "${_g05_cpout_o}.tmp.o" "$_g05_cpout_o"
+          _G05_S346_CPOUT="$_g05_cpout_o"
+          echo "g05_relink_env: s346 host-cc rt_cp_step_open_out (.c)" >&2
+        else
+          rm -f "${_g05_cpout_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S346_CPOUT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_open_out=$_G05_S346_CPOUT"
+    else
+      echo "g05_relink_env: WARNING s346 rt_cp_step_open_out host-cc twin did not build" >&2
+    fi
+    unset _g05_cpout_c _g05_cpout_o
+  fi
+  # s347: Darwin tip/product rt_cp_step_pipeline drops pack loads +
+  # xlang_pipeline_run_x_pipeline_large_stack / outbuf_len / check_only_get
+  # (~1244B); check/out_len stay 0 → return 1 after s346 open_out.
+  # Authority rt_run_compiler_parsed.x:1091. Host-cc twin restores loads +
+  # pipeline_run + check-only return-2. Do not re-fold s330/s336-s346.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S347_CPPIPE=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cppipe_c=src/runtime_pipeline_abi_rt_cp_step_pipeline_thin.c
+    _g05_cppipe_o=build_asm/selfhost_pabi/rt_cp_step_pipeline_hostcc.o
+    if [ -f "$_g05_cppipe_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cppipe_o}.tmp.o" "$_g05_cppipe_c" 2>/tmp/g05_s347_cppipe.err; then
+        if nm "${_g05_cppipe_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_pipeline$"; then
+          mv -f "${_g05_cppipe_o}.tmp.o" "$_g05_cppipe_o"
+          _G05_S347_CPPIPE="$_g05_cppipe_o"
+          echo "g05_relink_env: s347 host-cc rt_cp_step_pipeline (.c)" >&2
+        else
+          rm -f "${_g05_cppipe_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S347_CPPIPE" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_pipeline=$_G05_S347_CPPIPE"
+    else
+      echo "g05_relink_env: WARNING s347 rt_cp_step_pipeline host-cc twin did not build" >&2
+    fi
+    unset _g05_cppipe_c _g05_cppipe_o
+  fi
+  # s348: Darwin tip/product rt_cp_diag drops work_p_get for kind/code/msg
+  # (~1136B); k stays 0 → silent early return. Check then shows empty
+  # error at :1:1 after parse_into -2. Authority rt_run_compiler_parsed.x:531.
+  # Host-cc twin restores loads+fillers+diag_report. Do not re-fold
+  # s330/s336-s347. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S348_CPDIAG=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cpdiag_c=src/runtime_pipeline_abi_rt_cp_diag_thin.c
+    _g05_cpdiag_o=build_asm/selfhost_pabi/rt_cp_diag_hostcc.o
+    if [ -f "$_g05_cpdiag_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cpdiag_o}.tmp.o" "$_g05_cpdiag_c" 2>/tmp/g05_s348_cpdiag.err; then
+        if nm "${_g05_cpdiag_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_diag$"; then
+          mv -f "${_g05_cpdiag_o}.tmp.o" "$_g05_cpdiag_o"
+          _G05_S348_CPDIAG="$_g05_cpdiag_o"
+          echo "g05_relink_env: s348 host-cc rt_cp_diag (.c)" >&2
+        else
+          rm -f "${_g05_cpdiag_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S348_CPDIAG" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_diag=$_G05_S348_CPDIAG"
+    else
+      echo "g05_relink_env: WARNING s348 rt_cp_diag host-cc twin did not build" >&2
+    fi
+    unset _g05_cpdiag_c _g05_cpdiag_o
+  fi
+
+  # s349: Darwin tip/product parser_asm_stretch_import_path_validate_c
+  # (~436B) indexes a mispointed char-class table (string litter); path
+  # "ast" fails on byte s -> consume_path 0 -> check strict parse_into -2.
+  # Authority pthin_stretch.x:113. Host-cc twin inlines continue_ok.
+  # Do not re-fold s344/s348 or wholesale parse_into_buf. Darwin-only;
+  # LINK_WINNERS + DRIVER_SEED.
+  _G05_S349_IMPVAL=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_impval_c=src/runtime_pipeline_abi_stretch_import_path_validate_thin.c
+    _g05_impval_o=build_asm/selfhost_pabi/stretch_import_path_validate_hostcc.o
+    if [ -f "$_g05_impval_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_impval_o}.tmp.o" "$_g05_impval_c" 2>/tmp/g05_s349_impval.err; then
+        if nm "${_g05_impval_o}.tmp.o" 2>/dev/null              | grep -qE " T _parser_asm_stretch_import_path_validate_c$"; then
+          mv -f "${_g05_impval_o}.tmp.o" "$_g05_impval_o"
+          _G05_S349_IMPVAL="$_g05_impval_o"
+          echo "g05_relink_env: s349 host-cc import_path_validate (.c)" >&2
+        else
+          rm -f "${_g05_impval_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S349_IMPVAL" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _parser_asm_stretch_import_path_validate_c=$_G05_S349_IMPVAL"
+    else
+      echo "g05_relink_env: WARNING s349 import_path_validate host-cc twin did not build" >&2
+    fi
+    unset _g05_impval_c _g05_impval_o
+  fi
+
+  # s350: Darwin tip/product driver_lib_roots_from_key (~236B) drops
+  # driver_emit_lib_root_count; n stays 0 → always "." / return 1.
+  # check injects 3 -L into emit (count=3) but handoff never sees them
+  # → BIND n_lib=1 → IMP001 codegen_outbuf. Authority rt_lib_root.x:163.
+  # Host-cc twin restores count + fill. Do not re-fold s349/s348/s344
+  # or invent -L src/codegen. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S350_LIBROOT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_libroot_c=src/runtime_pipeline_abi_rt_lib_roots_from_key_thin.c
+    _g05_libroot_o=build_asm/selfhost_pabi/rt_lib_roots_from_key_hostcc.o
+    if [ -f "$_g05_libroot_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_libroot_o}.tmp.o" "$_g05_libroot_c" 2>/tmp/g05_s350_libroot.err; then
+        if nm "${_g05_libroot_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_lib_roots_from_key$"; then
+          mv -f "${_g05_libroot_o}.tmp.o" "$_g05_libroot_o"
+          _G05_S350_LIBROOT="$_g05_libroot_o"
+          echo "g05_relink_env: s350 host-cc lib_roots_from_key (.c)" >&2
+        else
+          rm -f "${_g05_libroot_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S350_LIBROOT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_lib_roots_from_key=$_G05_S350_LIBROOT"
+    else
+      echo "g05_relink_env: WARNING s350 lib_roots_from_key host-cc twin did not build" >&2
+    fi
+    unset _g05_libroot_c _g05_libroot_o
+  fi
+
+  # s353: Darwin tip/product runtime_report_precise_parse_failure_if_known
+  # (~6628B) drops n=src_len and parser_diag_fail_at_token_kind_buf; locals
+  # stay 0 → always return 0 → empty :1:1 after real P001 via rt_cp_diag.
+  # Authority rt_parse_diag.x:27. Host-cc restores n + fail_tok STRING(130)
+  # gate. Non-130 remains unknown fallback. Do not re-fold s348/s349/s350.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S353_PRECISE=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_precise_c=src/runtime_pipeline_abi_rt_precise_parse_failure_thin.c
+    _g05_precise_o=build_asm/selfhost_pabi/rt_precise_parse_failure_hostcc.o
+    if [ -f "$_g05_precise_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_precise_o}.tmp.o" "$_g05_precise_c" 2>/tmp/g05_s353_precise.err; then
+        if nm "${_g05_precise_o}.tmp.o" 2>/dev/null              | grep -qE " T _runtime_report_precise_parse_failure_if_known$"; then
+          mv -f "${_g05_precise_o}.tmp.o" "$_g05_precise_o"
+          _G05_S353_PRECISE="$_g05_precise_o"
+          echo "g05_relink_env: s353 host-cc precise_parse_failure (.c)" >&2
+        else
+          rm -f "${_g05_precise_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S353_PRECISE" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _runtime_report_precise_parse_failure_if_known=$_G05_S353_PRECISE"
+    else
+      echo "g05_relink_env: WARNING s353 precise_parse_failure host-cc twin did not build" >&2
+    fi
+    unset _g05_precise_c _g05_precise_o
+  fi
+
+  # s355: Darwin tip/product lsp_diag_copy_text (runtime_lsp_glue.x) drops
+  # the `n = n + 1` store — n stays 0, while body rewrites dst[0] forever
+  # → hang in unused-private report (pipeline_report_unused_private →
+  # lsp_diag_add_code → lsp_diag_copy_text). Repro: check
+  # pipeline_phase_parse_only_alias.x (4KB) / pipeline_run_*_alias.x.
+  # Existing host-cc twin restores byte index + real break + n++.
+  # Do not wholesale-fold add_code / report_unused_private. Do not re-fold
+  # s330/s336-s353. Not Prefer-M2 dir_cap. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S355_COPYTEXT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_copy_c=src/runtime_pipeline_abi_lsp_diag_copy_text_thin.c
+    _g05_copy_o=build_asm/selfhost_pabi/lsp_diag_copy_text_hostcc.o
+    if [ -f "$_g05_copy_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_copy_o}.tmp.o" "$_g05_copy_c" 2>/tmp/g05_s355_copy.err; then
+        if nm "${_g05_copy_o}.tmp.o" 2>/dev/null              | grep -qE " T _lsp_diag_copy_text$"; then
+          mv -f "${_g05_copy_o}.tmp.o" "$_g05_copy_o"
+          _G05_S355_COPYTEXT="$_g05_copy_o"
+          echo "g05_relink_env: s355 host-cc lsp_diag_copy_text (.c)" >&2
+        else
+          rm -f "${_g05_copy_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S355_COPYTEXT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _lsp_diag_copy_text=$_G05_S355_COPYTEXT"
+    else
+      echo "g05_relink_env: WARNING s355 lsp_diag_copy_text host-cc twin did not build" >&2
+    fi
+    unset _g05_copy_c _g05_copy_o
+  fi
+
+  # s356: Darwin tip first-wins pabi_weak pipeline_expr_struct_lit_init_ref
+  # drops note743y.6.7 self-ref guard (init_ref == expr_ref → 0). Nested
+  # struct lit then SEGV in glue_var_blk_walk_expr (check/build -E on
+  # knife256 lex_wb_*.x / minimal Outer{inn:{a,b}}). runtime_pipeline_abi.o
+  # still has the guard; pabi_weak/product do not. Host-cc wrap restores
+  # the guard around a demoted bag body (field_at+load). Do not wholesale-
+  # fold glue_var_blk_walk_expr / expr_sidecar mega. Do not re-fold
+  # s330/s336-s355. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S356_SLINIT=""
+  _G05_S356_SLINIT_DEM=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_sl_c=src/runtime_pipeline_abi_struct_lit_init_ref_guard_thin.c
+    _g05_sl_o=build_asm/selfhost_pabi/struct_lit_init_ref_guard_hostcc.o
+    _g05_sl_dem=build_asm/selfhost_pabi/struct_lit_init_ref_demoted_bag.o
+    _g05_sl_src=build_asm/selfhost_pabi/pabi_weak.o
+    _oc_sl=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then _oc_sl=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then _oc_sl=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then _oc_sl=objcopy
+    fi
+    if [ -f "$_g05_sl_c" ] && [ -s "$_g05_sl_src" ] && [ -n "$_oc_sl" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_sl_o}.tmp.o" "$_g05_sl_c" 2>/tmp/g05_s356_slinit.err; then
+        if nm "${_g05_sl_o}.tmp.o" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref$"; then
+          mv -f "${_g05_sl_o}.tmp.o" "$_g05_sl_o"
+          cp -f "$_g05_sl_src" "$_g05_sl_dem"
+          if "$_oc_sl" --redefine-sym=_pipeline_expr_struct_lit_init_ref=_pipeline_expr_struct_lit_init_ref__demoted \
+               "$_g05_sl_dem" 2>/tmp/g05_s356_slinit_dem.err \
+            && "$_oc_sl" --keep-global-symbol=_pipeline_expr_struct_lit_init_ref__demoted \
+               "$_g05_sl_dem" 2>>/tmp/g05_s356_slinit_dem.err \
+            && nm "$_g05_sl_dem" 2>/dev/null | grep -qE " T _pipeline_expr_struct_lit_init_ref__demoted$"; then
+            _G05_S356_SLINIT="$_g05_sl_o"
+            _G05_S356_SLINIT_DEM="$_g05_sl_dem"
+            echo "g05_relink_env: s356 host-cc struct_lit_init_ref guard (.c + demoted bag)" >&2
+          else
+            echo "g05_relink_env: WARNING s356 demoted bag failed" >&2
+            rm -f "$_g05_sl_dem"
+          fi
+        else
+          rm -f "${_g05_sl_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S356_SLINIT" ] && [ -n "$_G05_S356_SLINIT_DEM" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_expr_struct_lit_init_ref=$_G05_S356_SLINIT"
+    else
+      echo "g05_relink_env: WARNING s356 struct_lit_init_ref guard host-cc twin did not build" >&2
+    fi
+    unset _g05_sl_c _g05_sl_o _g05_sl_dem _g05_sl_src _oc_sl
+  fi
+
+  # s357: Darwin tip/product rt_cp_step_prerun drops pack loads (n_deps /
+  # entry/lib/dsrc/.../check) — locals stay 0 → n_deps<=0 early return.
+  # Deps never get dep_prerun_parse_only; imported struct layouts stay
+  # empty → check T001 unknown field (peephole / arch). Authority
+  # rt_run_compiler_parsed.x:967. Host-cc twin restores loads + loop +
+  # parse_only/typeck_only + publish. Do not re-fold s330/s336-s356.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S357_CPPRERUN=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cppre_c=src/runtime_pipeline_abi_rt_cp_step_prerun_thin.c
+    _g05_cppre_o=build_asm/selfhost_pabi/rt_cp_step_prerun_hostcc.o
+    if [ -f "$_g05_cppre_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cppre_o}.tmp.o" "$_g05_cppre_c" 2>/tmp/g05_s357_cppre.err; then
+        if nm "${_g05_cppre_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_prerun$"; then
+          mv -f "${_g05_cppre_o}.tmp.o" "$_g05_cppre_o"
+          _G05_S357_CPPRERUN="$_g05_cppre_o"
+          echo "g05_relink_env: s357 host-cc rt_cp_step_prerun (.c)" >&2
+        else
+          rm -f "${_g05_cppre_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S357_CPPRERUN" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_prerun=$_G05_S357_CPPRERUN"
+    else
+      echo "g05_relink_env: WARNING s357 rt_cp_step_prerun host-cc twin did not build" >&2
+    fi
+    unset _g05_cppre_c _g05_cppre_o
+  fi
+
+  # s358: Darwin tip/product get_dep_return_type_in_caller_arena (mangled
+  # typeck_get_dep_return_type_in_caller_arena_i32_i32_ASTArena_ptr_PipelineDepCtx_ptr_reti32)
+  # always overwrites ctx dep arena with driver_dep_arena_buf, skipping
+  # ctx_dm==drv_dm guard (typeck.x:5848). After s357, peephole elf.elf_read_u32_le
+  # finds the short name but get_dep maps typeref against the wrong arena →
+  # LANG-004 T001. Same root as Win s44 thin; Darwin LINK_WINNERS for the
+  # typool-mangled live face. Do not re-fold s330/s336-s357.
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S358_GETDEP=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_gdep_c=src/runtime_pipeline_abi_get_dep_return_type_darwin_thin.c
+    _g05_gdep_o=build_asm/selfhost_pabi/get_dep_return_darwin_hostcc.o
+    if [ -f "$_g05_gdep_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_gdep_o}.tmp.o" "$_g05_gdep_c" 2>/tmp/g05_s358_gdep.err; then
+        if nm "${_g05_gdep_o}.tmp.o" 2>/dev/null              | grep -qE " T _typeck_get_dep_return_type_in_caller_arena_i32_i32_ASTArena_ptr_PipelineDepCtx_ptr_reti32$"; then
+          mv -f "${_g05_gdep_o}.tmp.o" "$_g05_gdep_o"
+          _G05_S358_GETDEP="$_g05_gdep_o"
+          echo "g05_relink_env: s358 host-cc get_dep_return Darwin (.c)" >&2
+        else
+          rm -f "${_g05_gdep_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S358_GETDEP" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _typeck_get_dep_return_type_in_caller_arena_i32_i32_ASTArena_ptr_PipelineDepCtx_ptr_reti32=$_G05_S358_GETDEP"
+    else
+      echo "g05_relink_env: WARNING s358 get_dep_return Darwin host-cc twin did not build" >&2
+    fi
+    unset _g05_gdep_c _g05_gdep_o
+  fi
+
+  # s359: Darwin tip/product driver_diagnostic_typeck_struct_padding_trailing
+  # (and siblings padding_before / field_bad_size) drop every append after the
+  # first append_cstr of the struct-quote prefix — disasm has only that bl then
+  # report_hard_t001. Repro: check arch/arm64.x -> truncated T001 struct quote
+  # (lldb: sname=CodegenOutBuf len=13 gap=7 fine; msg stays truncated).
+  # Authority: runtime_driver_diagnostic_thin.x. Host-cc twin restores the
+  # full append chain. Do not invent type-name stubs. Do not re-fold
+  # s330/s336-s358. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S359_PADDIAG=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_pad_c=src/runtime_pipeline_abi_struct_padding_diag_darwin_thin.c
+    _g05_pad_o=build_asm/selfhost_pabi/struct_padding_diag_darwin_hostcc.o
+    if [ -f "$_g05_pad_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_pad_o}.tmp.o" "$_g05_pad_c" 2>/tmp/g05_s359_paddiag.err; then
+        if nm "${_g05_pad_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_diagnostic_typeck_struct_padding_trailing$"; then
+          mv -f "${_g05_pad_o}.tmp.o" "$_g05_pad_o"
+          _G05_S359_PADDIAG="$_g05_pad_o"
+          echo "g05_relink_env: s359 host-cc struct padding diag Darwin (.c)" >&2
+        else
+          rm -f "${_g05_pad_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S359_PADDIAG" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_struct_padding_trailing=$_G05_S359_PADDIAG"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_struct_padding_before=$_G05_S359_PADDIAG"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_struct_field_bad_size=$_G05_S359_PADDIAG"
+    else
+      echo "g05_relink_env: WARNING s359 struct padding diag host-cc twin did not build" >&2
+    fi
+    unset _g05_pad_c _g05_pad_o
+  fi
+
+  # s360: Darwin tip/product driver_diag_append_name drops at++/n++ stores
+  # (s355-class). Loop writes dst[at]=name[0] forever when name_len>0.
+  # Call-site: s359 first padding twin hung in product append_name with
+  # CodegenOutBuf len=13; tip has zero live bl after s359 inlined, but
+  # typool T remains for other diag emitters. Host-cc twin restores
+  # increments. Authority: runtime_driver_diagnostic_thin.x. Do not
+  # re-fold s330/s336-s359. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S360_APPENDNAME=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_an_c=src/runtime_pipeline_abi_diag_append_name_darwin_thin.c
+    _g05_an_o=build_asm/selfhost_pabi/diag_append_name_darwin_hostcc.o
+    if [ -f "$_g05_an_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_an_o}.tmp.o" "$_g05_an_c" 2>/tmp/g05_s360_appendname.err; then
+        if nm "${_g05_an_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_diag_append_name$"; then
+          mv -f "${_g05_an_o}.tmp.o" "$_g05_an_o"
+          _G05_S360_APPENDNAME="$_g05_an_o"
+          echo "g05_relink_env: s360 host-cc diag append_name Darwin (.c)" >&2
+        else
+          rm -f "${_g05_an_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S360_APPENDNAME" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diag_append_name=$_G05_S360_APPENDNAME"
+    else
+      echo "g05_relink_env: WARNING s360 diag append_name host-cc twin did not build" >&2
+    fi
+    unset _g05_an_c _g05_an_o
+  fi
+
+  # s361: Darwin tip/product call_requires_type_args / call_not_generic /
+  # call_wrong_num_type_args drop every append after the first
+  # append_cstr — truncated T001 cousins of s359. lldb product calls
+  # with name=id print 'generic function \'' / 'function \'' only.
+  # Authority: runtime_driver_diagnostic_thin.x. Host-cc twin restores
+  # full append chain (uses s360 append_name). Do not re-fold
+  # s330/s336-s360. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S361_GENTARGS=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_gta_c=src/runtime_pipeline_abi_diag_generic_type_args_darwin_thin.c
+    _g05_gta_o=build_asm/selfhost_pabi/diag_generic_type_args_darwin_hostcc.o
+    if [ -f "$_g05_gta_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_gta_o}.tmp.o" "$_g05_gta_c" 2>/tmp/g05_s361_gentargs.err; then
+        if nm "${_g05_gta_o}.tmp.o" 2>/dev/null              | grep -qE " T _driver_diagnostic_typeck_call_requires_type_args$"; then
+          mv -f "${_g05_gta_o}.tmp.o" "$_g05_gta_o"
+          _G05_S361_GENTARGS="$_g05_gta_o"
+          echo "g05_relink_env: s361 host-cc diag generic type-args Darwin (.c)" >&2
+        else
+          rm -f "${_g05_gta_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S361_GENTARGS" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_call_requires_type_args=$_G05_S361_GENTARGS"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_call_not_generic=$_G05_S361_GENTARGS"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _driver_diagnostic_typeck_call_wrong_num_type_args=$_G05_S361_GENTARGS"
+    else
+      echo "g05_relink_env: WARNING s361 diag generic type-args host-cc twin did not build" >&2
+    fi
+    unset _g05_gta_c _g05_gta_o
+  fi
+
+  # s362: Darwin tip body_let_bracket_compound_init_ref_x_into_c (same-TU
+  # leftover after s295 G.7) bls parser_parse_expr_ptr_into_c__s295_loser_*
+  # instead of first-wins winner. Loser write_back str x64 at lex+0xc
+  # overflows 16-byte Lexer into slice_c r_out → 0x100000000 → SEGV in
+  # lexer_write_next_lex_into on check tests/io/read_ptr_slice_param.x.
+  # Authority: pthin_let_alias.x x_into. Host-cc twin restores canonical
+  # bl to winner parse_expr_ptr_into_c. Do not re-fold s330/s336-s361
+  # (incl. s339 LT deferral). Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S362_BRACKINIT=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_bi_c=src/runtime_pipeline_abi_body_let_bracket_compound_init_ref_x_into_darwin_thin.c
+    _g05_bi_o=build_asm/selfhost_pabi/body_let_bracket_compound_init_ref_x_into_darwin_hostcc.o
+    if [ -f "$_g05_bi_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_bi_o}.tmp.o" "$_g05_bi_c" 2>/tmp/g05_s362_brackinit.err; then
+        if nm "${_g05_bi_o}.tmp.o" 2>/dev/null              | grep -qE " T _parser_asm_parse_body_let_bracket_compound_init_ref_x_into_c$"; then
+          mv -f "${_g05_bi_o}.tmp.o" "$_g05_bi_o"
+          _G05_S362_BRACKINIT="$_g05_bi_o"
+          echo "g05_relink_env: s362 host-cc body_let bracket compound_init_ref x_into Darwin (.c)" >&2
+        else
+          rm -f "${_g05_bi_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S362_BRACKINIT" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _parser_asm_parse_body_let_bracket_compound_init_ref_x_into_c=$_G05_S362_BRACKINIT"
+    else
+      echo "g05_relink_env: WARNING s362 body_let bracket compound_init_ref x_into host-cc twin did not build" >&2
+    fi
+    unset _g05_bi_c _g05_bi_o
+  fi
+
+  # s363: Darwin tip parse_struct_record_layout_x_into_c (same-TU leftover
+  # after s295 G.7) bls parser_asm_parse_type_ref_ptr_into_c__s295_loser_*
+  # instead of first-wins winner. Loser stores CodegenOutBuf length as
+  # TYPE_NAMED of the struct (size 8 align 8) and data as scalar u8
+  # (size 1) → trailing gap 7. Authority: pthin_fn_block.x x_into.
+  # Host-cc twin restores the external bl to winner parse_type_ref.
+  # Do not re-fold s330/s336-s362. Do not invent allow(padding).
+  # Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S363_LAYOUTX=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_lx_c=src/runtime_pipeline_abi_parse_struct_record_layout_x_into_darwin_thin.c
+    _g05_lx_o=build_asm/selfhost_pabi/parse_struct_record_layout_x_into_darwin_hostcc.o
+    if [ -f "$_g05_lx_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_lx_o}.tmp.o" "$_g05_lx_c" 2>/tmp/g05_s363_layoutx.err; then
+        if nm "${_g05_lx_o}.tmp.o" 2>/dev/null              | grep -qE " T _parser_asm_parse_struct_record_layout_x_into_c$" \
+          && nm "${_g05_lx_o}.tmp.o" 2>/dev/null            | grep -qE " U _parser_asm_parse_type_ref_ptr_into_c$" \
+          && ! nm "${_g05_lx_o}.tmp.o" 2>/dev/null          | grep -q s295_loser; then
+          mv -f "${_g05_lx_o}.tmp.o" "$_g05_lx_o"
+          _G05_S363_LAYOUTX="$_g05_lx_o"
+          echo "g05_relink_env: s363 host-cc struct record layout x_into Darwin (.c)" >&2
+        else
+          rm -f "${_g05_lx_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S363_LAYOUTX" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _parser_asm_parse_struct_record_layout_x_into_c=$_G05_S363_LAYOUTX"
+    else
+      echo "g05_relink_env: WARNING s363 struct record layout x_into host-cc twin did not build" >&2
+    fi
+    unset _g05_lx_c _g05_lx_o
+  fi
+
+  # s344: Darwin tip/product rt_cp_step_parse drops pack loads / sizeof /
+  # malloc (~984B); arena stays 0 → early return 1 → CHK001 after s343
+  # restored try_c→parse entry. Authority rt_run_compiler_parsed.x:688.
+  # Host-cc twin restores loads+malloc+parse_into. Separate from s329
+  # rt_xe_step_parse. Do not re-fold s336/s337/s343. Do not fold STALE
+  # LEAF / dir_cap hang. Darwin-only; LINK_WINNERS + DRIVER_SEED.
+  _G05_S344_CPPARSE=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_cpp_c=src/runtime_pipeline_abi_rt_cp_step_parse_thin.c
+    _g05_cpp_o=build_asm/selfhost_pabi/rt_cp_step_parse_hostcc.o
+    if [ -f "$_g05_cpp_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_cpp_o}.tmp.o" "$_g05_cpp_c" 2>/tmp/g05_s344_cpparse.err; then
+        if nm "${_g05_cpp_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_parse$"; then
+          mv -f "${_g05_cpp_o}.tmp.o" "$_g05_cpp_o"
+          _G05_S344_CPPARSE="$_g05_cpp_o"
+          echo "g05_relink_env: s344 host-cc rt_cp_step_parse (.c)" >&2
+        else
+          rm -f "${_g05_cpp_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S344_CPPARSE" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_parse=$_G05_S344_CPPARSE"
+    else
+      echo "g05_relink_env: WARNING s344 rt_cp_step_parse host-cc twin did not build" >&2
+    fi
+    unset _g05_cpp_c _g05_cpp_o
+  fi
+  # s343: Darwin tip/product rt_cp_step_try_c drops pack loads +
+  # driver_parsed_try_c_after_pp (~232B); compares rc(0) to -2, sets
+  # pi_ec=0, returns 2 → check exits 0 without parse (false green on
+  # fmt_check_cmd_thin.x). Authority rt_run_compiler_parsed.x:644.
+  # Host-cc twin restores loads + try_c_after_pp. Do not fold STALE LEAF
+  # / diag_snap_load_usize / wholesale glue. Darwin-only; LINK_WINNERS +
+  # DRIVER_SEED first-wins.
+  _G05_S343_TRYC=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_try_c=src/runtime_pipeline_abi_rt_cp_step_try_c_thin.c
+    _g05_try_o=build_asm/selfhost_pabi/rt_cp_step_try_c_hostcc.o
+    if [ -f "$_g05_try_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_try_o}.tmp.o" "$_g05_try_c" 2>/tmp/g05_s343_tryc.err; then
+        if nm "${_g05_try_o}.tmp.o" 2>/dev/null              | grep -qE " T _rt_cp_step_try_c$"; then
+          mv -f "${_g05_try_o}.tmp.o" "$_g05_try_o"
+          _G05_S343_TRYC="$_g05_try_o"
+          echo "g05_relink_env: s343 host-cc rt_cp_step_try_c (.c)" >&2
+        else
+          rm -f "${_g05_try_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S343_TRYC" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _rt_cp_step_try_c=$_G05_S343_TRYC"
+    else
+      echo "g05_relink_env: WARNING s343 rt_cp_step_try_c host-cc twin did not build" >&2
+    fi
+    unset _g05_try_c _g05_try_o
+  fi
+  # s342: Darwin tip/product g02f_load_ptr_at is a single ldrb (~136B);
+  # g02f_store_ptr_at writes the same low byte to all 8 slots (a>>8
+  # dropped). Authority backend_try_inline_dispatch.x shift/or +
+  # mask/shift. SEGV body_ref_at+60 with m=0x10 on fmt_check_cmd_thin.x
+  # via struct_lit return fold -> lookup cm_slot load/store round-trip.
+  # Host-cc twin restores both faces. Do not wholesale-fold
+  # glue_fold_func_return_operand_ref_module / emit_let_init / body_sync
+  # / mega / glue_tail. Do not fold try_c=2 / diag_snap_load_usize /
+  # STALE LEAF. Darwin-only; LINK_WINNERS + DRIVER_SEED first-wins.
+  _G05_S342_G02F=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_g02_c=src/runtime_pipeline_abi_g02f_ptr_at_thin.c
+    _g05_g02_o=build_asm/selfhost_pabi/g02f_ptr_at_hostcc.o
+    if [ -f "$_g05_g02_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_g02_o}.tmp.o" "$_g05_g02_c" 2>/tmp/g05_s342_g02f.err; then
+        if nm "${_g05_g02_o}.tmp.o" 2>/dev/null              | grep -qE " T _g02f_load_ptr_at$"; then
+          mv -f "${_g05_g02_o}.tmp.o" "$_g05_g02_o"
+          _G05_S342_G02F="$_g05_g02_o"
+          echo "g05_relink_env: s342 host-cc g02f_load/store_ptr_at (.c)" >&2
+        else
+          rm -f "${_g05_g02_o}.tmp.o"
+        fi
+      fi
+    fi
+    if [ -n "$_G05_S342_G02F" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _g02f_load_ptr_at=$_G05_S342_G02F"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _g02f_store_ptr_at=$_G05_S342_G02F"
+    else
+      echo "g05_relink_env: WARNING s342 g02f_ptr_at host-cc twin did not build" >&2
+    fi
+    unset _g05_g02_c _g05_g02_o
   fi
   # DIG s235: Win tip -c hang — tipU parse_directive_into compiles
   # `else { break; }` after !pp_is_ws as jmp-to-while-head (spin on
@@ -9143,7 +10666,7 @@ _X_FRONTEND="parser_x.o ${_G05_LEXER_X_O:-lexer_x.o} ${_G05_TYPECK_X_O:-typeck_x
 # s280: emit_eof thin AFTER commit (new T; PE-patch wires typool pos>=len arm).
 # First-wins still applies per-symbol. PLATFORM: WINDOWS Soft Cap order.
 : "${_G05_W280_EMITEOF:=}"
-_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
+_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S361_GENTARGS $_G05_S362_BRACKINIT $_G05_S363_LAYOUTX $_G05_S360_APPENDNAME $_G05_S359_PADDIAG $_G05_S358_GETDEP $_G05_S357_CPPRERUN $_G05_S356_SLINIT $_G05_S356_SLINIT_DEM $_G05_S355_COPYTEXT $_G05_S353_PRECISE $_G05_S350_LIBROOT $_G05_S349_IMPVAL $_G05_S348_CPDIAG $_G05_S347_CPPIPE $_G05_S346_CPOUT $_G05_S345_CPLD $_G05_S344_CPPARSE $_G05_S343_TRYC $_G05_S342_G02F $_G05_S341_AAPCS $_G05_S340_IFSTMT $_G05_S339_SFXLOOP $_G05_S338_LEXINIT $_G05_S337_CPREAD $_G05_S336_RCP $_G05_S335_SNAPLP $_G05_S334_EMITFROM $_G05_S333_FPUTS $_G05_S332_FINISH $_G05_S331_PRERUN $_G05_S330_LOADDEPS $_G05_S329_PARSE $_G05_S328_READPP $_G05_S327_EMITC $_G05_S326_ARGVSCAN $_G05_S325_STDSYS $_G05_S324_SYSMACOS $_G05_S323_SYSLINUX $_G05_S322_PAGEMMAP $_G05_S321_COREMEM $_G05_S320_ASYNCSCH $_G05_S319_STDMAP $_G05_S318_STDSET $_G05_S317_HEAPIMP $_G05_S316_LDISOBJ $_G05_S315_HEAPAPI $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
 
 # 最终链接 obj 序（与 make g05-export-relink 一致）
 # ast_gen2.o: in LEGACY mode, append at link END (mirrors Makefile xlang-c LEGACY L2501
