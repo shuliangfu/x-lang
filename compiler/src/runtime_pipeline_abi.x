@@ -56638,8 +56638,26 @@ export function pipeline_asm_emit_binop_and_elf_c(arena: *u8, elf_ctx: *u8, left
       glue_binop_var_slot_cache_invalidate_rax();
       return 0;
     }
+    // Two fields are not a var/var load. Commutative returns -1 and
+    // emits nothing. Emit each side, then and.
     if (vr == -1) {
-      return -1;
+      if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+        return -1;
+      }
+      if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+        return -1;
+      }
+      if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+        return -1;
+      }
+      if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+        return -1;
+      }
+      if (backend_enc_and_rbx_rax_arch(elf_ctx, ta) != 0) {
+        return -1;
+      }
+      glue_binop_var_slot_cache_invalidate_rax();
+      return 0;
     }
     if (glue_finish_binop_commutative_slow_rax_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta) != 0) {
       return -1;
