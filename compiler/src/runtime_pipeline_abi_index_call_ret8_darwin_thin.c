@@ -43,6 +43,8 @@
  * in x0, so emit nothing. A stored [2]usize still loads.
  * s441: make2()[1] of a [2]isize call is x1. Emit mov x0, x1.
  * isize is kind 7. usize paths stay. A stored [2]isize still loads.
+ * s442: make2()[0] of that call is already in x0. Emit nothing.
+ * Index 1 stays on s441. A stored [2]isize still loads.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -443,6 +445,30 @@ static int32_t s441_is_isize_index1(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when expr is literal index 0 of a [2]isize call. Element 0 is x0.
+ * PLATFORM: MACOS|DARWIN — index 1 stays on s441. usize index 0 stays on s439. */
+static int32_t s442_is_isize_index0(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t lit;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s441_base_is_isize_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 0) {
+        return 0;
+    }
+    return 1;
+}
+
 /* 1 when base is CALL/METHOD of [2]usize. TYPE_USIZE is kind 6.
  * PLATFORM: MACOS|DARWIN — f64 stays on s435. u64 stays on s432. */
 static int32_t s438_base_is_usize_pair(void *arena, int32_t base_ref) {
@@ -702,6 +728,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* usize element 0 is already in x0. Do not ldr the payload. */
     if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
         s439_is_usize_index0(arena, expr_ref) != 0) {
+        return 0;
+    }
+    /* isize element 0 is already in x0. Do not ldr the payload. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s442_is_isize_index0(arena, expr_ref) != 0) {
         return 0;
     }
     /* Variable index: scale already selected x0 or x1. Do not ldr. */
