@@ -7852,6 +7852,20 @@ function w1521_win_fwd_ret_call(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u
   return 1;
 }
 
+/**
+ * Arm64 sret home around CALL / METHOD_CALL, then the real body.
+ * Darwin s371 host-cc twin is backend_call_dispatch_w1521_sret_wrap.
+ * The linked ta==1 path restores w1521_x8_st and returns 0.
+ * The call to w1521_body is missing, so a call statement emits no bl.
+ * @param arena *u8 — AST arena
+ * @param elf_ctx *u8 — ELF emit context
+ * @param expr_ref i32 — CALL or METHOD_CALL expression ref
+ * @param ctx *u8 — asm function context
+ * @param ta i32 — 0 x86_64, 1 arm64
+ * @param is_m i32 — 0 CALL, 1 METHOD_CALL
+ * @return i32 — 0 ok, negative fail
+ * PLATFORM: MACOS|ARM64 for the x8 home. Other targets call the body.
+ */
 function w1521_sret_wrap(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, is_m: i32): i32 {
   let rs: i32 = 0;
   let mode: i32 = 0;
