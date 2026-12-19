@@ -45,6 +45,8 @@
  * isize is kind 7. usize paths stay. A stored [2]isize still loads.
  * s442: make2()[0] of that call is already in x0. Emit nothing.
  * Index 1 stays on s441. A stored [2]isize still loads.
+ * s443: a non-literal index of that call already left the isize
+ * in x0, so emit nothing. Literal indexes stay.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -469,6 +471,30 @@ static int32_t s442_is_isize_index0(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when the index of a [2]isize call is not a literal. Scale left the isize in x0.
+ * PLATFORM: MACOS|DARWIN — usize variable index stays on s440. Index 0 stays on s442. */
+static int32_t s443_is_isize_var_index(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t ko;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s441_base_is_isize_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, idx_ref);
+    if (ko == 0) {
+        return 0;
+    }
+    return 1;
+}
+
 /* 1 when base is CALL/METHOD of [2]usize. TYPE_USIZE is kind 6.
  * PLATFORM: MACOS|DARWIN — f64 stays on s435. u64 stays on s432. */
 static int32_t s438_base_is_usize_pair(void *arena, int32_t base_ref) {
@@ -753,6 +779,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* Variable usize index: scale already selected x0 or x1. Do not ldr. */
     if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
         s440_is_usize_var_index(arena, expr_ref) != 0) {
+        return 0;
+    }
+    /* Variable isize index: scale already selected x0 or x1. Do not ldr. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s443_is_isize_var_index(arena, expr_ref) != 0) {
         return 0;
     }
     if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
