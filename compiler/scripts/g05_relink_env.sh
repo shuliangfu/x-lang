@@ -6014,6 +6014,7 @@ if [ -x ./xlang_asm ]; then
           echo "g05_relink_env: s441 host-cc index 1 of isize pair call skips add imm Darwin (.c)" >&2
           echo "g05_relink_env: s443 host-cc index var of isize pair call selects x0 or x1 Darwin (.c)" >&2
           echo "g05_relink_env: s444 host-cc index 1 of named 8-byte pair call spills low word Darwin (.c)" >&2
+          echo "g05_relink_env: s445 host-cc index 0 of named 8-byte pair call spills low word Darwin (.c)" >&2
         else
           rm -f "${_g05_ix_o}.tmp.o"
         fi

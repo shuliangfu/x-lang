@@ -54,6 +54,9 @@
  * does ldrsw through x0, so spill that word and point x0
  * at it. Do not add 8. isize stays on s441. A stored array
  * still scales.
+ * s445: make2()[0].a of that call. Element 0 is already in x0.
+ * Field a is its low word. Spill that word and point x0 at it.
+ * Do not leave the payload for ldrsw. Index 1 stays on s444.
  * Stored arrays and every other shape still scale.
  * Do not edit the .x.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -509,6 +512,20 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
             if (backend_enc_append_u32_le_c(elf_ctx, 0x2A0103E0u) != 0) {
                 return -1;
             }
+            /* str x0, [sp, #-16]! */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0xF81F0FE0u) != 0) {
+                return -1;
+            }
+            /* mov x0, sp */
+            if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E0u) != 0) {
+                return -1;
+            }
+            return 0;
+        }
+        /* Element 0 is already in x0. Field a is the low word.
+         * The caller still ldrsw's x0, so leave the address of that word. */
+        if (ta == 1 && esz == 8 && iv == 0 &&
+            s444_base_is_named8_pair(arena, base_ref) != 0) {
             /* str x0, [sp, #-16]! */
             if (backend_enc_append_u32_le_c(elf_ctx, 0xF81F0FE0u) != 0) {
                 return -1;
