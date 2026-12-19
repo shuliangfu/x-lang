@@ -16557,7 +16557,7 @@ export function codegen_emit_expr(arena: *ASTArena, out: *CodegenOutBuf, expr_re
               if ((init_e.kind as i32) == (ExprKind.EXPR_STRUCT_LIT as i32)
                   && !ast.ref_is_null(ftr) && ftr > 0) {
                 let _st_nest: i32 = codegen_stamp_anon_struct_lit_dest(arena, init_ref, ftr);
-                (void)(_st_nest);
+                _st_nest = _st_nest;
               }
               if (codegen_emit_expr(arena, out, init_ref, ctx) != 0) {
                 return -1;
