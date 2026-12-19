@@ -13,7 +13,9 @@
  * of x0, so it uses the same lsr. s423: index literal 2 of
  * that return is the low word of x1, so emit mov w0, w1.
  * s424: index literal 3 is the high word of x1, so emit
- * lsr x0, x1, #32. Every other shape calls the renamed arms
+ * lsr x0, x1, #32. s425: a non-literal index of that return
+ * already left the lane in w0, so emit nothing.
+ * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -45,6 +47,7 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     int32_t elem_esz = 0;
     int32_t lit_ok = 0;
     int32_t lit = 0;
+    int32_t idx_ko = 0;
     if (ta != 1 || esz != 4 || arena == 0 || elf_ctx == 0 || expr_ref <= 0) {
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
@@ -79,6 +82,11 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
         return glue_emit_index_load_arms_elf_c_s419_keep(arena, elf_ctx, expr_ref, ta, esz);
     }
     lit_ok = pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit);
+    idx_ko = pipeline_expr_kind_ord_at(arena, idx_ref);
+    /* Variable index: scale left the i32 in w0. [2]i32 stays on keep. */
+    if (n_arr == 4 && idx_ko != 0) {
+        return 0;
+    }
     /* Element 2 of [4]i32 is w1. Do not ldrsw x0. [2]i32 index 2 stays on keep. */
     if (n_arr == 4 && lit_ok != 0 && lit == 2) {
         if (backend_enc_append_u32_le_c(elf_ctx, 0x2A0103E0u) != 0) {
