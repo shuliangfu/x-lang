@@ -1,7 +1,7 @@
 // Cap tip: glue_emit_index_bounds_guard_elf_c — restore slice lo/hi runtime panic.
 // knife256/10.2: Cap tip scaled thin omitted leftover gcc guard → bounds_slice
-// OOB could exit 0 (L4@c7df00da3 run-ub FAIL). Fixed-array non-lit still skipped
-// (Stage 12.0.5); lit OOB + slice dynamic keep panic.
+// OOB could exit 0 (L4@c7df00da3 run-ub FAIL). Fixed-array non-lit
+// compares the index with array_sz. Lit OOB and slice dynamic keep panic.
 // PLATFORM: SHARED · MACOS Cap tip first-win.
 
 export extern function pipeline_expr_index_proven_in_bounds_at(arena: *u8, ix_ref: i32): i32;
@@ -34,8 +34,8 @@ function bg_cell_i32(base: *u8): i32 {
 }
 
 /**
- * INDEX bounds: slice lo/hi → xlang_panic_; fixed lit OOB → panic;
- * fixed non-lit → skip (Stage 12.0.5 freestanding).
+ * INDEX bounds: slice lo/hi, fixed lit OOB, and fixed non-lit
+ * all panic. A non-lit fixed array compares the index with array_sz.
  * @return i32 — 0 ok/skipped; -1 error
  * PLATFORM: SHARED · Cap tip authority (was leftover gcc W 0x90f).
  */
@@ -124,8 +124,104 @@ export function glue_emit_index_bounds_guard_elf_c(
     }
   }
 
-  // Stage 12.0.5: fixed-array non-lit — no runtime panic.
+  // Non-literal fixed array. Length is the constant array_sz.
+  // PLATFORM: SHARED — same lo/hi panic as a slice.
   if (is_slice == 0) {
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, pipeline_type_array_size_at(arena, base_ty));
+    }
+    array_sz = bg_cell_i32(&cell[0]);
+    if (array_sz <= 0) {
+      return 0;
+    }
+    unsafe {
+      ok_lo_len = pipeline_asm_emit_next_label_c(ctx, &ok_lo[0], 64);
+      ok_hi_len = pipeline_asm_emit_next_label_c(ctx, &ok_hi[0], 64);
+    }
+    if (ok_lo_len <= 0) {
+      return 0 - 1;
+    }
+    if (ok_hi_len <= 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_mov_imm32_to_rbx_arch(elf_ctx, 0, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_cmp_rax_rbx_arch(elf_ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_jge_arch(elf_ctx, &ok_lo[0], ok_lo_len, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, pipeline_asm_emit_panic_int_div_zero_elf_c(elf_ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_label_arch(elf_ctx, &ok_lo[0], ok_lo_len, 0, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_mov_imm32_to_rbx_arch(elf_ctx, array_sz, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_add_imm_to_rbx_arch(elf_ctx, 0 - 1, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_cmp_rbx_rax_arch(elf_ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_jge_arch(elf_ctx, &ok_hi[0], ok_hi_len, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, pipeline_asm_emit_panic_int_div_zero_elf_c(elf_ctx, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
+    unsafe {
+      pipe_store_i32_le(&cell[0], 0, backend_enc_label_arch(elf_ctx, &ok_hi[0], ok_hi_len, 0, ta));
+    }
+    if (bg_cell_i32(&cell[0]) != 0) {
+      return 0 - 1;
+    }
     return 0;
   }
 
