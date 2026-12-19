@@ -26,6 +26,8 @@
  * s429: make2()[0] of that call is already in x0. Emit nothing.
  * s430: a non-literal index of that call already left the i64 in
  * x0, so emit nothing. A stored [2]i64 still loads.
+ * s432: make2()[1] of a [2]u64 call is x1. Emit mov x0, x1.
+ * u64 is kind 4. i64 paths stay. A stored [2]u64 still loads.
  * Every other shape calls the renamed arms
  * body. INDEX and DEREF stay on that body. Do not edit the .x.
  * Does not claim three-end L4.
@@ -187,6 +189,61 @@ static int32_t s428_is_i64_index1(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* 1 when base is CALL/METHOD of [2]u64. TYPE_U64 is kind 4.
+ * PLATFORM: MACOS|DARWIN — i64 stays on s428. f64 stays off. */
+static int32_t s432_base_is_u64_pair(void *arena, int32_t base_ref) {
+    int32_t bko;
+    int32_t bty;
+    int32_t elem;
+    int32_t n_arr;
+    if (base_ref <= 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    if (bko != 48 && bko != 49) {
+        return 0;
+    }
+    bty = pipeline_expr_resolved_type_ref(arena, base_ref);
+    if (bty <= 0 || pipeline_type_kind_ord_at(arena, bty) != 10) {
+        return 0;
+    }
+    n_arr = pipeline_type_array_size_at(arena, bty);
+    if (n_arr != 2) {
+        return 0;
+    }
+    elem = pipeline_type_elem_ref_at(arena, bty);
+    if (elem <= 0 || pipeline_type_kind_ord_at(arena, elem) != 4) {
+        return 0;
+    }
+    if (glue_array_lit_force_esz_from_elem_type_c(arena, elem) != 8) {
+        return 0;
+    }
+    return 1;
+}
+
+/* 1 when expr is literal index 1 of that [2]u64 call. Element 1 is x1. */
+static int32_t s432_is_u64_index1(void *arena, int32_t expr_ref) {
+    int32_t base_ref;
+    int32_t idx_ref;
+    int32_t lit;
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    base_ref = pipeline_expr_index_base_ref(arena, expr_ref);
+    idx_ref = pipeline_expr_index_index_ref(arena, expr_ref);
+    if (base_ref <= 0 || idx_ref <= 0) {
+        return 0;
+    }
+    if (s432_base_is_u64_pair(arena, base_ref) == 0) {
+        return 0;
+    }
+    lit = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, idx_ref, &lit) == 0 || lit != 1) {
+        return 0;
+    }
+    return 1;
+}
+
 /* 1 when expr is literal index 0 of a [2]i64 call. The value is x0. */
 static int32_t s429_is_i64_index0(void *arena, int32_t expr_ref) {
     int32_t base_ref;
@@ -258,6 +315,15 @@ int32_t glue_emit_index_load_arms_elf_c(void *arena, void *elf_ctx, int32_t expr
     /* Second i64 is x1. keep would ldr x0, [x0] and fault. */
     if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
         s428_is_i64_index1(arena, expr_ref) != 0) {
+        /* mov x0, x1 */
+        if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
+            return -1;
+        }
+        return 0;
+    }
+    /* Second u64 is x1. keep would ldr x0, [x0] and fault. */
+    if (ta == 1 && esz == 8 && arena != 0 && elf_ctx != 0 &&
+        s432_is_u64_index1(arena, expr_ref) != 0) {
         /* mov x0, x1 */
         if (backend_enc_append_u32_le_c(elf_ctx, 0xAA0103E0u) != 0) {
             return -1;
