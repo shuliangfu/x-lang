@@ -780,8 +780,8 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * mvn does not pop the saved base. Kind 24 stays 0.
  * s491: a call whose argument is that sub still has the argument hole.
  * The call stores the value, then bl. It does not add the 32 back.
- * A literal index is 0. Depth past 256 stays 0.
- * Two hundred thirty-eight nested calls put the index leaves at depth 241.
+ * A literal index is 0. Depth past 272 stays 0.
+ * Two hundred fifty-four nested calls put the index leaves at depth 257.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
     int32_t ko;
@@ -792,7 +792,7 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     int32_t arg;
     int32_t i;
 
-    if (expr_ref <= 0 || depth > 256) {
+    if (expr_ref <= 0 || depth > 272) {
         return 0;
     }
     if (s463_index_of_call_field(arena, expr_ref) != 0) {
