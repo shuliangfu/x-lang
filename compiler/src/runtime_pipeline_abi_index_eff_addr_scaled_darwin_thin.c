@@ -114,6 +114,7 @@ extern int32_t glue_emit_index_eff_addr_base_elf_c(void *arena, void *elf_ctx, i
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_unary_operand_ref_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_as_operand_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_call_arg_ref(void *arena, int32_t expr_ref, int32_t idx);
 extern int32_t pipeline_expr_int_val_at(void *arena, int32_t expr_ref);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rax_arch(void *elf_ctx, int32_t ta);
@@ -777,6 +778,8 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * The cast does not pop the saved base.
  * s490: bitwise not (kind 23) of that sub is still the operand's one hole.
  * mvn does not pop the saved base. Kind 24 stays 0.
+ * s491: a call whose argument is that sub still has the argument hole.
+ * The call stores the value, then bl. It does not add the 32 back.
  * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -785,6 +788,8 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     int32_t right_child;
     int32_t nr;
     int32_t n;
+    int32_t arg;
+    int32_t i;
 
     if (expr_ref <= 0 || depth > 12) {
         return 0;
@@ -800,6 +805,18 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     /* i32 cast does not pop. The operand's open hole is still open. */
     if (ko == 54) {
         return s476_hole_units_at(arena, pipeline_expr_as_operand_ref_at(arena, expr_ref), depth + 1);
+    }
+    /* A call keeps each argument hole. Stop at the first missing arg. */
+    if (ko == 48) {
+        n = 0;
+        for (i = 0; i < 8; i = i + 1) {
+            arg = pipeline_expr_call_arg_ref(arena, expr_ref, i);
+            if (arg <= 0) {
+                return n;
+            }
+            n = n + s476_hole_units_at(arena, arg, depth + 1);
+        }
+        return n;
     }
     if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
         return 0;
