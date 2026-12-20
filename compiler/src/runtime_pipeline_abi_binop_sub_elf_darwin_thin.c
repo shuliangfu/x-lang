@@ -12,6 +12,10 @@
  * is not commutative: rax holds the field and rbx holds the
  * index, so this arm calls rax-minus-rbx. Two indexes stay in
  * source order. Left index then a field stays on the old path.
+ * s465: make().xs[3] - make().xs[0] pushes the left index, then
+ * the right index does another sub sp, #0x20. The pop reads the
+ * struct. Add those 32 bytes back, then the existing pop reads
+ * the left i32. Do not swap the operands.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -41,6 +45,7 @@ extern int32_t backend_enc_load_rbp_to_rax_arch(void *elf_ctx, int32_t off, int3
 extern int32_t backend_enc_mov_rax_to_rbx_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
 extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
@@ -162,6 +167,26 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
             return -1;
         }
         if (backend_enc_load_rbp_to_rax_arch(elf_ctx, roff, ta) != 0) {
+            return -1;
+        }
+        return glue_emit_binop_sub_rbx_minus_rax_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta);
+    }
+    /* Each index subtracts 32 and leaves it. The push is then at sp+32. */
+    if (s463_index_of_call_field(arena, left_ref) != 0 &&
+        s463_index_of_call_field(arena, right_ref) != 0) {
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
             return -1;
         }
         return glue_emit_binop_sub_rbx_minus_rax_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta);
