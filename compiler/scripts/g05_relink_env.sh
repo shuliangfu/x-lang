@@ -10515,6 +10515,19 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
         "$_oc" --weaken-symbol=_glue_type_size_simple \
           build_asm/selfhost_pabi/pabi_weak.o 2>/dev/null || true
       fi
+      # s458: same overlay also defines glue_func_return_byte_size_c.
+      # Weaken the egg copy so Darwin s295's first strong is named_size.
+      # Do not add a LINK_WINNERS pair: that retargets same-TU calls back
+      # onto the egg body. Skip when the overlay has no T yet.
+      # PLATFORM: MACOS|DARWIN.
+      if nm -gU build_asm/selfhost_pabi/named_size.o 2>/dev/null \
+        | grep -q ' T _glue_func_return_byte_size_c$'; then
+        if nm -m build_asm/selfhost_pabi/pabi_weak.o 2>/dev/null \
+          | grep -E " _glue_func_return_byte_size_c$" | grep -v undefined | grep -qv weak; then
+          "$_oc" --weaken-symbol=_glue_func_return_byte_size_c \
+            build_asm/selfhost_pabi/pabi_weak.o 2>/dev/null || true
+        fi
+      fi
       # 10.44: Darwin redefine egg align → __demoted so named_align thin links.
       if [ -n "$_PABI_NAMED_ALIGN" ]; then
         if nm -gU build_asm/selfhost_pabi/pabi_weak.o 2>/dev/null \
