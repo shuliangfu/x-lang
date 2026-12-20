@@ -16,6 +16,11 @@
  * the right index does another sub sp, #0x20. The pop reads the
  * struct. Add those 32 bytes back, then the existing pop reads
  * the left i32. Do not swap the operands.
+ * s471: (make().xs[3] / make().xs[0]) - (make().xs[3] / make().xs[1])
+ * is not two indexes, so it uses the final push/pop. Each div of
+ * a call-field index nets sub sp, #32. The pop then reads the
+ * struct. Add those 32 bytes back only when the right child drops
+ * them. (8 / 2) - (9 / 3) does not. Do not swap.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -49,6 +54,8 @@ extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
 extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
 
 /* FIELD whose base is CALL or METHOD. Same kind test as the add twin.
  * Static: that copy is file-local, and this arm must not edit it.
@@ -86,6 +93,30 @@ static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
         return 0;
     }
     return s461_field_of_call(arena, base);
+}
+
+/* Right child nets sub sp, #32. The push is then at sp+32. */
+static int32_t s471_right_drops_32(void *arena, int32_t expr_ref) {
+    int32_t ko;
+    int32_t left_child;
+    int32_t right_child;
+
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    left_child = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_child = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_child) != 0) {
+        return 1;
+    }
+    if (s463_index_of_call_field(arena, right_child) != 0) {
+        return 1;
+    }
+    return 0;
 }
 
 int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
@@ -217,6 +248,12 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
     }
     if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
         return -1;
+    }
+    /* Right side subtracted 32. The left value is at sp+32. */
+    if (s471_right_drops_32(arena, right_ref) != 0) {
+        if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+            return -1;
+        }
     }
     if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
         return -1;
