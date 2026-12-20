@@ -77,6 +77,10 @@
  * Spill x0 alone and point x0 at that slot before the add.
  * Do not stp x1. A 16-byte struct stays on s449. A direct
  * [2]i32 call stays on s420.
+ * s451: Tail { a: i64, xs: [2]i32 }. The field is at offset 8.
+ * The base emitter adds 8 to x0, which still holds field a.
+ * Emit the call here, spill the pair, then add the field
+ * offset to that address. Offset 0 stays on the base emitter.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -103,6 +107,7 @@ extern int32_t glue_array_lit_force_esz_from_elem_type_c(void *arena, int32_t el
 extern int32_t backend_enc_append_u32_le_c(void *elf_ctx, uint32_t word);
 extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
 extern int32_t pipeline_expr_field_access_layout_offset(void *arena, void *mod, int32_t fa_ref);
+extern int32_t pipeline_expr_field_access_is_enum_variant(void *arena, int32_t fa_ref);
 extern void *pipeline_asm_emit_module_ref_c(void);
 extern void *glue_asm_ctx_module_ref_c(void *asm_ctx);
 extern int32_t glue_type_size_simple(void *module, void *arena, int32_t ty_ref, int32_t depth);
@@ -467,12 +472,14 @@ static int32_t s430_extract_i64_pair(void *arena, void *elf_ctx, int32_t idx_ref
 }
 
 /* 16 or 8 when base is a field of a CALL/METHOD that returns a
- * named struct of that size, and the field sits at offset 0.
- * 16 means x0/x1 still hold the struct. 8 means only x0 does.
- * Any other size is a pointer or not this gate. 0 means no match.
+ * named struct of that size. Writes the field offset when out_off
+ * is set, and the call expr when out_recv is set. 16 means x0/x1
+ * hold the struct. 8 means only x0 does. 0 means no match.
  * PLATFORM: MACOS|DARWIN — s444's [2] named-8 pair is not a field.
- * A direct array call stays on s420 or s428. */
-static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_ref) {
+ * A direct array call stays on s420 or s428. An enum variant stays
+ * on the base emitter. */
+static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_ref, int32_t *out_off,
+                                         int32_t *out_recv) {
     int32_t bko;
     int32_t recv;
     int32_t rko;
@@ -486,6 +493,9 @@ static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_r
     bko = pipeline_expr_kind_ord_at(arena, base_ref);
     /* FIELD = 44. A direct [2]i64 call stays on s428. */
     if (bko != 44) {
+        return 0;
+    }
+    if (pipeline_expr_field_access_is_enum_variant(arena, base_ref) != 0) {
         return 0;
     }
     recv = pipeline_expr_field_access_base_ref(arena, base_ref);
@@ -513,8 +523,14 @@ static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_r
         return 0;
     }
     off = pipeline_expr_field_access_layout_offset(arena, mod, base_ref);
-    if (off != 0) {
+    if (off < 0) {
         return 0;
+    }
+    if (out_off != 0) {
+        *out_off = off;
+    }
+    if (out_recv != 0) {
+        *out_recv = recv;
     }
     return sz;
 }
@@ -541,6 +557,17 @@ static int32_t s450_spill_reg8_struct(void *elf_ctx) {
     return 0;
 }
 
+/* Spill the register payload. 16 uses both registers. 8 uses x0 only. */
+static int32_t s449_spill_sized(void *elf_ctx, int32_t zreg) {
+    if (zreg == 16) {
+        return s449_spill_reg16_struct(elf_ctx);
+    }
+    if (zreg == 8) {
+        return s450_spill_reg8_struct(elf_ctx);
+    }
+    return 0;
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -548,6 +575,9 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     int32_t iv;
     int32_t rc;
     int32_t off;
+    int32_t foff;
+    int32_t recv;
+    int32_t zreg;
 
     if (arena == 0 || elf_ctx == 0 || ctx == 0) {
         return -1;
@@ -559,9 +589,31 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     if (rc != 0) {
         return -1;
     }
-    rc = glue_emit_index_eff_addr_base_elf_c(arena, elf_ctx, ix_ref, ctx, ta);
-    if (rc != 0) {
-        return -1;
+    foff = -1;
+    recv = 0;
+    zreg = 0;
+    if (ta == 1) {
+        zreg = s449_reg_struct_field_size(arena, ctx, base_ref, &foff, &recv);
+    }
+    /* Field is not at 0. Spill first, then add the field offset.
+     * The base emitter would add that offset to the raw register. */
+    if (ta == 1 && foff > 0 && recv > 0 && (zreg == 8 || zreg == 16)) {
+        rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, recv, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        if (s449_spill_sized(elf_ctx, zreg) != 0) {
+            return -1;
+        }
+        rc = backend_enc_add_imm_to_rax_arch(elf_ctx, foff, ta);
+        if (rc != 0) {
+            return -1;
+        }
+    } else {
+        rc = glue_emit_index_eff_addr_base_elf_c(arena, elf_ctx, ix_ref, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
     }
     ko = pipeline_expr_kind_ord_at(arena, idx_ref);
     if (ko == 0) {
@@ -635,17 +687,11 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
             }
             return 0;
         }
-        /* Register struct: spill the payload, then add the index. */
-        if (ta == 1) {
-            int32_t zreg = s449_reg_struct_field_size(arena, ctx, base_ref);
-            if (zreg == 16) {
-                if (s449_spill_reg16_struct(elf_ctx) != 0) {
-                    return -1;
-                }
-            } else if (zreg == 8) {
-                if (s450_spill_reg8_struct(elf_ctx) != 0) {
-                    return -1;
-                }
+        /* Offset 0: the base emit left the payload in registers. */
+        if (ta == 1 && foff == 0) {
+            zreg = s449_reg_struct_field_size(arena, ctx, base_ref, 0, 0);
+            if (s449_spill_sized(elf_ctx, zreg) != 0) {
+                return -1;
             }
         }
         if (esz != 0 && iv != 0) {
@@ -702,17 +748,11 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         }
         return 0;
     }
-    /* Same spill for a non-literal index. The scale then uses the address. */
-    if (ta == 1) {
-        int32_t zreg = s449_reg_struct_field_size(arena, ctx, base_ref);
-        if (zreg == 16) {
-            if (s449_spill_reg16_struct(elf_ctx) != 0) {
-                return -1;
-            }
-        } else if (zreg == 8) {
-            if (s450_spill_reg8_struct(elf_ctx) != 0) {
-                return -1;
-            }
+    /* Same spill for a non-literal index when the field is at offset 0. */
+    if (ta == 1 && foff == 0) {
+        zreg = s449_reg_struct_field_size(arena, ctx, base_ref, 0, 0);
+        if (s449_spill_sized(elf_ctx, zreg) != 0) {
+            return -1;
         }
     }
     rc = backend_enc_push_rax_arch(elf_ctx, ta);
