@@ -68,8 +68,9 @@
  * which treats the integer 1 as a pointer. Spill the pair
  * and point x0 at that slot before the add. A stored field
  * stays a memory address. A struct bigger than 16 bytes is
- * already a pointer. [2]i64 and the named 8-byte pair stay
- * on s428 and s444. Do not edit the .x.
+ * indirect: the caller must pass a slot in x8. That case is
+ * s459. [2]i64 and the named 8-byte pair stay on s428 and
+ * s444. Do not edit the .x.
  * s450: make().xs[1] on Hold32 { xs: [2]i32 } is a field of an
  * 8-byte named struct call. The call leaves both i32s in x0
  * and does not write x1. The fallthrough adds 4 and the
@@ -84,6 +85,15 @@
  * s452: Neck { a: i32, xs: [2]i16 } is 12 bytes in x0 and x1.
  * A named miss is 4, so sizes other than 8 or 9..16 stay out.
  * Spill the pair before the field add. Do not treat x0 as a pointer.
+ * s459: make().xs[0] on Flag { a: i32, xs: [4]bool } is a field of a
+ * named struct call bigger than 16 bytes. The callee copies the home
+ * to the caller's x8 and returns that pointer. This path never set
+ * x8, so the later add and ldrb used a stale register. Allocate a
+ * 16-aligned slot, move it to x8, emit the call, then add the field
+ * offset. Leave the slot live. The user epilogue moves sp back from
+ * x29, and the locals in that frame are x29-relative. Do not add sp
+ * back before the load. Do not store through x8. 8 and 9..16 stay
+ * on s450 and s449.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -572,6 +582,100 @@ static int32_t s449_spill_sized(void *elf_ctx, int32_t zreg) {
     return 0;
 }
 
+/* 1 when base is a field of a CALL or METHOD whose named return is
+ * bigger than 16 bytes. That return is indirect. Writes the field
+ * offset, the call expr, and the 16-aligned slot size. 0 leaves the
+ * base emitter in charge. A stored field is not a call. An enum
+ * variant stays on the base emitter. 8 and 9..16 stay on s449.
+ * PLATFORM: MACOS|DARWIN — the slot is passed in x8. */
+static int32_t s459_indirect_named_field(void *arena, void *ctx, int32_t base_ref, int32_t *out_off,
+                                        int32_t *out_recv, int32_t *out_slot) {
+    int32_t bko;
+    int32_t recv;
+    int32_t rko;
+    int32_t rty;
+    int32_t off;
+    int32_t sz;
+    int32_t n;
+    void *mod;
+    if (base_ref <= 0 || arena == 0) {
+        return 0;
+    }
+    bko = pipeline_expr_kind_ord_at(arena, base_ref);
+    /* FIELD = 44. */
+    if (bko != 44) {
+        return 0;
+    }
+    if (pipeline_expr_field_access_is_enum_variant(arena, base_ref) != 0) {
+        return 0;
+    }
+    recv = pipeline_expr_field_access_base_ref(arena, base_ref);
+    if (recv <= 0) {
+        return 0;
+    }
+    rko = pipeline_expr_kind_ord_at(arena, recv);
+    if (rko != 48 && rko != 49) {
+        return 0;
+    }
+    rty = pipeline_expr_resolved_type_ref(arena, recv);
+    /* TYPE_NAMED = 8. */
+    if (rty <= 0 || pipeline_type_kind_ord_at(arena, rty) != 8) {
+        return 0;
+    }
+    mod = pipeline_asm_emit_module_ref_c();
+    if (mod == 0 && ctx != 0) {
+        mod = glue_asm_ctx_module_ref_c(ctx);
+    }
+    if (mod == 0) {
+        return 0;
+    }
+    sz = glue_type_size_simple(mod, arena, rty, 0);
+    /* s449 owns 8 and 9..16. A named miss of 4 stays out. */
+    if (sz <= 16) {
+        return 0;
+    }
+    n = (sz + 15) & ~15;
+    /* One unshifted sub immediate. 16-aligned, at most 4080. */
+    if (n <= 16 || n > 4080) {
+        return 0;
+    }
+    off = pipeline_expr_field_access_layout_offset(arena, mod, base_ref);
+    if (off < 0) {
+        return 0;
+    }
+    if (out_off != 0) {
+        *out_off = off;
+    }
+    if (out_recv != 0) {
+        *out_recv = recv;
+    }
+    if (out_slot != 0) {
+        *out_slot = n;
+    }
+    return 1;
+}
+
+/* sub sp, sp, #n ; mov x8, sp. n is 16-aligned.
+ * The user epilogue moves sp back from x29. Do not add sp back here:
+ * the following load still reads this slot.
+ * PLATFORM: MACOS|DARWIN — AAPCS64 keeps sp 16-aligned across the call. */
+static int32_t s459_slot_to_x8(void *elf_ctx, int32_t n) {
+    uint32_t word;
+    if (n <= 16 || (n & 15) != 0 || n > 4080) {
+        return -1;
+    }
+    /* sub sp, sp, #n */
+    word = 0xD10003FFu | ((uint32_t)n << 10);
+    if (backend_enc_append_u32_le_c(elf_ctx, word) != 0) {
+        return -1;
+    }
+    /* add x8, sp, #0 */
+    if (backend_enc_append_u32_le_c(elf_ctx, 0x910003E8u) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -582,6 +686,7 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     int32_t foff;
     int32_t recv;
     int32_t zreg;
+    int32_t slot;
 
     if (arena == 0 || elf_ctx == 0 || ctx == 0) {
         return -1;
@@ -596,8 +701,15 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     foff = -1;
     recv = 0;
     zreg = 0;
+    slot = 0;
     if (ta == 1) {
         zreg = s449_reg_struct_field_size(arena, ctx, base_ref, &foff, &recv);
+        /* Size above 16 is not a register return. Ask for an x8 slot. */
+        if (zreg == 0) {
+            if (s459_indirect_named_field(arena, ctx, base_ref, &foff, &recv, &slot) == 0) {
+                slot = 0;
+            }
+        }
     }
     /* Field is not at 0. Spill first, then add the field offset.
      * The base emitter would add that offset to the raw register. */
@@ -612,6 +724,22 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         rc = backend_enc_add_imm_to_rax_arch(elf_ctx, foff, ta);
         if (rc != 0) {
             return -1;
+        }
+    } else if (ta == 1 && slot > 16 && recv > 0 && foff >= 0) {
+        /* Indirect named return. x8 must be the slot before the call.
+         * The callee returns that pointer in x0. Then add the field. */
+        if (s459_slot_to_x8(elf_ctx, slot) != 0) {
+            return -1;
+        }
+        rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, recv, ctx, ta);
+        if (rc != 0) {
+            return -1;
+        }
+        if (foff > 0) {
+            rc = backend_enc_add_imm_to_rax_arch(elf_ctx, foff, ta);
+            if (rc != 0) {
+                return -1;
+            }
         }
     } else {
         rc = glue_emit_index_eff_addr_base_elf_c(arena, elf_ctx, ix_ref, ctx, ta);
