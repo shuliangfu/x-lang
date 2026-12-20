@@ -1083,8 +1083,18 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
 }
 
 /**
- * STRUCT_LIT field store into a stack home or dest-in-rbx (-3).
- * Twin of windows_link_stubs leftover; tip first-wins over archive_leaf.
+ * Store one STRUCT_LIT into a stack home, or into rbx when the slot is -3.
+ * Wider than 16 bytes, the home address stays in x0. On Darwin, if sret is
+ * active, the first eight bytes of that home are also stored at [x8].
+ * The Windows seed is not this body. This tip object wins the Darwin link.
+ * @param arena *u8 — expr arena; null returns -1
+ * @param elf_ctx *u8 — emit context; null returns -1
+ * @param expr_ref i32 — STRUCT_LIT; kind must be 45
+ * @param ctx *u8 — asm context; null falls back to the module ref
+ * @param ta i32 — 0 x86_64, 1 arm64
+ * @param stack_slot_off i32 — home offset, -1 to reserve, -3 for dest-in-rbx
+ * @return i32 — 0 when the lit is stored, -1 on failure
+ * PLATFORM: MACOS|DARWIN — the [x8] store is arm64 sret only.
  */
 #[no_mangle]
 export function pipeline_asm_emit_struct_lit_fields_elf_c(
@@ -1253,6 +1263,10 @@ export function pipeline_asm_emit_struct_lit_fields_elf_c(
           pipe_store_i32_le(&cell[0], 0, backend_enc_lea_rbp_to_rax_arch(elf_ctx, home, ta));
           if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
         }
+        // Leave the home address in x0. The return epilogue copies it to
+        // the slot the caller passed in x8. Do not load through that
+        // address here: the copy still needs the pointer.
+        // PLATFORM: MACOS|DARWIN.
       }
     }
   }

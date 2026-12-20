@@ -26,6 +26,8 @@ export extern function pipeline_module_struct_layout_name_len(mod: *u8, k: i32):
 export extern function pipeline_module_struct_layout_name_byte_at(mod: *u8, k: i32, j: i32): i32;
 export extern function typeck_x_type_size_from_layout_glue(module: *u8, arena: *u8, li: i32, depth: i32): i32;
 export extern function typeck_soa_array_storage_size_glue(module: *u8, arena: *u8, elem_type_ref: i32, array_len: i32, depth: i32): i32;
+export extern function pipeline_module_num_funcs(mod: *u8): i32;
+export extern function pipeline_module_func_return_type_at(mod: *u8, fi: i32): i32;
 export extern function pipeline_asm_emit_dep_pipe_c(): *u8;
 export extern function pipeline_dep_ctx_ndep(ctx: *u8): i32;
 export extern function pipeline_dep_ctx_module_at(ctx: *u8, idx: i32): *u8;
@@ -272,4 +274,72 @@ export function glue_type_size_simple(m: *u8, a: *u8, ty_ref: i32, depth: i32): 
     return 4;
   }
   return 0;
+}
+
+/**
+ * Byte size of one function return.
+ * The egg body calls glue_type_size_simple__demoted and a dep-only layout,
+ * so a struct declared in the current module stays at the named miss.
+ * Callers that already use glue_type_size_simple from this file then treat
+ * that return as indirect and pass the slot in x8. This body is the strong
+ * link of the same symbol. An array stays 8 (the pointer, not the payload).
+ * Kind 15 stays 0, matching the egg. A named size above 16 is returned as
+ * that size, so the existing sret latch turns on. A named size of 16 or
+ * less is returned unchanged, so a register pair stays in x0 and x1.
+ * A named miss of size 0 stays 8.
+ * @param mod *u8 — module that owns the function; null returns 0
+ * @param arena *u8 — AST arena of the return type; null returns 0
+ * @param func_index i32 — function index; negative or past the end returns 0
+ * @return i32 — byte count; 0 when the return type is missing or kind 15
+ * The soft file's same symbol is not on the Darwin daily link.
+ * PLATFORM: SHARED — Darwin AAPCS64 and SysV both use a hidden address
+ * when this count is above 16. Darwin s295 keeps this object as the keeper.
+ */
+#[no_mangle]
+export function glue_func_return_byte_size_c(mod: *u8, arena: *u8, func_index: i32): i32 {
+  let nf: i32 = 0;
+  let rty: i32 = 0;
+  let k: i32 = 0;
+  let sz: i32 = 0;
+  if (mod == (0 as *u8)) {
+    return 0;
+  }
+  if (arena == (0 as *u8)) {
+    return 0;
+  }
+  if (func_index < 0) {
+    return 0;
+  }
+  unsafe {
+    nf = pipeline_module_num_funcs(mod);
+  }
+  // nf <= func_index is the out-of-range test. A cap-tip compare of >= has
+  // been emitted as a strict greater-than before.
+  if (nf <= func_index) {
+    return 0;
+  }
+  unsafe {
+    rty = pipeline_module_func_return_type_at(mod, func_index);
+  }
+  if (rty <= 0) {
+    return 0;
+  }
+  unsafe {
+    k = pipeline_type_kind_ord_at(arena, rty);
+  }
+  // Kind 15 stays 0. The egg returns 0 here. Do not turn that into 8.
+  if (k == 15) {
+    return 0;
+  }
+  // TYPE_ARRAY is a pointer return. The payload size would false-sret.
+  if (k == 10) {
+    return 8;
+  }
+  sz = glue_type_size_simple(mod, arena, rty, 0);
+  if (k == 8) {
+    if (sz <= 0) {
+      return 8;
+    }
+  }
+  return sz;
 }
