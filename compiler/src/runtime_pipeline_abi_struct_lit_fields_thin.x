@@ -70,6 +70,7 @@ export extern function pipeline_expr_resolved_type_ref(arena: *u8, expr_ref: i32
 export extern function pipeline_expr_struct_lit_type_name_len(arena: *u8, expr_ref: i32): i32;
 export extern function pipeline_expr_struct_lit_type_name_set(arena: *u8, expr_ref: i32, name: *u8, name_len: i32): void;
 export extern function pipeline_type_named_name_into(arena: *u8, type_ref: i32, out: *u8): i32;
+export extern function pipeline_type_array_size_at(arena: *u8, type_ref: i32): i32;
 export extern function pipeline_expr_array_lit_num_elems_at(arena: *u8, expr_ref: i32): i32;
 export extern function pipeline_expr_array_lit_elem_ref(arena: *u8, expr_ref: i32, index: i32): i32;
 export extern function pipeline_expr_set_resolved_type_ref(arena: *u8, expr_ref: i32, ty: i32): void;
@@ -329,7 +330,11 @@ function w636_sl_stamp_array_elems(arena: *u8, arr_ref: i32, field_ty: i32): i32
  * `wide` when the named layout is below 8, then the existing x0:x1
  * spill. A width above 16 is not that pair. Kind 13 alignment is
  * unchanged. Do not pin a vector name. A width below 8 stays on the
- * scalar store: the copy rejects it. Layouts wider than 16 for the
+ * scalar store: the copy rejects it. [2]i16 and [2]u16 are that
+ * width. Their ARRAY_LIT leaves the side-buffer address in x0, and
+ * the scalar store used to write that address. The gate below loads
+ * the two packed halfwords and writes that one word. A wider
+ * halfword array is not this gate. Layouts wider than 16 for the
  * other kinds already copy from the address in x0.
  * @param arena *u8 — expression arena. Null returns -1.
  * @param elf_ctx *u8 — emit context. Null returns -1.
@@ -370,6 +375,8 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
   let src_off: i32 = 0;
   let mod: *u8 = 0 as *u8;
   let cell: u8[8];
+  let hw_nm: u8[8] = [];
+  let hw_ok: i32 = 0;
   if (arena == (0 as *u8) || elf_ctx == (0 as *u8) || lit_ref <= 0) {
     return 0 - 1;
   }
@@ -922,6 +929,72 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
           }
           fi = fi + 1;
           continue;
+        }
+      }
+    }
+    /* [2]i16 and [2]u16 ARRAY_LIT leave the side-buffer address in x0.
+     * The wide copy rejects a count below 8, so this fallthrough used
+     * to store that address (str w, then lsr #32, then str w). Load
+     * the two packed halfwords and store them as one word. The count
+     * is only 2. PLATFORM: MACOS|DARWIN. */
+    if (iko == 46) {
+      if (ta == 1) {
+        if (fty > 0) {
+          unsafe {
+            splat_tk = pipeline_type_kind_ord_at(arena, fty);
+          }
+          if (splat_tk == 10) {
+            unsafe {
+              splat_elem = pipeline_type_elem_ref_at(arena, fty);
+            }
+            if (splat_elem > 0) {
+              unsafe {
+                vec_bytes = pipeline_type_kind_ord_at(arena, splat_elem);
+              }
+              if (vec_bytes == 8) {
+                unsafe {
+                  peel_ref = pipeline_type_array_size_at(arena, fty);
+                }
+                if (peel_ref == 2) {
+                  unsafe {
+                    splat_go = pipeline_type_named_name_into(arena, splat_elem, &hw_nm[0]);
+                  }
+                  hw_ok = 0;
+                  if (splat_go == 3) {
+                    if (hw_nm[0] == 105) {
+                      if (hw_nm[1] == 49) {
+                        if (hw_nm[2] == 54) {
+                          hw_ok = 1;
+                        }
+                      }
+                    }
+                    if (hw_nm[0] == 117) {
+                      if (hw_nm[1] == 49) {
+                        if (hw_nm[2] == 54) {
+                          hw_ok = 1;
+                        }
+                      }
+                    }
+                  }
+                  if (hw_ok != 0) {
+                    unsafe {
+                      pipe_store_i32_le(&cell[0], 0, backend_enc_pop_rbx_arch(elf_ctx, ta));
+                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                      pipe_store_i32_le(&cell[0], 0, backend_enc_push_rbx_arch(elf_ctx, ta));
+                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                      /* ldr w0, [x0]. The word is the two halfwords. 0xB9400000. */
+                      pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 3107979264 as u32));
+                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                      pipe_store_i32_le(&cell[0], 0, backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, store_off, 4, ta));
+                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    }
+                    fi = fi + 1;
+                    continue;
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
