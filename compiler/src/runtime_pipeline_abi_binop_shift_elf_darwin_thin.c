@@ -14,6 +14,11 @@
  * index does sub sp, #0x20 and leaves it. The pop reads the struct
  * and lsl shifts that. Add those 32 bytes back before the pop.
  * Scalar (a<<b)<< (c<<d) does not move sp. Do not swap the amount.
+ * s486: a right child that is a sub of two index-divs is not one-level.
+ * The one-level test returns 0. When this emit is shl (op 0) and the
+ * shared hole count of that right child is one, add the same 32 once
+ * before the pop. Do not add 64. SHR and SAR stay on the one-level
+ * test until a probe says they restore. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -47,6 +52,7 @@ extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
 extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
+extern int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref);
 
 /* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
 static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
@@ -117,6 +123,7 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
     int32_t vr;
     int32_t is_64bit;
     int32_t is_unsigned;
+    int32_t drops;
 
     lit_slot[0] = 0;
     lit_ok_w149 = 0;
@@ -150,8 +157,18 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
             if (backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta) != 0) {
                 return -1;
             }
-            /* Right side subtracted 32. The left value is at sp+32. */
+            /* Right side left one 32-byte hole on top of the pushed left
+             * value. The one-level test sees an index or a div of indexes.
+             * s486 sees a sub of those divs, and only when this emit is shl.
+             * Add 32 once. Two holes stay for a later probe. */
+            drops = 0;
             if (s469_emit_drops_32(arena, right_ref) != 0) {
+                drops = 1;
+            }
+            if (op == 0 && s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+                drops = 1;
+            }
+            if (drops != 0) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
                     return -1;
                 }
