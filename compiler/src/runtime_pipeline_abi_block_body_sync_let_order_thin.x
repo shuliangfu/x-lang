@@ -37,6 +37,9 @@ export extern function glue_init_is_empty_array_lit(arena: *u8, init_ref: i32): 
 export extern function backend_asm_ctx_slot_offset(ctx: *u8, slot_idx: i32): i32;
 export extern function backend_enc_store_rax_to_rbp_arch(elf_ctx: *u8, offset: i32, ta: i32): i32;
 export extern function pipeline_asm_emit_expr_elf_c(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32;
+// Expression statement. Darwin drops one leftover hole. Linux forwards.
+// PLATFORM: SHARED call / MACOS|DARWIN drop / LINUX forward.
+export extern function glue_emit_block_expr_stmt_elf(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32;
 export extern function pipeline_expr_kind_ord_at(arena: *u8, expr_ref: i32): i32;
 export extern function backend_emit_while_loop_elf_sync(arena: *u8, elf_ctx: *u8, block_ref: i32, wi: i32, ctx: *u8, ta: i32): i32;
 export extern function backend_emit_for_loop_elf_sync(arena: *u8, elf_ctx: *u8, block_ref: i32, fi: i32, ctx: *u8, ta: i32): i32;
@@ -304,8 +307,10 @@ function w1009_body_sync_level(
         }
         // Emit RETURN here too — glue_emit_block_final_expr alone missed
         // bare `return 42` under this thin (L2 rv). if-arm returns still
-        // go through if emit. PLATFORM: SHARED wave1009.
-        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, er, ctx, ta) != 0) {
+        // go through if emit. The statement helper emits the expression,
+        // then on Darwin drops one hole the statement does not consume.
+        // PLATFORM: SHARED wave1009 / MACOS|DARWIN hole drop.
+        if (glue_emit_block_expr_stmt_elf(arena, elf_ctx, er, ctx, ta) != 0) {
           return 0 - 1;
         }
         si = si + 1;
