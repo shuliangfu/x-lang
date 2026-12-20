@@ -6021,6 +6021,7 @@ if [ -x ./xlang_asm ]; then
           echo "g05_relink_env: s450 host-cc index of an 8-byte struct field spills x0 Darwin (.c)" >&2
           echo "g05_relink_env: s451 host-cc nonzero field of a register struct spills before the add Darwin (.c)" >&2
           echo "g05_relink_env: s452 host-cc 12-byte struct field spills the pair before the add Darwin (.c)" >&2
+          echo "g05_relink_env: s459 host-cc field of a named call bigger than 16 bytes passes x8 Darwin (.c)" >&2
         else
           rm -f "${_g05_ix_o}.tmp.o"
         fi
