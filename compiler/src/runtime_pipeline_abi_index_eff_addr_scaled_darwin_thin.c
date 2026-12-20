@@ -81,6 +81,9 @@
  * The base emitter adds 8 to x0, which still holds field a.
  * Emit the call here, spill the pair, then add the field
  * offset to that address. Offset 0 stays on the base emitter.
+ * s452: Neck { a: i32, xs: [2]i16 } is 12 bytes in x0 and x1.
+ * A named miss is 4, so sizes other than 8 or 9..16 stay out.
+ * Spill the pair before the field add. Do not treat x0 as a pointer.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -519,7 +522,8 @@ static int32_t s449_reg_struct_field_size(void *arena, void *ctx, int32_t base_r
         return 0;
     }
     sz = glue_type_size_simple(mod, arena, rty, 0);
-    if (sz != 16 && sz != 8) {
+    /* 8 is x0 only. 9..16 still use x0 and x1. 4 is a named miss. */
+    if (sz != 8 && (sz <= 8 || sz > 16)) {
         return 0;
     }
     off = pipeline_expr_field_access_layout_offset(arena, mod, base_ref);
@@ -557,9 +561,9 @@ static int32_t s450_spill_reg8_struct(void *elf_ctx) {
     return 0;
 }
 
-/* Spill the register payload. 16 uses both registers. 8 uses x0 only. */
+/* Spill the register payload. 8 uses x0 only. 9..16 use both. */
 static int32_t s449_spill_sized(void *elf_ctx, int32_t zreg) {
-    if (zreg == 16) {
+    if (zreg > 8 && zreg <= 16) {
         return s449_spill_reg16_struct(elf_ctx);
     }
     if (zreg == 8) {
@@ -597,7 +601,7 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     }
     /* Field is not at 0. Spill first, then add the field offset.
      * The base emitter would add that offset to the raw register. */
-    if (ta == 1 && foff > 0 && recv > 0 && (zreg == 8 || zreg == 16)) {
+    if (ta == 1 && foff > 0 && recv > 0 && (zreg == 8 || (zreg > 8 && zreg <= 16))) {
         rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, recv, ctx, ta);
         if (rc != 0) {
             return -1;
