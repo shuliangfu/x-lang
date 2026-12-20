@@ -94,6 +94,14 @@
  * x29, and the locals in that frame are x29-relative. Do not add sp
  * back before the load. Do not store through x8. 8 and 9..16 stay
  * on s450 and s449.
+ * s476: a local array indexed by a sub of two index-divs pushes the
+ * base, then emits the index. Each index-div nets one unmatched
+ * sub sp, #32. The sub adds 32 back only for its right div, so the
+ * whole index still nets one hole. The pop then reads the wrong
+ * slot. Add those 32 bytes back after the index emit and before
+ * the pop, only when that net is exactly one. A literal index and
+ * (8/2)-(9/3) net zero. Do not add sp on the x8 path above.
+ * Do not edit the pair arms.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -124,6 +132,10 @@ extern int32_t pipeline_expr_field_access_is_enum_variant(void *arena, int32_t f
 extern void *pipeline_asm_emit_module_ref_c(void);
 extern void *glue_asm_ctx_module_ref_c(void *asm_ctx);
 extern int32_t glue_type_size_simple(void *module, void *arena, int32_t ty_ref, int32_t depth);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
 
 /* 2 or 4 when base is a CALL or METHOD of that many i32 elements. 0 otherwise. */
 static int32_t s420_base_is_ret8_i32_pair(void *arena, int32_t base_ref) {
@@ -676,6 +688,104 @@ static int32_t s459_slot_to_x8(void *elf_ctx, int32_t n) {
     return 0;
 }
 
+/* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
+static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
+
+/* INDEX whose base is FIELD of CALL/METHOD. That emit uses sub sp. */
+static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s461_field_of_call(arena, base);
+}
+
+/* One-level: this node, or a binop child, is an index of a call field.
+ * Not recursive. The sub of two index-divs returns 0 here. */
+static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
+    int32_t ko;
+    int32_t left_child;
+    int32_t right_child;
+
+    if (expr_ref <= 0) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    left_child = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_child = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_child) != 0) {
+        return 1;
+    }
+    if (s463_index_of_call_field(arena, right_child) != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Net unmatched sub sp, #32 units. An index of a call field is 1.
+ * A binop sums its children, then subtracts 1 when its right child
+ * already caused the emitter to add 32 back. A sub of two index-divs
+ * is 1. A literal index is 0. Depth past 12 stays 0.
+ * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
+static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
+    int32_t ko;
+    int32_t left_child;
+    int32_t right_child;
+    int32_t n;
+
+    if (expr_ref <= 0 || depth > 12) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    left_child = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_child = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    n = s476_hole_units_at(arena, left_child, depth + 1);
+    n = n + s476_hole_units_at(arena, right_child, depth + 1);
+    if (s476_right_drops_32(arena, right_child) != 0) {
+        n = n - 1;
+    }
+    if (n < 0) {
+        return 0;
+    }
+    return n;
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -687,6 +797,7 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     int32_t recv;
     int32_t zreg;
     int32_t slot;
+    int32_t holes;
 
     if (arena == 0 || elf_ctx == 0 || ctx == 0) {
         return -1;
@@ -894,6 +1005,15 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
     if (rc != 0) {
         return -1;
+    }
+    /* Index left one unmatched sub sp, #32. The saved base is at sp+32.
+     * Only that probed net. A zero hole stays on the old pop. */
+    holes = s476_hole_units_at(arena, idx_ref, 0);
+    if (holes == 1) {
+        rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
+        if (rc != 0) {
+            return -1;
+        }
     }
     rc = backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta);
     if (rc != 0) {
