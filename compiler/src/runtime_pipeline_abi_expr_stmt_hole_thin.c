@@ -3,9 +3,9 @@
  *
  * A discarded sub of two index-divs leaves one 32-byte hole. The
  * literal that follows lets the struct field pop that hole and fault.
- * Darwin drops exactly that one hole after the expression emitter
- * returns. A return statement is emitted and left alone. Linux only
- * forwards, so the stack rule stays the expression emitter's.
+ * A call with two such arguments leaves two holes. Darwin drops 32
+ * bytes for one hole and 64 bytes for two. A return statement is
+ * emitted and left alone. Linux only forwards.
  * PLATFORM: SHARED call / MACOS|DARWIN drop / LINUX forward.
  */
 #include <stdint.h>
@@ -37,12 +37,20 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
         return rc;
     }
 #if defined(__APPLE__)
-    /* Kind 41 is return. It already leaves the function. One hole is
-     * the probed discarded sub. Other counts stay. */
+    /* Kind 41 is return. It already leaves the function.
+     * One hole is the discarded sub. Two holes are the two-arg call.
+     * Other counts stay. */
     if (ta == 1 && arena != 0 && expr_ref > 0) {
         if (pipeline_expr_kind_ord_at(arena, expr_ref) != 41) {
-            if (s476_index_expr_hole_units_c(arena, expr_ref) == 1) {
+            int32_t holes;
+
+            holes = s476_index_expr_hole_units_c(arena, expr_ref);
+            if (holes == 1) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                    return -1;
+                }
+            } else if (holes == 2) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 64, ta) != 0) {
                     return -1;
                 }
             }
