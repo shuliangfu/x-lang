@@ -117,6 +117,24 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
     _g05_oc=$(command -v llvm-objcopy)
   fi
   if [ -n "$_g05_oc" ]; then
+    # s458: named_size.o is the strong glue_func_return_byte_size_c.
+    # g05_ensure can restore a strong T on both eggs after the env weaken.
+    # Weaken again here, before s295. No LINK_WINNERS pair: that retarget
+    # would keep same-TU calls on the egg body. PLATFORM: MACOS|DARWIN.
+    if [ -s build_asm/selfhost_pabi/named_size.o ] \
+      && nm -gU build_asm/selfhost_pabi/named_size.o 2>/dev/null \
+        | grep -q ' T _glue_func_return_byte_size_c$'; then
+      for _fr_o in src/runtime_pipeline_abi.o build_asm/selfhost_pabi/pabi_weak.o; do
+        [ -s "$_fr_o" ] || continue
+        if nm "$_fr_o" 2>/dev/null | grep -q ' T _glue_func_return_byte_size_c$'; then
+          "$_g05_oc" --weaken-symbol=_glue_func_return_byte_size_c \
+            "$_fr_o" 2>/dev/null \
+            && echo "g05_relink_xlang: s458 pre-ld weaken $_fr_o func_return (named_size wins)" >&2 \
+            || true
+        fi
+      done
+      unset _fr_o
+    fi
     # 10.60 isol-C: Cap tip fa_array emit_return defers ARRAY_LIT/dest-SLICE to
     # _pipeline_asm_emit_return_elf_impl_prev. Extract egg body as _prev (Darwin).
     # PLATFORM: MACOS Cap tip.
