@@ -1029,6 +1029,29 @@ fi
 # shellcheck disable=SC1091
 . scripts/bootstrap_nostdlib_shared.sh
 
+# s460: one size reloc inside pabi_weak's field materializer. The demoted
+# size misses a named struct bigger than 16 bytes, so the x8 arm is
+# skipped. Other demoted size calls stay. No LINK_WINNERS.
+# PLATFORM: MACOS|DARWIN.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
+  && [ -s build_asm/selfhost_pabi/pabi_weak.o ] \
+  && [ -s build_asm/selfhost_pabi/field_over16_size_darwin_hostcc.o ] \
+  && nm -gU build_asm/selfhost_pabi/field_over16_size_darwin_hostcc.o 2>/dev/null \
+    | grep -q ' T _glue_type_size_simple__s460_over16$'; then
+  _s460_rc=0
+  python3 scripts/g05_s460_field_over16_reloc.py \
+    build_asm/selfhost_pabi/pabi_weak.o || _s460_rc=$?
+  if [ "$_s460_rc" -eq 0 ]; then
+    echo "g05_relink_xlang: s460 field materializer size reloc uses over-16 winner" >&2
+  elif [ "$_s460_rc" -eq 2 ]; then
+    echo "g05_relink_xlang: WARNING s460 field size reloc skipped" >&2
+  else
+    echo "g05_relink_xlang: ERROR s460 field size reloc patch failed" >&2
+    exit 1
+  fi
+  unset _s460_rc
+fi
+
 # s295: typool typool-shown official Darwin pure-ld typool typool-failed on 85
 # typool typool-duplicate typool typool-strong T. G.7 typool typool-requires typool typool-single
 # authority (no typool typool-duplicate typool typool-strong T); typool typool-do typool typool-not typool typool-reintroduce
