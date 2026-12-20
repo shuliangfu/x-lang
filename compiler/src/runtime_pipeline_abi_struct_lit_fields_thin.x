@@ -1018,6 +1018,38 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
                 fi = fi + 1;
                 continue;
               }
+              /* TYPE_U8 count 6 is wider than one word. x0 is the
+               * side-buffer address and x1 is the struct base. Park the
+               * address in x2, store four payload bytes, then the next
+               * halfword. Count is only 6. PLATFORM: MACOS|DARWIN. */
+              if (vec_bytes == 2) {
+                unsafe {
+                  peel_ref = pipeline_type_array_size_at(arena, fty);
+                }
+                if (peel_ref == 6) {
+                  unsafe {
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_pop_rbx_arch(elf_ctx, ta));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_push_rbx_arch(elf_ctx, ta));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    /* mov x2, x0. 0xAA0003E2. */
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 2852127714 as u32));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    /* ldr w0, [x2]. 0xB9400040. */
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 3107979328 as u32));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, store_off, 4, ta));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    /* ldrh w0, [x2, #4]. 0x79400840. */
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 2034239552 as u32));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                    pipe_store_i32_le(&cell[0], 0, backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, store_off + 4, 2, ta));
+                    if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                  }
+                  fi = fi + 1;
+                  continue;
+                }
+              }
             }
           }
         }
