@@ -6110,9 +6110,10 @@ if [ -x ./xlang_asm ]; then
 
   # s493: a scalar struct-lit field pops its destination after the
   # initializer. A sub of two index-divs leaves one 32-byte hole, so
-  # the pop reads that slot and the store faults. This object drops
-  # only that hole. Literal fields still call the existing fields
-  # function. Do not edit the .x. The object must sit in
+  # the pop reads that slot and the store faults. A call of that sub
+  # is the same one-hole net. This object drops only that hole.
+  # Literal fields, and a call whose counter is 0, still call the
+  # existing fields function. Do not edit the .x. The object must sit in
   # _DRIVER_SEED_OBJS. The struct_lit loop below must name this
   # object for the rvalue entry and for struct_let_init. A field
   # read calls let-init. A second pair that still names

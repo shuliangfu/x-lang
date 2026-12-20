@@ -3,7 +3,8 @@
  * with a home the caller already reserved. That body pushes the home,
  * emits the initializer, then pops and stores w0. A sub of two index-divs
  * leaves one unmatched 32-byte slot, so the pop reads that slot and the
- * store faults. Drop only that probed net before the pop.
+ * store faults. A call of that sub leaves the same one hole: the counter
+ * already sums the call arguments. Drop only that probed net before the pop.
  * The rvalue entry is the same store when it has to reserve its own home.
  * Every other lit, including a literal field, still calls
  * pipeline_asm_emit_struct_lit_fields_elf_c. Do not edit the .x.
@@ -94,8 +95,10 @@ static int32_t s493_scalar_hole1(void *arena, void *mod, int32_t expr_ref, int32
             return 0;
         }
         iko = pipeline_expr_kind_ord_at(arena, iref);
-        /* Nested lits, binds, and the wide copy stay on the existing body. */
-        if (iko == 3 || iko == 44 || iko == 45 || iko == 46 || iko == 47 || iko == 48 || iko == 49) {
+        /* Nested lits, binds, indexes, and methods stay on the existing body.
+         * A call is a scalar store when the hole counter below is 0 or 1.
+         * PLATFORM: MACOS|DARWIN. */
+        if (iko == 3 || iko == 44 || iko == 45 || iko == 46 || iko == 47 || iko == 49) {
             return 0;
         }
         fsz = glue_struct_lit_field_store_sz(arena, expr_ref, fi);
@@ -207,7 +210,7 @@ static int32_t s493_emit_scalar(void *arena, void *elf_ctx, int32_t expr_ref, vo
         if (r != 0) {
             break;
         }
-        /* One hole is the probed sub-of-divs net. Other counts stay. */
+        /* One hole is the probed net: the sub, or a call of that sub. */
         if (holes[fi] == 1) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
                 r = -1;
