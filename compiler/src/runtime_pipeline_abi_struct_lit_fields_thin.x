@@ -935,7 +935,7 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
         }
       }
     }
-    /* [2]i16, [2]u16, [4]u8, and [4]i8 ARRAY_LIT leave the
+    /* [2]i16, [2]u16, [4]u8, [4]i8, and [4]bool ARRAY_LIT leave the
      * side-buffer address in x0. The wide copy rejects a count below
      * 8, so this fallthrough stores that address. Load the four
      * payload bytes and store them as one word. Halfword count is
@@ -994,8 +994,17 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
                   }
                 }
               }
-              /* TYPE_U8 is kind 2. Four bytes are one word. */
+              /* TYPE_U8 is kind 2. TYPE_BOOL is kind 1. Four of either
+               * are one word. Count is only 4. One size read covers
+               * both. PLATFORM: MACOS|DARWIN. */
+              splat_slot = 0;
               if (vec_bytes == 2) {
+                splat_slot = 1;
+              }
+              if (vec_bytes == 1) {
+                splat_slot = 1;
+              }
+              if (splat_slot != 0) {
                 unsafe {
                   peel_ref = pipeline_type_array_size_at(arena, fty);
                 }
