@@ -6,8 +6,9 @@
  * A call with two such arguments leaves two holes. Three arguments
  * leave three. Four arguments leave four. Five arguments leave five.
  * Six arguments leave six. Seven arguments leave seven. Eight
- * arguments leave eight. Darwin drops 32, 64, 96, 128, 160, 192,
- * 224, or 256 bytes for those counts.
+ * arguments leave eight. A nested two-hole argument makes nine.
+ * Darwin drops 32, 64, 96, 128, 160, 192, 224, 256, or 288
+ * bytes for those counts.
  * A return statement is emitted and
  * left alone. Linux only forwards.
  * PLATFORM: SHARED call / MACOS|DARWIN drop / LINUX forward.
@@ -47,6 +48,7 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
      * four-arg call. Five holes are the five-arg call.
      * Six holes are the six-arg call. Seven holes are the
      * seven-arg call. Eight holes are the eight-arg call.
+     * Nine holes are the nested two-hole argument.
      * Other counts stay. */
     if (ta == 1 && arena != 0 && expr_ref > 0) {
         if (pipeline_expr_kind_ord_at(arena, expr_ref) != 41) {
@@ -83,6 +85,10 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
                 }
             } else if (holes == 8) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 256, ta) != 0) {
+                    return -1;
+                }
+            } else if (holes == 9) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 288, ta) != 0) {
                     return -1;
                 }
             }
