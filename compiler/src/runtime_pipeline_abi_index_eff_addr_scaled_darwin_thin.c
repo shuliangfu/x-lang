@@ -99,8 +99,11 @@
  * sub sp, #32. The sub adds 32 back only for its right div, so the
  * whole index still nets one hole. The pop then reads the wrong
  * slot. Add those 32 bytes back after the index emit and before
- * the pop, only when that net is exactly one. A literal index and
- * (8/2)-(9/3) net zero. Do not add sp on the x8 path above.
+ * the pop, only when that net is exactly one. A sub of two such
+ * subs is also one: the sub emitter puts the right child's hole
+ * back, and the count includes that restore. Do not add 64 here.
+ * A literal index and (8/2)-(9/3) net zero. Do not add sp on the
+ * x8 path above.
  * Do not edit the pair arms.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -755,12 +758,15 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
 /* Net unmatched sub sp, #32 units. An index of a call field is 1.
  * A binop sums its children, then subtracts 1 when its right child
  * already caused the emitter to add 32 back. A sub of two index-divs
- * is 1. A literal index is 0. Depth past 12 stays 0.
+ * is 1. s478: a sub of two such subs is 1 too. Kind 5 restores that
+ * right-child hole even when the one-level test misses the sub.
+ * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
     int32_t ko;
     int32_t left_child;
     int32_t right_child;
+    int32_t nr;
     int32_t n;
 
     if (expr_ref <= 0 || depth > 12) {
@@ -776,8 +782,11 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     left_child = pipeline_expr_binop_left_ref_at(arena, expr_ref);
     right_child = pipeline_expr_binop_right_ref_at(arena, expr_ref);
     n = s476_hole_units_at(arena, left_child, depth + 1);
-    n = n + s476_hole_units_at(arena, right_child, depth + 1);
+    nr = s476_hole_units_at(arena, right_child, depth + 1);
+    n = n + nr;
     if (s476_right_drops_32(arena, right_child) != 0) {
+        n = n - 1;
+    } else if (ko == 5 && nr == 1) {
         n = n - 1;
     }
     if (n < 0) {

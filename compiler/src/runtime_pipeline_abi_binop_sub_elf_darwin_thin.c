@@ -21,6 +21,10 @@
  * a call-field index nets sub sp, #32. The pop then reads the
  * struct. Add those 32 bytes back only when the right child drops
  * them. (8 / 2) - (9 / 3) does not. Do not swap.
+ * s478: the right child can be that whole sub. It nets one hole,
+ * and the one-level test returns 0, so the pop reads the struct
+ * again. Add the same 32 when the shared hole count is one.
+ * Do not add 64 here. Do not swap.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -56,6 +60,7 @@ extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
 extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
+extern int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref);
 
 /* FIELD whose base is CALL or METHOD. Same kind test as the add twin.
  * Static: that copy is file-local, and this arm must not edit it.
@@ -127,6 +132,7 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
     int32_t ptr_rc;
     int32_t loff;
     int32_t roff;
+    int32_t drops;
 
     lit_slot[0] = 0;
     mixed_rc = glue_try_emit_mixed_f32_f64_arith_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta, 5);
@@ -249,8 +255,18 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
     if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
         return -1;
     }
-    /* Right side subtracted 32. The left value is at sp+32. */
+    /* Right side left one 32-byte hole on top of the pushed left
+     * value. s471 sees a div of indexes. s478 sees a sub of those
+     * divs: the one-level test misses it, and the hole count is 1.
+     * Add 32 once. Two holes stay for a later probe. */
+    drops = 0;
     if (s471_right_drops_32(arena, right_ref) != 0) {
+        drops = 1;
+    }
+    if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+        drops = 1;
+    }
+    if (drops != 0) {
         if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
             return -1;
         }
