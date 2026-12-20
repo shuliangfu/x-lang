@@ -766,6 +766,7 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * s482: an or of two such subs is the same. Kind 12 restores it.
  * s483: a xor of two such subs is the same. Kind 13 restores it.
  * s484: a div of two such subs is the same. Kind 7 restores it.
+ * s485: a mod of two such subs is the same. Kind 8 restores it.
  * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -792,7 +793,7 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     n = n + nr;
     if (s476_right_drops_32(arena, right_child) != 0) {
         n = n - 1;
-    } else if (nr == 1 && ((ko >= 4 && ko <= 7) || (ko >= 11 && ko <= 13))) {
+    } else if (nr == 1 && ((ko >= 4 && ko <= 8) || (ko >= 11 && ko <= 13))) {
         n = n - 1;
     }
     if (n < 0) {
