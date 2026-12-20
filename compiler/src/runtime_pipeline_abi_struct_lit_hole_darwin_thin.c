@@ -5,6 +5,9 @@
  * leaves one unmatched 32-byte slot, so the pop reads that slot and the
  * store faults. A call of that sub leaves the same one hole: the counter
  * already sums the call arguments. Drop only that probed net before the pop.
+ * A nested one-hole lit is stored by the same-TU walker, which never
+ * enters this entry. Emit that lit through this rvalue entry so the
+ * drop happens inside it. A literal nested lit stays on the old body.
  * The rvalue entry is the same store when it has to reserve its own home.
  * Every other lit, including a literal field, still calls
  * pipeline_asm_emit_struct_lit_fields_elf_c. Do not edit the .x.
@@ -95,10 +98,27 @@ static int32_t s493_scalar_hole1(void *arena, void *mod, int32_t expr_ref, int32
             return 0;
         }
         iko = pipeline_expr_kind_ord_at(arena, iref);
-        /* Nested lits, binds, indexes, and methods stay on the existing body.
+        /* Binds, indexes, and methods stay on the existing body.
          * A call is a scalar store when the hole counter below is 0 or 1.
-         * PLATFORM: MACOS|DARWIN. */
-        if (iko == 3 || iko == 44 || iko == 45 || iko == 46 || iko == 47 || iko == 49) {
+         * A nested lit is taken only when that lit itself is the narrow
+         * one-hole scalar. Its own emit drops the hole, so this field's
+         * hole stays 0. PLATFORM: MACOS|DARWIN. */
+        if (iko == 45) {
+            int32_t nn;
+            int32_t nrefs[64];
+            int32_t noffs[64];
+            int32_t nszs[64];
+            int32_t nholes[64];
+
+            nn = pipeline_expr_struct_lit_num_fields(arena, iref);
+            if (nn < 1 || nn > 64) {
+                return 0;
+            }
+            if (s493_scalar_hole1(arena, mod, iref, nn, nrefs, noffs, nszs, nholes) != 1) {
+                return 0;
+            }
+            saw = 1;
+        } else if (iko == 3 || iko == 44 || iko == 46 || iko == 47 || iko == 49) {
             return 0;
         }
         fsz = glue_struct_lit_field_store_sz(arena, expr_ref, fi);
