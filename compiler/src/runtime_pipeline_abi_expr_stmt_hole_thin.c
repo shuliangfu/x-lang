@@ -18,7 +18,8 @@
  * Two three-hole arguments plus six two-hole arguments make eighteen.
  * Three three-hole arguments plus five two-hole arguments make nineteen.
  * Four three-hole arguments plus four two-hole arguments make twenty.
- * Darwin drops 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 480, 512, 544, 576, 608, or 640
+ * Five three-hole arguments plus three two-hole arguments make twenty-one.
+ * Darwin drops 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 480, 512, 544, 576, 608, 640, or 672
  * bytes for those counts.
  * A return statement is emitted and
  * left alone. Linux only forwards.
@@ -71,6 +72,7 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
      * Eighteen holes are two three-hole arguments plus six two-hole arguments.
      * Nineteen holes are three three-hole arguments plus five two-hole arguments.
      * Twenty holes are four three-hole arguments plus four two-hole arguments.
+     * Twenty-one holes are five three-hole arguments plus three two-hole arguments.
      * Other counts stay. */
     if (ta == 1 && arena != 0 && expr_ref > 0) {
         if (pipeline_expr_kind_ord_at(arena, expr_ref) != 41) {
@@ -155,6 +157,10 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
                 }
             } else if (holes == 20) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 640, ta) != 0) {
+                    return -1;
+                }
+            } else if (holes == 21) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 672, ta) != 0) {
                     return -1;
                 }
             }
