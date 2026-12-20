@@ -17,8 +17,10 @@
  * s486: a right child that is a sub of two index-divs is not one-level.
  * The one-level test returns 0. When this emit is shl (op 0) and the
  * shared hole count of that right child is one, add the same 32 once
- * before the pop. Do not add 64. SHR and SAR stay on the one-level
- * test until a probe says they restore. Do not edit the .x.
+ * before the pop. Do not add 64.
+ * s487: signed shr of that same right child is asr and misses the
+ * one-level test too. Add the same 32 once for shr and sar when the
+ * hole count is one. Do not add 64. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -159,13 +161,13 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
             }
             /* Right side left one 32-byte hole on top of the pushed left
              * value. The one-level test sees an index or a div of indexes.
-             * s486 sees a sub of those divs, and only when this emit is shl.
-             * Add 32 once. Two holes stay for a later probe. */
+             * s486 sees a sub of those divs on shl. s487 sees the same
+             * sub on shr and sar. Add 32 once. Two holes stay for a later probe. */
             drops = 0;
             if (s469_emit_drops_32(arena, right_ref) != 0) {
                 drops = 1;
             }
-            if (op == 0 && s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+            if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
                 drops = 1;
             }
             if (drops != 0) {
