@@ -9,6 +9,11 @@
  * This twin calls the winner short name. Do not unwind s295.
  * Do not re-fold s392 or s393. Do not edit the .x.
  * The from_x.c seed uses pipeline_asm_expr_lit_i32_at_c. Do not wire it.
+ * s469: (xs[3]/xs[0]) << (xs[2]/xs[1]) makes glue_try return -2.
+ * The fallback pushes the left quotient, then the right quotient's
+ * index does sub sp, #0x20 and leaves it. The pop reads the struct
+ * and lsl shifts that. Add those 32 bytes back before the pop.
+ * Scalar (a<<b)<< (c<<d) does not move sp. Do not swap the amount.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -36,6 +41,73 @@ extern int32_t backend_enc_shr_cl_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_shr_cl_eax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_sar_cl_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_sar_cl_eax_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
+extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
+
+/* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
+static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
+
+/* INDEX whose base is FIELD of CALL/METHOD. That emit uses sub sp. */
+static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s461_field_of_call(arena, base);
+}
+
+/* PLATFORM: MACOS|DARWIN — a call-field index subtracts 32 and the
+ * binop that emits it does not put those bytes back. Scalar binops do not. */
+static int32_t s469_emit_drops_32(void *arena, int32_t expr_ref) {
+    int32_t ko;
+    int32_t child_l;
+    int32_t child_r;
+
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    child_l = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    child_r = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, child_l) != 0) {
+        return 1;
+    }
+    if (s463_index_of_call_field(arena, child_r) != 0) {
+        return 1;
+    }
+    return 0;
+}
 
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
@@ -77,6 +149,12 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
             }
             if (backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta) != 0) {
                 return -1;
+            }
+            /* Right side subtracted 32. The left value is at sp+32. */
+            if (s469_emit_drops_32(arena, right_ref) != 0) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                    return -1;
+                }
             }
             if (backend_enc_pop_rax_arch(elf_ctx, ta) != 0) {
                 return -1;
