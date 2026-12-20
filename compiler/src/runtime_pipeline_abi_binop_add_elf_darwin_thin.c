@@ -6,6 +6,12 @@
  * loser rec never calls pipeline_asm_emit_binop_add_elf_c, so (a + b) + c
  * emits only the right addend. This twin calls the winner short name.
  * Do not unwind s295. Do not re-fold s340 or s368-s385. Do not edit the .x.
+ * s461: make().a + make().a is two FIELD bases that are CALL.
+ * glue_finish_binop_commutative_slow_rax_rbx_elf_c emits both sides
+ * through pipeline_asm_emit_expr_elf_c__s295_loser_*, which returns
+ * -1 (CG002, no binary). Emit both sides through the winner short
+ * name, push the left i32, then pop it into rbx. make().a + 1 and
+ * one() + two() stay on the paths above this gate.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -28,6 +34,29 @@ extern int32_t backend_enc_mov_imm32_to_rbx_arch(void *elf_ctx, int32_t imm, int
 extern int32_t glue_emit_binop_add_rax_rbx_elf_c(void *arena, void *elf_ctx, void *ctx,
                                                 int32_t left_ref, int32_t right_ref, int32_t ta);
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+
+/* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
+static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
 extern void glue_asm73_left_assoc_spill_rbx_before_var_load_elf_c(void *arena, void *ctx,
                                                                  int32_t right_ref, int32_t ta,
@@ -40,6 +69,9 @@ extern int32_t glue_try_binop_commutative_rax_rbx_elf_c(void *arena, void *elf_c
 extern int32_t glue_finish_binop_commutative_slow_rax_rbx_elf_c(void *arena, void *elf_ctx,
                                                               int32_t left_ref, int32_t right_ref,
                                                               void *ctx, int32_t ta);
+extern void glue_binop_var_slot_cache_clear(void);
+extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
 
 int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
@@ -112,6 +144,26 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         glue_binop_var_slot_cache_invalidate_rbx();
         glue_asm73_left_assoc_spill_rbx_before_var_load_elf_c(arena, ctx, right_ref, ta, elf_ctx);
         if (glue_try_binop_load_operand_elf_c(arena, elf_ctx, right_ref, ctx, ta, 1) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    if (s461_field_of_call(arena, left_ref) != 0 && s461_field_of_call(arena, right_ref) != 0) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
             return -1;
         }
         if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
