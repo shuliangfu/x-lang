@@ -21,6 +21,9 @@
  * nets one hole, and the one-level test returns 0, so the pop
  * reads the struct. Add the same 32 when the shared hole count
  * is one and this emit is or, not xor. Do not add 64 here.
+ * s483: xor of two such subs is the same hole. The one-level test
+ * still returns 0, so the pop reads the struct. Add the same 32
+ * when the shared hole count is one. Do not add 64 here.
  * The same body emits xor. Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -206,17 +209,15 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
         }
         /* Right side left one 32-byte hole on top of the pushed left
          * value. s474 sees a div of indexes. s482 sees a sub of those
-         * divs when this emit is or: the one-level test misses it, and
-         * the hole count is 1. Add 32 once. Xor stays on the one-level
-         * test. Two holes stay for a later probe. */
+         * divs for or. s483 sees the same sub for xor. The one-level
+         * test misses it, and the hole count is 1. Add 32 once.
+         * Two holes stay for a later probe. */
         drops = 0;
         if (s474_right_drops_32(arena, right_ref) != 0) {
             drops = 1;
         }
-        if (is_xor == 0) {
-            if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-                drops = 1;
-            }
+        if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+            drops = 1;
         }
         if (drops != 0) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
