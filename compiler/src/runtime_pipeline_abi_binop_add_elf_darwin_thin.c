@@ -16,6 +16,10 @@
  * a FIELD of CALL. The index is not kind 44, so the s461 test
  * missed it and the loser path returned -1. Treat that index like
  * the field. make().xs[0] + 1 stays on the literal arm.
+ * s463: make().b + make().xs[3] pushes b, then the index does
+ * sub sp, #0x20, so the later pop reads the struct. Emit that
+ * index first, then push, then the field. Integer add is
+ * commutative. Two indexes on one add stay in source order.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -64,13 +68,10 @@ static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
 
 extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
 
-/* FIELD of CALL/METHOD, or INDEX of that field. VAR fields stay off. */
-static int32_t s462_call_value(void *arena, int32_t expr_ref) {
+/* INDEX whose base is FIELD of CALL/METHOD. That emit uses sub sp. */
+static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
     int32_t base;
 
-    if (s461_field_of_call(arena, expr_ref) != 0) {
-        return 1;
-    }
     if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
         return 0;
     }
@@ -79,6 +80,14 @@ static int32_t s462_call_value(void *arena, int32_t expr_ref) {
         return 0;
     }
     return s461_field_of_call(arena, base);
+}
+
+/* FIELD of CALL/METHOD, or INDEX of that field. VAR fields stay off. */
+static int32_t s462_call_value(void *arena, int32_t expr_ref) {
+    if (s461_field_of_call(arena, expr_ref) != 0) {
+        return 1;
+    }
+    return s463_index_of_call_field(arena, expr_ref);
 }
 
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
@@ -105,6 +114,8 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
     int32_t inl;
     int32_t mixed_rc;
     int32_t ptr_rc;
+    int32_t first_ref;
+    int32_t second_ref;
 
     lit_slot[0] = 0;
     mixed_rc = glue_try_emit_mixed_f32_f64_arith_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta, 4);
@@ -177,14 +188,21 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         return 0;
     }
     if (s462_call_value(arena, left_ref) != 0 && s462_call_value(arena, right_ref) != 0) {
+        first_ref = left_ref;
+        second_ref = right_ref;
+        if (s463_index_of_call_field(arena, right_ref) != 0 &&
+            s463_index_of_call_field(arena, left_ref) == 0) {
+            first_ref = right_ref;
+            second_ref = left_ref;
+        }
         glue_binop_var_slot_cache_clear();
-        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, first_ref, ctx, ta) != 0) {
             return -1;
         }
         if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
             return -1;
         }
-        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, second_ref, ctx, ta) != 0) {
             return -1;
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
