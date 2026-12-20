@@ -1710,6 +1710,44 @@ case "$UNAME_S" in
     if [ "${XLANG_BODY_SYNC_LET_ORDER_OVERLAY:-1}" = "1" ]; then
       _g05_pure_overlay src/runtime_pipeline_abi_block_body_sync_let_order_thin.x \
         build_asm/selfhost_pabi/body_sync_let_order.o pipeline_asm_emit_block_body_sync_elf
+      # s498: a discarded one-hole statement leaves the hole for the
+      # field pop. The thin calls glue_emit_block_expr_stmt_elf. Darwin
+      # drops that hole. Linux forwards. A prior overlay that still
+      # calls the expression emitter directly is not this knife.
+      # PLATFORM: MACOS|DARWIN + LINUX.
+      _g05_s498_c=src/runtime_pipeline_abi_expr_stmt_hole_thin.c
+      _g05_s498_o=build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o
+      _g05_s498_bs=build_asm/selfhost_pabi/body_sync_let_order.o
+      if [ "$UNAME_S" = "Darwin" ]; then
+        _g05_s498_u=' U _glue_emit_block_expr_stmt_elf$'
+        _g05_s498_t=' T _glue_emit_block_expr_stmt_elf$'
+      else
+        _g05_s498_u=' U glue_emit_block_expr_stmt_elf$'
+        _g05_s498_t=' T glue_emit_block_expr_stmt_elf$'
+      fi
+      if ! nm "$_g05_s498_bs" 2>/dev/null | grep -qE "$_g05_s498_u"; then
+        echo "g05_relink_env: ERROR s498 body_sync does not call glue_emit_block_expr_stmt_elf" >&2
+        exit 1
+      fi
+      if ! gcc -c -O2 -o "$_g05_s498_o" "$_g05_s498_c" 2>/tmp/g05_s498_exprstmt.err; then
+        echo "g05_relink_env: ERROR s498 expr stmt host-cc failed" >&2
+        exit 1
+      fi
+      if ! nm "$_g05_s498_o" 2>/dev/null | grep -qE "$_g05_s498_t"; then
+        echo "g05_relink_env: ERROR s498 expr stmt object lacks the strong export" >&2
+        exit 1
+      fi
+      if [ "$UNAME_S" = "Darwin" ]; then
+        if ! nm "$_g05_s498_o" 2>/dev/null | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+          || ! nm "$_g05_s498_o" 2>/dev/null | grep -qE " U _s476_index_expr_hole_units_c$" \
+          || ! nm "$_g05_s498_o" 2>/dev/null | grep -qE " U _backend_enc_call_stack_cleanup_arch$" \
+          || ! nm "$_g05_s498_o" 2>/dev/null | grep -qE " U _pipeline_expr_kind_ord_at$" \
+          || nm "$_g05_s498_o" 2>/dev/null | grep -q s295_loser; then
+          echo "g05_relink_env: ERROR s498 expr stmt Darwin nm gate failed" >&2
+          exit 1
+        fi
+      fi
+      echo "g05_relink_env: s498 host-cc expr stmt drops one hole" >&2
     fi
     # w2060: empty ARRAY_LIT [] on fixed T[N] must zero-fill (C ={}). Egg
     # glue_block_body_emit_let_init early-returned with no stores. Tip stack
@@ -8023,6 +8061,12 @@ fi
 if [ -n "$_PABI_SELFHOST" ] && [ -s build_asm/selfhost_pabi/body_sync_let_order.o ]; then
   _PABI_SELFHOST="build_asm/selfhost_pabi/body_sync_let_order.o $_PABI_SELFHOST"
 fi
+# s498: expression-statement hole drop. Linux forwards. The thin's
+# undefined reference keeps this object. PLATFORM: LINUX.
+if [ "$UNAME_S" = "Linux" ] && [ -n "$_PABI_SELFHOST" ] \
+  && [ -s build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o ]; then
+  _PABI_SELFHOST="build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o $_PABI_SELFHOST"
+fi
 # w2060: empty [] fixed T[N] zero-fill emit_let_init. First-wins.
 # PLATFORM: LINUX
 if [ -n "$_PABI_SELFHOST" ] && [ -s build_asm/selfhost_pabi/emit_let_init.o ]; then
@@ -9947,6 +9991,13 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
       done
     fi
     _PABI_SELFHOST="build_asm/selfhost_pabi/body_sync_let_order.o $_PABI_SELFHOST"
+    # s498: the statement helper is a separate object. body_sync only
+    # has an undefined reference. PLATFORM: MACOS|DARWIN.
+    if [ ! -s build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o ]; then
+      echo "g05_relink_env: ERROR s498 expr stmt host-cc object missing" >&2
+      exit 1
+    fi
+    _PABI_SELFHOST="build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o $_PABI_SELFHOST"
   fi
   # w2060: empty [] fixed T[N] zero-fill. Strong thin; weaken egg copy.
   # PLATFORM: MACOS|DARWIN.
