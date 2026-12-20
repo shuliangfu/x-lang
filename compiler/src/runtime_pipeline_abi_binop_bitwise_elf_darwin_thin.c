@@ -11,7 +11,13 @@
  * unchanged. Emit each field the same way as the slow path, then or
  * or xor. Scalar or and xor still use the commutative hit.
  * Do not retwin s391 or s408.
- * Does not claim three-end L4 / STEP7.
+ * s474: (8 / 2) | (9 / 3) is not a literal arm. The egg
+ * commutative tail emits both sides through the s295 loser, which
+ * has no DIV arm, so the or is x0|x0. A binop child (kind 4..21)
+ * is emitted through the winner. A div of two call-field indexes
+ * nets sub sp, #32, so add those bytes back before the pop when
+ * the right child drops them. (8 / 2) | (9 / 3) does not.
+ * The same body emits xor. Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -38,6 +44,82 @@ extern int32_t glue_try_binop_commutative_rax_rbx_elf_c(void *arena, void *elf_c
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_mov_rax_to_rbx_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rax_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
+extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
+
+/* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
+static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
+
+/* INDEX whose base is FIELD of CALL/METHOD. That emit uses sub sp. */
+static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s461_field_of_call(arena, base);
+}
+
+/* Binop child. The egg commutative emit stub is the s295 loser. */
+static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
+    int32_t ko;
+
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko >= 4 && ko <= 21) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Right child nets sub sp, #32. The push is then at sp+32. */
+static int32_t s474_right_drops_32(void *arena, int32_t expr_ref) {
+    int32_t ko;
+    int32_t left_child;
+    int32_t right_child;
+
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    left_child = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_child = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_child) != 0) {
+        return 1;
+    }
+    if (s463_index_of_call_field(arena, right_child) != 0) {
+        return 1;
+    }
+    return 0;
+}
 
 static int32_t binop_bitwise_apply(void *elf_ctx, int32_t ta, int32_t is_xor) {
     if (is_xor != 0) {
@@ -102,6 +184,36 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
             return -1;
         }
         glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Either child is a binop. Do not call the egg commutative tail. */
+    if (s474_binop_child(arena, left_ref) != 0 || s474_binop_child(arena, right_ref) != 0) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        /* Right side subtracted 32. The left value is at sp+32. */
+        if (s474_right_drops_32(arena, right_ref) != 0) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                return -1;
+            }
+        }
+        if (backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (binop_bitwise_apply(elf_ctx, ta, is_xor) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_clear();
         return 0;
     }
     vr = glue_try_binop_commutative_rax_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta);
