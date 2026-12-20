@@ -6,6 +6,12 @@
  * rec never emits a nested binop, so (a - b) - c becomes c - c.
  * This twin calls the winner short name. Do not unwind s295.
  * Do not re-fold s386 or s368-s385. Do not edit the .x.
+ * s464: make().b - make().xs[0] pushes b, then the index does
+ * sub sp, #0x20, so the later pop reads the struct. Emit that
+ * index first, push the loaded i32, then the field. Subtraction
+ * is not commutative: rax holds the field and rbx holds the
+ * index, so this arm calls rax-minus-rbx. Two indexes stay in
+ * source order. Left index then a field stays on the old path.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -35,6 +41,47 @@ extern int32_t backend_enc_load_rbp_to_rax_arch(void *elf_ctx, int32_t off, int3
 extern int32_t backend_enc_mov_rax_to_rbx_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
+extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+
+/* FIELD whose base is CALL or METHOD. Same kind test as the add twin.
+ * Static: that copy is file-local, and this arm must not edit it.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
+
+/* INDEX whose base is FIELD of CALL/METHOD. That emit uses sub sp. */
+static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s461_field_of_call(arena, base);
+}
 
 int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
@@ -118,6 +165,24 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
             return -1;
         }
         return glue_emit_binop_sub_rbx_minus_rax_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta);
+    }
+    /* Right index lowers sp for the whole rest of the function. Push
+     * after that lower, then emit the field into rax. */
+    if (s463_index_of_call_field(arena, right_ref) != 0 &&
+        s461_field_of_call(arena, left_ref) != 0) {
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        return glue_emit_binop_sub_rax_minus_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta);
     }
     if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
         return -1;
