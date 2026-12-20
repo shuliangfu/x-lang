@@ -334,7 +334,9 @@ function w636_sl_stamp_array_elems(arena: *u8, arr_ref: i32, field_ty: i32): i32
  * width. Their ARRAY_LIT leaves the side-buffer address in x0, and
  * the scalar store used to write that address. The gate below loads
  * the two packed halfwords and writes that one word. A wider
- * halfword array is not this gate. Layouts wider than 16 for the
+ * halfword array is not this gate. [4]u8 is the same four-byte
+ * address: element kind 2 and count 4 take that word store. A
+ * longer byte array is not this gate. Layouts wider than 16 for the
  * other kinds already copy from the address in x0.
  * @param arena *u8 — expression arena. Null returns -1.
  * @param elf_ctx *u8 — emit context. Null returns -1.
@@ -932,11 +934,11 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
         }
       }
     }
-    /* [2]i16 and [2]u16 ARRAY_LIT leave the side-buffer address in x0.
-     * The wide copy rejects a count below 8, so this fallthrough used
-     * to store that address (str w, then lsr #32, then str w). Load
-     * the two packed halfwords and store them as one word. The count
-     * is only 2. PLATFORM: MACOS|DARWIN. */
+    /* [2]i16, [2]u16, and [4]u8 ARRAY_LIT leave the side-buffer
+     * address in x0. The wide copy rejects a count below 8, so this
+     * fallthrough stores that address. Load the four payload bytes
+     * and store them as one word. Halfword count is only 2. Byte
+     * count is only 4. PLATFORM: MACOS|DARWIN. */
     if (iko == 46) {
       if (ta == 1) {
         if (fty > 0) {
@@ -951,6 +953,7 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
               unsafe {
                 vec_bytes = pipeline_type_kind_ord_at(arena, splat_elem);
               }
+              hw_ok = 0;
               if (vec_bytes == 8) {
                 unsafe {
                   peel_ref = pipeline_type_array_size_at(arena, fty);
@@ -959,7 +962,6 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
                   unsafe {
                     splat_go = pipeline_type_named_name_into(arena, splat_elem, &hw_nm[0]);
                   }
-                  hw_ok = 0;
                   if (splat_go == 3) {
                     if (hw_nm[0] == 105) {
                       if (hw_nm[1] == 49) {
@@ -976,22 +978,31 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
                       }
                     }
                   }
-                  if (hw_ok != 0) {
-                    unsafe {
-                      pipe_store_i32_le(&cell[0], 0, backend_enc_pop_rbx_arch(elf_ctx, ta));
-                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
-                      pipe_store_i32_le(&cell[0], 0, backend_enc_push_rbx_arch(elf_ctx, ta));
-                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
-                      /* ldr w0, [x0]. The word is the two halfwords. 0xB9400000. */
-                      pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 3107979264 as u32));
-                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
-                      pipe_store_i32_le(&cell[0], 0, backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, store_off, 4, ta));
-                      if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
-                    }
-                    fi = fi + 1;
-                    continue;
-                  }
                 }
+              }
+              /* TYPE_U8 is kind 2. Four bytes are one word. */
+              if (vec_bytes == 2) {
+                unsafe {
+                  peel_ref = pipeline_type_array_size_at(arena, fty);
+                }
+                if (peel_ref == 4) {
+                  hw_ok = 1;
+                }
+              }
+              if (hw_ok != 0) {
+                unsafe {
+                  pipe_store_i32_le(&cell[0], 0, backend_enc_pop_rbx_arch(elf_ctx, ta));
+                  if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                  pipe_store_i32_le(&cell[0], 0, backend_enc_push_rbx_arch(elf_ctx, ta));
+                  if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                  /* ldr w0, [x0]. The word is the payload. 0xB9400000. */
+                  pipe_store_i32_le(&cell[0], 0, backend_enc_append_u32_le_c(elf_ctx, 3107979264 as u32));
+                  if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                  pipe_store_i32_le(&cell[0], 0, backend_enc_store_rax_to_rbx_offset_arch(elf_ctx, store_off, 4, ta));
+                  if (w254_sl_cell_i32(&cell[0]) != 0) { return 0 - 1; }
+                }
+                fi = fi + 1;
+                continue;
               }
             }
           }
