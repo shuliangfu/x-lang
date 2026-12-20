@@ -336,7 +336,8 @@ function w636_sl_stamp_array_elems(arena: *u8, arr_ref: i32, field_ty: i32): i32
  * the two packed halfwords and writes that one word. A wider
  * halfword array is not this gate. [4]u8 is the same four-byte
  * address: element kind 2 and count 4 take that word store. A
- * longer byte array is not this gate. Layouts wider than 16 for the
+ * longer byte array is not this gate. Named i8, count 4, is the
+ * same four bytes: the name is two bytes, 105 then 56. Layouts wider than 16 for the
  * other kinds already copy from the address in x0.
  * @param arena *u8 — expression arena. Null returns -1.
  * @param elf_ctx *u8 — emit context. Null returns -1.
@@ -934,11 +935,11 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
         }
       }
     }
-    /* [2]i16, [2]u16, and [4]u8 ARRAY_LIT leave the side-buffer
-     * address in x0. The wide copy rejects a count below 8, so this
-     * fallthrough stores that address. Load the four payload bytes
-     * and store them as one word. Halfword count is only 2. Byte
-     * count is only 4. PLATFORM: MACOS|DARWIN. */
+    /* [2]i16, [2]u16, [4]u8, and [4]i8 ARRAY_LIT leave the
+     * side-buffer address in x0. The wide copy rejects a count below
+     * 8, so this fallthrough stores that address. Load the four
+     * payload bytes and store them as one word. Halfword count is
+     * only 2. Byte count is only 4. PLATFORM: MACOS|DARWIN. */
     if (iko == 46) {
       if (ta == 1) {
         if (fty > 0) {
@@ -975,6 +976,19 @@ export function win_emit_struct_lit_fields_into_parked_rbx(arena: *u8, elf_ctx: 
                         if (hw_nm[2] == 54) {
                           hw_ok = 1;
                         }
+                      }
+                    }
+                  }
+                }
+                /* Named i8 is kind 8, two bytes: 105, 56. Count 4. */
+                if (peel_ref == 4) {
+                  unsafe {
+                    splat_go = pipeline_type_named_name_into(arena, splat_elem, &hw_nm[0]);
+                  }
+                  if (splat_go == 2) {
+                    if (hw_nm[0] == 105) {
+                      if (hw_nm[1] == 56) {
+                        hw_ok = 1;
                       }
                     }
                   }
