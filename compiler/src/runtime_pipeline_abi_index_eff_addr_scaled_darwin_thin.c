@@ -786,6 +786,13 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     return n;
 }
 
+/* Net unmatched sub sp, #32 units of an index expression.
+ * The bounds guard calls this. Do not copy the walk.
+ * PLATFORM: MACOS|DARWIN */
+int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref) {
+    return s476_hole_units_at(arena, expr_ref, 0);
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {

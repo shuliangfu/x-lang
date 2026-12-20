@@ -7,6 +7,12 @@
  * glue_emit_slice_length_to_rbx_elf_c. s413: a non-literal fixed-array
  * index compares against the constant array_sz the same way a slice
  * compares against length-1. Do not retwin the s399 address math.
+ * s477: a store pushes the value, then this guard emits the index
+ * twice. Each index-div sub nets one unmatched sub sp, #32. The
+ * later pop of the value then misses 7. Add those 32 bytes back
+ * after each of those two emits when the net is exactly one.
+ * A literal index does not reach these emits. Do not add sp on
+ * the slice arm.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -32,6 +38,8 @@ extern int32_t backend_enc_label_arch(void *elf_ctx, uint8_t *name, int32_t name
 extern int32_t backend_enc_add_imm_to_rbx_arch(void *elf_ctx, int32_t imm, int32_t ta);
 extern int32_t glue_emit_slice_length_to_rbx_elf_c(void *arena, void *elf_ctx, void *ctx, int32_t ta,
                                                   int32_t base_ref);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
+extern int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref);
 
 int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx, int32_t ta,
                                           int32_t ix_ref, int32_t base_ref, int32_t idx_ref) {
@@ -102,6 +110,13 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         if (rc != 0) {
             return -1;
         }
+        /* This emit left the saved value 32 bytes below sp. */
+        if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
+            rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
+            if (rc != 0) {
+                return -1;
+            }
+        }
         rc = backend_enc_mov_imm32_to_rbx_arch(elf_ctx, 0, ta);
         if (rc != 0) {
             return -1;
@@ -125,6 +140,12 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         rc = pipeline_asm_emit_expr_elf_c(arena, elf_ctx, idx_ref, ctx, ta);
         if (rc != 0) {
             return -1;
+        }
+        if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
+            rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
+            if (rc != 0) {
+                return -1;
+            }
         }
         rc = backend_enc_mov_imm32_to_rbx_arch(elf_ctx, array_sz, ta);
         if (rc != 0) {
