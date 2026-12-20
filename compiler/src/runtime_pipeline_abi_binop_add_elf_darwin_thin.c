@@ -20,6 +20,11 @@
  * sub sp, #0x20, so the later pop reads the struct. Emit that
  * index first, then push, then the field. Integer add is
  * commutative. Two indexes on one add stay in source order.
+ * s466: make().xs[3] + make().xs[0] pushes the left index, then
+ * the right index does another sub sp, #0x20. The pop reads the
+ * struct. Add those 32 bytes back before the pop. xs[0] + xs[3]
+ * looked green because the struct's first word equals the left
+ * value. Do not swap two indexes.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -105,6 +110,7 @@ extern int32_t glue_finish_binop_commutative_slow_rax_rbx_elf_c(void *arena, voi
 extern void glue_binop_var_slot_cache_clear(void);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
 
 int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
@@ -204,6 +210,13 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         }
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, second_ref, ctx, ta) != 0) {
             return -1;
+        }
+        /* Both indexes subtract 32. The push is then at sp+32. */
+        if (s463_index_of_call_field(arena, first_ref) != 0 &&
+            s463_index_of_call_field(arena, second_ref) != 0) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                return -1;
+            }
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
             return -1;
