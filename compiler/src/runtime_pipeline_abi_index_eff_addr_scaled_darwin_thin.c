@@ -113,6 +113,7 @@ extern int32_t glue_emit_index_eff_addr_base_elf_c(void *arena, void *elf_ctx, i
                                                   void *ctx, int32_t ta);
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_unary_operand_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_as_operand_ref_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_int_val_at(void *arena, int32_t expr_ref);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rax_arch(void *elf_ctx, int32_t ta);
@@ -772,6 +773,8 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * s487: a shr of two such subs is the same. Kind 10 restores it.
  * s488: unary neg (kind 22) of that sub is still the operand's one hole.
  * The neg emitter does not pop a saved base. Kind 23 stays 0.
+ * s489: an i32 cast (kind 54) of that sub is still the operand's one hole.
+ * The cast does not pop the saved base.
  * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -791,6 +794,10 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     /* Unary neg does not pop. The operand's open hole is still open. */
     if (ko == 22) {
         return s476_hole_units_at(arena, pipeline_expr_unary_operand_ref_at(arena, expr_ref), depth + 1);
+    }
+    /* i32 cast does not pop. The operand's open hole is still open. */
+    if (ko == 54) {
+        return s476_hole_units_at(arena, pipeline_expr_as_operand_ref_at(arena, expr_ref), depth + 1);
     }
     if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
         return 0;
