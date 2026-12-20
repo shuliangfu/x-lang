@@ -760,6 +760,7 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * already caused the emitter to add 32 back. A sub of two index-divs
  * is 1. s478: a sub of two such subs is 1 too. Kind 5 restores that
  * right-child hole even when the one-level test misses the sub.
+ * s479: an add of two such subs is the same. Kind 4 restores it.
  * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -786,7 +787,7 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
     n = n + nr;
     if (s476_right_drops_32(arena, right_child) != 0) {
         n = n - 1;
-    } else if (ko == 5 && nr == 1) {
+    } else if (nr == 1 && (ko == 4 || ko == 5)) {
         n = n - 1;
     }
     if (n < 0) {
