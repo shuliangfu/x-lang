@@ -4,8 +4,9 @@
  * A discarded sub of two index-divs leaves one 32-byte hole. The
  * literal that follows lets the struct field pop that hole and fault.
  * A call with two such arguments leaves two holes. Three arguments
- * leave three. Four arguments leave four. Darwin drops 32, 64, 96,
- * or 128 bytes for those counts. A return statement is emitted and
+ * leave three. Four arguments leave four. Five arguments leave five.
+ * Darwin drops 32, 64, 96, 128, or 160 bytes for those counts.
+ * A return statement is emitted and
  * left alone. Linux only forwards.
  * PLATFORM: SHARED call / MACOS|DARWIN drop / LINUX forward.
  */
@@ -41,7 +42,8 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
     /* Kind 41 is return. It already leaves the function.
      * One hole is the discarded sub. Two holes are the two-arg call.
      * Three holes are the three-arg call. Four holes are the
-     * four-arg call. Other counts stay. */
+     * four-arg call. Five holes are the five-arg call.
+     * Other counts stay. */
     if (ta == 1 && arena != 0 && expr_ref > 0) {
         if (pipeline_expr_kind_ord_at(arena, expr_ref) != 41) {
             int32_t holes;
@@ -61,6 +63,10 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
                 }
             } else if (holes == 4) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 128, ta) != 0) {
+                    return -1;
+                }
+            } else if (holes == 5) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 160, ta) != 0) {
                     return -1;
                 }
             }
