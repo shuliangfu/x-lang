@@ -14,7 +14,8 @@
  * Six nested two-hole arguments make fourteen.
  * Seven nested two-hole arguments make fifteen.
  * Eight nested two-hole arguments make sixteen.
- * Darwin drops 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 480, or 512
+ * One three-hole argument plus seven two-hole arguments makes seventeen.
+ * Darwin drops 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 480, 512, or 544
  * bytes for those counts.
  * A return statement is emitted and
  * left alone. Linux only forwards.
@@ -63,6 +64,7 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
      * Fourteen holes are six nested two-hole arguments.
      * Fifteen holes are seven nested two-hole arguments.
      * Sixteen holes are eight nested two-hole arguments.
+     * Seventeen holes are one three-hole argument plus seven two-hole arguments.
      * Other counts stay. */
     if (ta == 1 && arena != 0 && expr_ref > 0) {
         if (pipeline_expr_kind_ord_at(arena, expr_ref) != 41) {
@@ -131,6 +133,10 @@ int32_t glue_emit_block_expr_stmt_elf(void *arena, void *elf_ctx, int32_t expr_r
                 }
             } else if (holes == 16) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 512, ta) != 0) {
+                    return -1;
+                }
+            } else if (holes == 17) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 544, ta) != 0) {
                     return -1;
                 }
             }
