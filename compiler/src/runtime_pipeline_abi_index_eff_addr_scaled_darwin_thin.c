@@ -772,9 +772,11 @@ static int32_t s476_right_drops_32(void *arena, int32_t expr_ref) {
  * s486: a shl of two such subs is the same. Kind 9 restores it.
  * s487: a shr of two such subs is the same. Kind 10 restores it.
  * s488: unary neg (kind 22) of that sub is still the operand's one hole.
- * The neg emitter does not pop a saved base. Kind 23 stays 0.
+ * The neg emitter does not pop a saved base.
  * s489: an i32 cast (kind 54) of that sub is still the operand's one hole.
  * The cast does not pop the saved base.
+ * s490: bitwise not (kind 23) of that sub is still the operand's one hole.
+ * mvn does not pop the saved base. Kind 24 stays 0.
  * A literal index is 0. Depth past 12 stays 0.
  * PLATFORM: MACOS|DARWIN — general scaled-index fallback only. */
 static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -791,8 +793,8 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
         return 1;
     }
     ko = pipeline_expr_kind_ord_at(arena, expr_ref);
-    /* Unary neg does not pop. The operand's open hole is still open. */
-    if (ko == 22) {
+    /* Unary neg and bitwise not do not pop. The operand hole stays open. */
+    if (ko == 22 || ko == 23) {
         return s476_hole_units_at(arena, pipeline_expr_unary_operand_ref_at(arena, expr_ref), depth + 1);
     }
     /* i32 cast does not pop. The operand's open hole is still open. */
