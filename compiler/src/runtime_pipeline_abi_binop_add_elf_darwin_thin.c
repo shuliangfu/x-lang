@@ -25,6 +25,17 @@
  * struct. Add those 32 bytes back before the pop. xs[0] + xs[3]
  * looked green because the struct's first word equals the left
  * value. Do not swap two indexes.
+ * s470: (make().xs[3] / make().xs[0]) + (make().xs[3] / make().xs[1]),
+ * (8 / 2) + (9 / 3), and (a / b) + (c / d) are not s462 call values
+ * and not literals. The egg commutative tail emits both sides
+ * through pipeline_asm_emit_expr_elf_c__s295_loser_*. That rec has
+ * no DIV arm, so each side returns 0 and the add is x0+x0. A binop
+ * child (kind 4..21) is emitted through the winner short name.
+ * (div) + 1 stays on the literal arm. Two indexes stay on s466.
+ * A div of two call-field indexes still nets sub sp, #32 after
+ * it returns. That hole sits between this push and the pop, so
+ * add those 32 bytes back only when the right child drops them.
+ * (8 / 2) + (9 / 3) does not.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -48,6 +59,8 @@ extern int32_t glue_emit_binop_add_rax_rbx_elf_c(void *arena, void *elf_ctx, voi
                                                 int32_t left_ref, int32_t right_ref, int32_t ta);
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
 
 /* FIELD whose base is CALL or METHOD. VAR fields stay on the old path. */
 static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
@@ -93,6 +106,41 @@ static int32_t s462_call_value(void *arena, int32_t expr_ref) {
         return 1;
     }
     return s463_index_of_call_field(arena, expr_ref);
+}
+
+/* Binop child. The egg commutative emit stub is the s295 loser. */
+static int32_t s470_binop_child(void *arena, int32_t expr_ref) {
+    int32_t ko;
+
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko >= 4 && ko <= 21) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Right child nets sub sp, #32. The push is then at sp+32. */
+static int32_t s470_right_drops_32(void *arena, int32_t expr_ref) {
+    int32_t ko;
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (s463_index_of_call_field(arena, expr_ref) != 0) {
+        return 1;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (!((ko >= 4 && ko <= 21) || (ko >= 28 && ko <= 38))) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_ref) != 0) {
+        return 1;
+    }
+    if (s463_index_of_call_field(arena, right_ref) != 0) {
+        return 1;
+    }
+    return 0;
 }
 
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
@@ -214,6 +262,33 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         /* Both indexes subtract 32. The push is then at sp+32. */
         if (s463_index_of_call_field(arena, first_ref) != 0 &&
             s463_index_of_call_field(arena, second_ref) != 0) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                return -1;
+            }
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Either child is a binop. Do not call the egg commutative tail. */
+    if (s470_binop_child(arena, left_ref) != 0 || s470_binop_child(arena, right_ref) != 0) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        /* Right side subtracted 32. The left value is at sp+32. */
+        if (s470_right_drops_32(arena, right_ref) != 0) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
                 return -1;
             }
