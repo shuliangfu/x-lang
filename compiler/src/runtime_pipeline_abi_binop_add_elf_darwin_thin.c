@@ -12,6 +12,10 @@
  * -1 (CG002, no binary). Emit both sides through the winner short
  * name, push the left i32, then pop it into rbx. make().a + 1 and
  * one() + two() stay on the paths above this gate.
+ * s462: make().xs[0] + make().b is an INDEX of that same field, plus
+ * a FIELD of CALL. The index is not kind 44, so the s461 test
+ * missed it and the loser path returned -1. Treat that index like
+ * the field. make().xs[0] + 1 stays on the literal arm.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -57,6 +61,26 @@ static int32_t s461_field_of_call(void *arena, int32_t expr_ref) {
     }
     return 0;
 }
+
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+
+/* FIELD of CALL/METHOD, or INDEX of that field. VAR fields stay off. */
+static int32_t s462_call_value(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (s461_field_of_call(arena, expr_ref) != 0) {
+        return 1;
+    }
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s461_field_of_call(arena, base);
+}
+
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
 extern void glue_asm73_left_assoc_spill_rbx_before_var_load_elf_c(void *arena, void *ctx,
                                                                  int32_t right_ref, int32_t ta,
@@ -152,7 +176,7 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         glue_binop_var_slot_cache_invalidate_rax();
         return 0;
     }
-    if (s461_field_of_call(arena, left_ref) != 0 && s461_field_of_call(arena, right_ref) != 0) {
+    if (s462_call_value(arena, left_ref) != 0 && s462_call_value(arena, right_ref) != 0) {
         glue_binop_var_slot_cache_clear();
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
             return -1;
