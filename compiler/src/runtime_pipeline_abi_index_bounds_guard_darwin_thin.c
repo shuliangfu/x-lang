@@ -89,25 +89,45 @@ static int32_t s650_index_of_call_field(void *arena, int32_t expr_ref) {
     return s650_field_of_call(arena, base);
 }
 
-/* A div of two call-field indexes leaves 16. One hole stays 32
- * for every other index. Do not move the hole-walk cap.
+/* A div of two call-field indexes leaves 16. A sub of two such
+ * leftovers leaves 16. One hole stays 32 for every other index.
+ * depth is a cycle guard, not the hole-walk cap (that cap stays 1024).
  * PLATFORM: MACOS|DARWIN. */
-static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref) {
+static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t depth) {
+    int32_t ko;
     int32_t left_ref;
     int32_t right_ref;
 
-    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 7) {
+    if (depth >= 32) {
         return 0;
     }
-    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
-    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
-    if (s650_index_of_call_field(arena, left_ref) == 0) {
-        return 0;
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko == 7) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s650_index_of_call_field(arena, left_ref) == 0) {
+            return 0;
+        }
+        if (s650_index_of_call_field(arena, right_ref) == 0) {
+            return 0;
+        }
+        return 16;
     }
-    if (s650_index_of_call_field(arena, right_ref) == 0) {
-        return 0;
+    /* Kind 5 is sub. A sub of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 5) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s650_div_of_call_fields(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s650_div_of_call_fields(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
     }
-    return 16;
+    return 0;
 }
 
 int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx, int32_t ta,
@@ -182,7 +202,7 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         /* This emit left the saved value 32 bytes below sp.
          * A div of two call-field indexes leaves 16.
          * PLATFORM: MACOS|DARWIN. */
-        if (s650_div_of_call_fields(arena, idx_ref) == 16) {
+        if (s650_div_of_call_fields(arena, idx_ref, 0) == 16) {
             rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
             if (rc != 0) {
                 return -1;
@@ -219,7 +239,7 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         }
         /* Same 16 for a div of two call-field indexes. One hole stays 32.
          * PLATFORM: MACOS|DARWIN. */
-        if (s650_div_of_call_fields(arena, idx_ref) == 16) {
+        if (s650_div_of_call_fields(arena, idx_ref, 0) == 16) {
             rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
             if (rc != 0) {
                 return -1;
