@@ -22,6 +22,10 @@
  * s600: (2 + 3) & (2 + 3) was 0. The right add leaves one stp
  * of 16. Adding 32 pops the struct, so the and used 8.
  * Clean 16. The hole-walk cap stays 848. Do not edit the .x.
+ * s603: (5 & 5) & (5 & 5) was 0. The right and leaves one stp
+ * of 16. Adding 32 pops the struct, so the outer and used 8.
+ * Kind 11 (and) whose both sides leave 16 also leaves 16.
+ * The hole-walk cap stays 848. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -154,6 +158,19 @@ static int32_t s600_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 16;
     }
     if (ko == 4 || ko == 5) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s600_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s600_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 11 is and. An and of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 11) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s600_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
