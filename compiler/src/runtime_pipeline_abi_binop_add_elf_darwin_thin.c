@@ -40,6 +40,12 @@
  * nets one hole, and the one-level test returns 0, so the pop
  * reads the struct. Add the same 32 when the shared hole count
  * is one. Do not add 64 here. Do not swap.
+ * s582: c.b + d.b is two FIELD bases that are locals, not CALL.
+ * The commutative tail emits both sides through the s295 loser,
+ * which returns -1. Emit both through the winner, push the left
+ * i32, then pop it into rbx. A local field load does not leave
+ * a 32-byte hole. Call-field adds stay on s461. c.b + 1 stays
+ * on the literal arm. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -145,6 +151,24 @@ static int32_t s470_right_drops_32(void *arena, int32_t expr_ref) {
         return 1;
     }
     return 0;
+}
+
+/* FIELD whose base is a local VAR. Call and method fields stay on s461.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s582_field_of_var(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, base) != 3) {
+        return 0;
+    }
+    return 1;
 }
 
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
@@ -308,6 +332,27 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
                 return -1;
             }
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Two local fields. The loser tail cannot emit them. */
+    if (s582_field_of_var(arena, left_ref) != 0 && s582_field_of_var(arena, right_ref) != 0) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
             return -1;
