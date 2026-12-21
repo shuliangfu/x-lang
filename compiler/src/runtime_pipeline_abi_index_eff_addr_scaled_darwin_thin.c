@@ -10,6 +10,11 @@
  * index adds iv*esz, otherwise push / emit idx / mov rbx / pop / scale.
  * The idx emit calls the winner short name pipeline_asm_emit_expr_elf_c.
  * Do not unwind s295. Do not edit the .x. Do not wire the from_x.c seed.
+ * s650: xs[(xs[0] / xs[1])] of [8, 4, 9, 3] was a bus error.
+ * The quotient is 2, so the load is xs[2], which is 9.
+ * The div of two call-field indexes leaves 16. A one-hole
+ * cleanup of 32 pops the saved base. Clean 16 for that div.
+ * The hole-walk cap stays 1024. Do not add kind 10 here.
  * Do not re-fold s395-s398.
  *
  * s411: call glue_emit_index_bounds_guard_elf_c before the base, as the
@@ -845,6 +850,27 @@ int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref) {
     return s476_hole_units_at(arena, expr_ref, 0);
 }
 
+/* A div of two call-field indexes leaves 16. One hole is still
+ * 32 for every other index. Do not move the hole-walk cap.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 7) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_ref) == 0) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -1066,9 +1092,17 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
         return -1;
     }
     /* Index left one unmatched sub sp, #32. The saved base is at sp+32.
-     * Only that probed net. A zero hole stays on the old pop. */
+     * A div of two call-field indexes leaves 16, so that pop would
+     * read past the base. One hole stays 32 for every other index.
+     * The hole-walk cap stays 1024. A zero hole stays on the old pop.
+     * PLATFORM: MACOS|DARWIN. */
     holes = s476_hole_units_at(arena, idx_ref, 0);
-    if (holes == 1) {
+    if (s650_div_of_call_fields(arena, idx_ref) == 16) {
+        rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
+        if (rc != 0) {
+            return -1;
+        }
+    } else if (holes == 1) {
         rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
         if (rc != 0) {
             return -1;
