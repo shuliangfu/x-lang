@@ -127,6 +127,20 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
         }
         return 16;
     }
+    /* Kind 4 is add. An add of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 4) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s650_div_of_call_fields(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s650_div_of_call_fields(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
     return 0;
 }
 
