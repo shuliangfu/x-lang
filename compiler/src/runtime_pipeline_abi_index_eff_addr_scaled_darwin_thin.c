@@ -893,6 +893,17 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 return 16;
             }
         }
+        /* A literal divided by a call-field index still leaves 16.
+         * The hole walk counts the literal as 0 and then drops the
+         * call-field hole, so nothing cleans those 16 bytes.
+         * The measured literal is 1, not 0. The measured divisor is
+         * the element 3, not 0. Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+            if (s463_index_of_call_field(arena, right_ref) != 0) {
+                return 16;
+            }
+        }
         return 0;
     }
     /* Kind 5 is sub. A sub of two 16-byte leftovers leaves 16.
