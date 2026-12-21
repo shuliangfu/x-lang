@@ -14,7 +14,11 @@
  * back before the pop when the expr between the push and the pop
  * is an index of a call-field. Do not swap the divisor. The same
  * pop feeds the shift amount, so xs[2] << xs[0] was 6 only because
- * the struct's first word is 1. Does not claim three-end L4 / STEP7.
+ * the struct's first word is 1.
+ * s587: make().xs[0] / make().xs[1] spills with stp [sp, #-16]!.
+ * Adding 32 pops the struct, so sdiv's divisor is that word and
+ * the quotient is 0. Clean 16. Do not edit the .x.
+ * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
 #include <stdint.h>
@@ -71,12 +75,12 @@ static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
     return s461_field_of_call(arena, base);
 }
 
-/* PLATFORM: MACOS|DARWIN — the index subtracts 32 and leaves it.
- * The rbx push is then at sp+32. Same 32 as the 20-byte Wide. */
+/* PLATFORM: MACOS|DARWIN — a call-field index spills with
+ * stp [sp, #-16]!. Cleaning 32 pops the saved divisor. */
 static int32_t s467_pop_rbx_after_call_index(void *arena, void *elf_ctx, int32_t mid_ref,
                                             int32_t ta) {
     if (s463_index_of_call_field(arena, mid_ref) != 0) {
-        if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+        if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
             return -1;
         }
     }
