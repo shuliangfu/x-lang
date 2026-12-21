@@ -49,6 +49,12 @@
  * and used 8. 0 & 0 and 8 & 0 both exit 0. The outer
  * cleanup was add sp, #0x20, then and x0, x0, x1. Kind 12
  * (or) whose both sides leave 16 also leaves 16.
+ * s640: ((P ^ P) & (P ^ P)) stayed rc 0. P is (5 >> 5) * (5 >> 5).
+ * Each side is a xor of two such muls and the inner xor
+ * already leaves 16. Adding 32 pops the struct, so the
+ * and used 8. 0 & 0 and 8 & 0 both exit 0. The outer
+ * cleanup was add sp, #0x20, then and x0, x0, x1. Kind 13
+ * (xor) whose both sides leave 16 also leaves 16.
  * The hole-walk cap stays 1024. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
@@ -158,7 +164,7 @@ static int32_t s473_right_drops_32(void *arena, int32_t expr_ref) {
 
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, an and, a shl,
- * a shr, a mul, or an or whose both sides leave 16 also leaves 16.
+ * a shr, a mul, an or, or a xor whose both sides leave 16 also leaves 16.
  * depth is a cycle guard, not the hole-walk cap (that cap stays 1024).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s600_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -257,6 +263,19 @@ static int32_t s600_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         return 16;
     }
+    /* Kind 13 is xor. A xor of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 13) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s600_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s600_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
     return 0;
 }
 
@@ -336,6 +355,7 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
          * A shr of two such leftovers leaves the same 16.
          * A mul of two such leftovers leaves the same 16.
          * An or of two such leftovers leaves the same 16.
+         * A xor of two such leftovers leaves the same 16.
          * Adding 32 pops the saved and. s473 still cleans 32
          * for any other one-hole child.
          * PLATFORM: MACOS|DARWIN. */
