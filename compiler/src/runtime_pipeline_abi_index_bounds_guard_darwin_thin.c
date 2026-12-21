@@ -13,6 +13,12 @@
  * after each of those two emits when the net is exactly one.
  * A literal index does not reach these emits. Do not add sp on
  * the slice arm.
+ * s650: xs[(xs[0] / xs[1])] of [8, 4, 9, 3] was a bus error.
+ * The quotient is 2, so the load is xs[2], which is 9.
+ * The div of two call-field indexes leaves 16. Cleaning 32
+ * after each emit drops 16 too many. Clean 16 for that div.
+ * One hole stays 32 for every other index. The hole-walk cap
+ * stays 1024. Do not add kind 10 here. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -40,6 +46,69 @@ extern int32_t glue_emit_slice_length_to_rbx_elf_c(void *arena, void *elf_ctx, v
                                                   int32_t base_ref);
 extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
 extern int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_index_base_ref(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_field_access_base_ref(void *arena, int32_t fa_ref);
+
+/* FIELD whose base is CALL or METHOD. VAR fields stay on the old path.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s650_field_of_call(void *arena, int32_t expr_ref) {
+    int32_t base;
+    int32_t base_kind;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 44) {
+        return 0;
+    }
+    base = pipeline_expr_field_access_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    base_kind = pipeline_expr_kind_ord_at(arena, base);
+    if (base_kind == 48) {
+        return 1;
+    }
+    if (base_kind == 49) {
+        return 1;
+    }
+    return 0;
+}
+
+/* INDEX whose base is FIELD of CALL/METHOD.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s650_index_of_call_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s650_field_of_call(arena, base);
+}
+
+/* A div of two call-field indexes leaves 16. One hole stays 32
+ * for every other index. Do not move the hole-walk cap.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 7) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s650_index_of_call_field(arena, left_ref) == 0) {
+        return 0;
+    }
+    if (s650_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
 
 int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx, int32_t ta,
                                           int32_t ix_ref, int32_t base_ref, int32_t idx_ref) {
@@ -110,8 +179,15 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         if (rc != 0) {
             return -1;
         }
-        /* This emit left the saved value 32 bytes below sp. */
-        if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
+        /* This emit left the saved value 32 bytes below sp.
+         * A div of two call-field indexes leaves 16.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s650_div_of_call_fields(arena, idx_ref) == 16) {
+            rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
+            if (rc != 0) {
+                return -1;
+            }
+        } else if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
             rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
             if (rc != 0) {
                 return -1;
@@ -141,7 +217,14 @@ int32_t glue_emit_index_bounds_guard_elf_c(void *arena, void *elf_ctx, void *ctx
         if (rc != 0) {
             return -1;
         }
-        if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
+        /* Same 16 for a div of two call-field indexes. One hole stays 32.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s650_div_of_call_fields(arena, idx_ref) == 16) {
+            rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
+            if (rc != 0) {
+                return -1;
+            }
+        } else if (s476_index_expr_hole_units_c(arena, idx_ref) == 1) {
             rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
             if (rc != 0) {
                 return -1;
