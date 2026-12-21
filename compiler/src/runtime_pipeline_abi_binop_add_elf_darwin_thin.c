@@ -98,6 +98,12 @@
  * already leaves 16. Adding 32 pops the struct, so the
  * sum used 8. 0 + 0 is 0 and 8 + 0 is 8. Kind 11 (and)
  * whose both sides leave 16 also leaves 16.
+ * s631: ((P | P) + (P | P)) was 8. P is (5 >> 5) * (5 >> 5).
+ * Each side is an or of two such muls and the inner or
+ * already leaves 16. Adding 32 pops the struct, so the
+ * sum used 8. 0 + 0 is 0 and 8 + 0 is 8. Kind 12 (or)
+ * whose both sides leave 16 also leaves 16.
+ * The hole-walk cap stays 1024. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -183,9 +189,9 @@ static int32_t s470_binop_child(void *arena, int32_t expr_ref) {
 
 /* Leftover bytes of a call-index div tower. Same shape as the
  * sub twin, which is file-local. A div of two call-field indexes
- * leaves 16. An add, a sub, a shl, a shr, a mul, or an and whose both
- * sides leave 16 also leaves 16.
- * depth is a cycle guard, not the hole-walk cap (that stays 848).
+ * leaves 16. An add, a sub, a shl, a shr, a mul, an and, or an or
+ * whose both sides leave 16 also leaves 16.
+ * depth is a cycle guard, not the hole-walk cap (that stays 1024).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
     int32_t ko;
@@ -260,6 +266,19 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     /* Kind 11 is and. An and of two 16-byte leftovers leaves 16.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 11) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s593_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 12 is or. An or of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 12) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
@@ -484,6 +503,7 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
          * leftovers leaves the same 16. A shr of two such
          * leftovers leaves the same 16. A mul of two such
          * leftovers leaves the same 16. An and of two such
+         * leftovers leaves the same 16. An or of two such
          * leftovers leaves the same 16. s479 still cleans 32. */
         drops = 0;
         if (s593_calldiv_leftover_at(arena, right_ref, 0) == 16) {
