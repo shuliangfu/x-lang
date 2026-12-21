@@ -230,6 +230,8 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 16;
     }
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
+     * A call-field index shifted by a local already popped both
+     * slots. Do not return 16 for that shape. The add cleans 0.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 9) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
@@ -340,6 +342,30 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 0;
     }
     return 0;
+}
+
+/* Kind 9 shl of a call-field index and a local already popped
+ * the call-field slot and the shift count. s470 would still
+ * clean 32 because that left child is a call-field, and that
+ * drops the pushed add left. This shape contributes 0.
+ * The measured local is 0. Do not return 16. Do not add kind 10.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s702_shl_already_popped(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 9) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_ref) == 0) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, right_ref) != 3) {
+        return 0;
+    }
+    return 1;
 }
 
 /* Right child nets sub sp, #32. The push is then at sp+32. */
@@ -559,6 +585,10 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         drops = 0;
         if (s593_calldiv_leftover_at(arena, right_ref, 0) == 16) {
             drops = 16;
+        } else if (s702_shl_already_popped(arena, right_ref) != 0) {
+            /* The shift already removed its 16. Cleaning 16 or 32
+             * here drops the pushed left operand. */
+            drops = 0;
         } else {
             if (s470_right_drops_32(arena, right_ref) != 0) {
                 drops = 32;
