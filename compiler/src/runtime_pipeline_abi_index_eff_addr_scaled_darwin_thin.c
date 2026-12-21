@@ -872,18 +872,26 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
     if (ko == 7) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
-        if (s463_index_of_call_field(arena, left_ref) == 0) {
+        if (s463_index_of_call_field(arena, left_ref) != 0) {
+            if (s463_index_of_call_field(arena, right_ref) != 0) {
+                return 16;
+            }
+            /* Kind 0 is an integer literal. It does not leave 16.
+             * A div of a call-field index and that literal still leaves 16.
+             * The measured literal is 1, not 0. Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
             return 0;
         }
-        if (s463_index_of_call_field(arena, right_ref) != 0) {
-            return 16;
-        }
-        /* Kind 0 is an integer literal. It does not leave 16.
-         * A div of a call-field index and that literal still leaves 16.
+        /* A 16-byte leftover divided by an integer literal still leaves 16.
          * The measured literal is 1, not 0. Do not add kind 10 here.
          * PLATFORM: MACOS|DARWIN. */
-        if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
-            return 16;
+        if (s650_div_of_call_fields(arena, left_ref, depth + 1) == 16) {
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
         }
         return 0;
     }
