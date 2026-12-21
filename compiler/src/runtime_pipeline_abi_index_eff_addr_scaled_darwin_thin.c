@@ -853,6 +853,19 @@ static int32_t s476_hole_units_at(void *arena, int32_t expr_ref, int32_t depth) 
             }
         }
     }
+    /* Kind 8 is mod. The mod emitter already pops the call-field
+     * slot and the pushed local before this cleanup. Counting the
+     * call-field as 1 would clean 32 and drop the saved base.
+     * The measured local is 3, not 0. A zero hole stays on the old pop.
+     * Do not add kind 10 here. Do not return 16 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 8) {
+        if (s463_index_of_call_field(arena, left_child) != 0) {
+            if (pipeline_expr_kind_ord_at(arena, right_child) == 3) {
+                return 0;
+            }
+        }
+    }
     return n;
 }
 
