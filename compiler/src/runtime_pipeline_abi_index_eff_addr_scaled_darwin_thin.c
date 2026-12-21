@@ -1102,6 +1102,17 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                     return 16;
                 }
             }
+            /* Kind 3 is a variable. A local bitwise-anded with a
+             * call-field index still leaves 16. The hole walk counts the
+             * local as 0 and then drops the call-field hole, so nothing
+             * cleans those 16 bytes. The measured local is 3, not a literal.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 3) {
+                if (s463_index_of_call_field(arena, right_ref) != 0) {
+                    return 16;
+                }
+            }
             return 0;
         }
         if (s650_div_of_call_fields(arena, right_ref, depth + 1) == 16) {
