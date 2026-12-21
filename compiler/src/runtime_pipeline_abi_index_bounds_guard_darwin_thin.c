@@ -101,6 +101,12 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
     if (depth >= 32) {
         return 0;
     }
+    /* A call-field index itself leaves 16. The hole walk still counts it as 1.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (s650_index_of_call_field(arena, expr_ref) != 0) {
+        return 16;
+    }
     ko = pipeline_expr_kind_ord_at(arena, expr_ref);
     if (ko == 7) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
