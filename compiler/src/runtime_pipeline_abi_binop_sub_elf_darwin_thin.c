@@ -29,6 +29,10 @@
  * is 2 - 2. The right div leaves one stp of 16. Adding 32 pops
  * the saved left quotient, so the difference was 6. Clean 16.
  * Do not edit the .x.
+ * s591: that difference minus the other difference is 0 - 0.
+ * The right sub leaves one stp of 16. Adding 32 pops the saved
+ * left difference, so the result was 8. Clean 16.
+ * Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -102,6 +106,45 @@ static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
         return 0;
     }
     return s461_field_of_call(arena, base);
+}
+
+/* SUB of two divs of call-field indexes. The add twin's copy is
+ * file-local. This arm only chooses the cleanup size.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s591_sub_of_call_divs(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+    int32_t div_left;
+    int32_t div_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 5) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 7) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, right_ref) != 7) {
+        return 0;
+    }
+    div_left = pipeline_expr_binop_left_ref_at(arena, left_ref);
+    div_right = pipeline_expr_binop_right_ref_at(arena, left_ref);
+    if (s463_index_of_call_field(arena, div_left) == 0) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, div_right) == 0) {
+        return 0;
+    }
+    div_left = pipeline_expr_binop_left_ref_at(arena, right_ref);
+    div_right = pipeline_expr_binop_right_ref_at(arena, right_ref);
+    if (s463_index_of_call_field(arena, div_left) == 0) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, div_right) == 0) {
+        return 0;
+    }
+    return 1;
 }
 
 /* Right child nets sub sp, #32. The push is then at sp+32. */
@@ -262,12 +305,15 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
     /* Right side left a hole on top of the pushed left value.
      * A div of two call-field indexes already cleaned its left
      * spill. The right index's stp is 16 bytes. Adding 32 pops
-     * the saved quotient. s478 still cleans 32.
+     * the saved quotient. A sub of two such divs leaves the
+     * same 16. s478 still cleans 32 for any other one-hole child.
      * PLATFORM: MACOS|DARWIN. */
     drops = 0;
     if (pipeline_expr_kind_ord_at(arena, right_ref) == 7 &&
         s463_index_of_call_field(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) != 0 &&
         s463_index_of_call_field(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) != 0) {
+        drops = 16;
+    } else if (s591_sub_of_call_divs(arena, right_ref) != 0) {
         drops = 16;
     } else {
         if (s471_right_drops_32(arena, right_ref) != 0) {
