@@ -46,6 +46,11 @@
  * i32, then pop it into rbx. A local field load does not leave
  * a 32-byte hole. Call-field adds stay on s461. c.b + 1 stays
  * on the literal arm. Do not edit the .x.
+ * s583: make().b + c.b is one call field and one local field.
+ * Both-call stayed on s461 and both-local stayed on s582, so the
+ * mixed pair fell through to the s295 loser and returned -1.
+ * The same push/pop covers that pair. An index of a call field
+ * still drops 32 bytes and stays on s463. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -342,8 +347,10 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         glue_binop_var_slot_cache_invalidate_rax();
         return 0;
     }
-    /* Two local fields. The loser tail cannot emit them. */
-    if (s582_field_of_var(arena, left_ref) != 0 && s582_field_of_var(arena, right_ref) != 0) {
+    /* Two local fields, or one local field and one call field.
+     * The loser tail cannot emit them. An index stays off this arm. */
+    if ((s582_field_of_var(arena, left_ref) != 0 || s461_field_of_call(arena, left_ref) != 0) &&
+        (s582_field_of_var(arena, right_ref) != 0 || s461_field_of_call(arena, right_ref) != 0)) {
         glue_binop_var_slot_cache_clear();
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
             return -1;
