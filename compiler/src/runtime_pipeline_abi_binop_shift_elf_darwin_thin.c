@@ -21,6 +21,9 @@
  * s487: signed shr of that same right child is asr and misses the
  * one-level test too. Add the same 32 once for shr and sar when the
  * hole count is one. Do not add 64. Do not edit the .x.
+ * s599: (2 + 3) << (2 + 3) was 0. The right add leaves one stp
+ * of 16. Adding 32 pops the struct, so the shift used 8.
+ * Clean 16. The hole-walk cap stays 848. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -117,6 +120,45 @@ static int32_t s469_emit_drops_32(void *arena, int32_t expr_ref) {
     return 0;
 }
 
+/* Leftover bytes of a call-index div tower. A div of two
+ * call-field indexes leaves 16. An add or a sub whose both
+ * sides leave 16 also leaves 16. depth is a cycle guard, not
+ * the hole-walk cap (that cap stays 848).
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s599_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
+    int32_t ko;
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (depth >= 32) {
+        return 0;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko == 7) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s463_index_of_call_field(arena, left_ref) == 0) {
+            return 0;
+        }
+        if (s463_index_of_call_field(arena, right_ref) == 0) {
+            return 0;
+        }
+        return 16;
+    }
+    if (ko == 4 || ko == 5) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s599_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s599_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    return 0;
+}
+
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
     int32_t lit_slot[1];
@@ -159,19 +201,24 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
             if (backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta) != 0) {
                 return -1;
             }
-            /* Right side left one 32-byte hole on top of the pushed left
-             * value. The one-level test sees an index or a div of indexes.
-             * s486 sees a sub of those divs on shl. s487 sees the same
-             * sub on shr and sar. Add 32 once. Two holes stay for a later probe. */
+            /* Right side left a hole on top of the pushed left value.
+             * An add of two call-index divs leaves one stp of 16.
+             * Adding 32 pops the saved shift. s469 still cleans 32
+             * for any other one-hole child.
+             * PLATFORM: MACOS|DARWIN. */
             drops = 0;
-            if (s469_emit_drops_32(arena, right_ref) != 0) {
-                drops = 1;
-            }
-            if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-                drops = 1;
+            if (s599_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+                drops = 16;
+            } else {
+                if (s469_emit_drops_32(arena, right_ref) != 0) {
+                    drops = 32;
+                }
+                if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+                    drops = 32;
+                }
             }
             if (drops != 0) {
-                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, drops, ta) != 0) {
                     return -1;
                 }
             }
