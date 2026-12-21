@@ -39,6 +39,11 @@
  * s595: (2 + 3) - (2 + 3) was 3. The right add of two divs
  * leaves 16. Adding 32 pops the struct and subtracts from it.
  * Clean 16. Do not edit the .x.
+ * s609: (0 >> 0) - (0 >> 0) was 8. Each side is a shr of two
+ * call-index div adds and already leaves 16. Adding 32 pops
+ * the struct, so the difference used 8. Kind 10 (shr) whose
+ * both sides leave 16 also leaves 16. Do not add kind 9 here.
+ * The hole-walk cap stays 848. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -115,8 +120,9 @@ static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
 }
 
 /* Leftover bytes of a call-index div tower. A div of two
- * call-field indexes leaves the right stp of 16. An add or a
- * sub whose both sides leave 16 also leaves 16. depth is a
+ * call-field indexes leaves the right stp of 16. An add, a
+ * sub, or a shr whose both sides leave 16 also leaves 16.
+ * depth is a
  * cycle guard,
  * not the hole-walk cap (that cap stays 848).
  * PLATFORM: MACOS|DARWIN. */
@@ -141,6 +147,19 @@ static int32_t s592_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 16;
     }
     if (ko == 4 || ko == 5) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s592_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s592_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 10 is shr. A shr of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 10) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s592_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
@@ -313,7 +332,8 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
      * A div of two call-field indexes already cleaned its left
      * spill. The right index's stp is 16 bytes. Adding 32 pops
      * the saved quotient. A tower of those subs leaves the
-     * same 16 at every depth. s478 still cleans 32 for any
+     * same 16 at every depth. A shr of two such leftovers
+     * leaves the same 16. s478 still cleans 32 for any
      * other one-hole child.
      * PLATFORM: MACOS|DARWIN. */
     drops = 0;
