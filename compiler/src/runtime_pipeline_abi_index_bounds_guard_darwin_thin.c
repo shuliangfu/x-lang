@@ -114,10 +114,17 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
         if (s650_index_of_call_field(arena, left_ref) == 0) {
             return 0;
         }
-        if (s650_index_of_call_field(arena, right_ref) == 0) {
-            return 0;
+        if (s650_index_of_call_field(arena, right_ref) != 0) {
+            return 16;
         }
-        return 16;
+        /* Kind 0 is an integer literal. It does not leave 16.
+         * A div of a call-field index and that literal still leaves 16.
+         * The measured literal is 1, not 0. Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+            return 16;
+        }
+        return 0;
     }
     /* Kind 5 is sub. A sub of two 16-byte leftovers leaves 16.
      * Do not add kind 10 here.
