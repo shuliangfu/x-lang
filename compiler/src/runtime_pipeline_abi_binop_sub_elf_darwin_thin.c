@@ -25,6 +25,10 @@
  * and the one-level test returns 0, so the pop reads the struct
  * again. Add the same 32 when the shared hole count is one.
  * Do not add 64 here. Do not swap.
+ * s589: (make().xs[0] / make().xs[1]) - (make().xs[0] / make().xs[1])
+ * is 2 - 2. The right div leaves one stp of 16. Adding 32 pops
+ * the saved left quotient, so the difference was 6. Clean 16.
+ * Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -255,19 +259,26 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
     if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
         return -1;
     }
-    /* Right side left one 32-byte hole on top of the pushed left
-     * value. s471 sees a div of indexes. s478 sees a sub of those
-     * divs: the one-level test misses it, and the hole count is 1.
-     * Add 32 once. Two holes stay for a later probe. */
+    /* Right side left a hole on top of the pushed left value.
+     * A div of two call-field indexes already cleaned its left
+     * spill. The right index's stp is 16 bytes. Adding 32 pops
+     * the saved quotient. s478 still cleans 32.
+     * PLATFORM: MACOS|DARWIN. */
     drops = 0;
-    if (s471_right_drops_32(arena, right_ref) != 0) {
-        drops = 1;
-    }
-    if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-        drops = 1;
+    if (pipeline_expr_kind_ord_at(arena, right_ref) == 7 &&
+        s463_index_of_call_field(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) != 0 &&
+        s463_index_of_call_field(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) != 0) {
+        drops = 16;
+    } else {
+        if (s471_right_drops_32(arena, right_ref) != 0) {
+            drops = 32;
+        }
+        if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+            drops = 32;
+        }
     }
     if (drops != 0) {
-        if (backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta) != 0) {
+        if (backend_enc_call_stack_cleanup_arch(elf_ctx, drops, ta) != 0) {
             return -1;
         }
     }
