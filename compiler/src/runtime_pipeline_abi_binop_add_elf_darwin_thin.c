@@ -430,6 +430,30 @@ static int32_t s705_div_already_popped(void *arena, int32_t expr_ref) {
     return 1;
 }
 
+/* Kind 8 mod of a call-field index and a local already popped
+ * the call-field slot and the modulus. s470 would still clean 32
+ * because that left child is a call-field, and that drops the
+ * pushed add left. This shape contributes 0. The measured
+ * modulus is 2. Do not return 16. Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s706_mod_already_popped(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 8) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, left_ref) == 0) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, right_ref) != 3) {
+        return 0;
+    }
+    return 1;
+}
+
 /* Right child nets sub sp, #32. The push is then at sp+32. */
 static int32_t s470_right_drops_32(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -653,6 +677,10 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
             drops = 0;
         } else if (s705_div_already_popped(arena, right_ref) != 0) {
             /* The div already removed its 16 and the divisor.
+             * Cleaning 16 or 32 here drops the pushed left operand. */
+            drops = 0;
+        } else if (s706_mod_already_popped(arena, right_ref) != 0) {
+            /* The mod already removed its 16 and the modulus.
              * Cleaning 16 or 32 here drops the pushed left operand. */
             drops = 0;
         } else {
