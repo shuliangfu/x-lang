@@ -75,6 +75,9 @@
  * s593: two of those deeper subs added was still 8. The right
  * sub tower leaves 16 at any depth. Clean 16. The hole-walk
  * cap stays 848. Do not edit the .x.
+ * s594: (2 + 3) + (2 + 3) was 13. The right add of two divs
+ * leaves 16, the same as a sub. Adding 32 pops the struct.
+ * Clean 16. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -160,7 +163,8 @@ static int32_t s470_binop_child(void *arena, int32_t expr_ref) {
 
 /* Leftover bytes of a call-index div tower. Same shape as the
  * sub twin, which is file-local. A div of two call-field indexes
- * leaves 16. A sub whose both sides leave 16 also leaves 16.
+ * leaves 16. An add or a sub whose both sides leave 16
+ * also leaves 16.
  * depth is a cycle guard, not the hole-walk cap (that stays 848).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -183,7 +187,7 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         return 16;
     }
-    if (ko == 5) {
+    if (ko == 4 || ko == 5) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
