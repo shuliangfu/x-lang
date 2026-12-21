@@ -196,6 +196,15 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
         if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
             return 16;
         }
+        /* Kind 3 is a variable. Reaching here means the left leftover
+         * is already 16. A call-field index minus a local still
+         * leaves 16. The hole walk counts the call-field as 1 and the
+         * local as 0, so it cleans 32. The measured local is 0.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 3) {
+            return 16;
+        }
         return 0;
     }
     /* Kind 4 is add. An add of two 16-byte leftovers leaves 16.
