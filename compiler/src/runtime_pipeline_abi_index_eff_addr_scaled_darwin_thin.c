@@ -1023,6 +1023,21 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 if (s463_index_of_call_field(arena, right_ref) != 0) {
                     return 16;
                 }
+                /* The right is a xor of a call-field index and a local.
+                 * That xor still leaves 16. This add does not pop it.
+                 * The hole walk drops the right hole, so nothing cleans
+                 * those 16 bytes. The pop then takes that 16 instead of
+                 * the saved base. The measured literal is 0. The local
+                 * inside the xor is 0. Do not count zero holes.
+                 * Do not add kind 10 here.
+                 * PLATFORM: MACOS|DARWIN. */
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 13) {
+                    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                        if (s463_index_of_call_field(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) != 0) {
+                            return 16;
+                        }
+                    }
+                }
             }
             /* Kind 3 is a variable. A local added to a call-field
              * index still leaves 16. The hole walk counts the local as 0
