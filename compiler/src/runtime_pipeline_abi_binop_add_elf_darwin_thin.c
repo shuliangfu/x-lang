@@ -51,6 +51,11 @@
  * mixed pair fell through to the s295 loser and returned -1.
  * The same push/pop covers that pair. An index of a call field
  * still drops 32 bytes and stays on s463. Do not edit the .x.
+ * s584: c.b + make().xs[0] emits the local field first, then the
+ * index drops 32 bytes and the pop reads the struct. Emit the
+ * index first, push that i32, then the local field. Add is
+ * commutative. make().xs[0] + c.b already runs and stays put.
+ * Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -359,6 +364,29 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
             return -1;
         }
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Local field plus an index of a call field. Emit the index
+     * first so its 32-byte drop sits under the push. */
+    if (s582_field_of_var(arena, left_ref) != 0 &&
+        s463_index_of_call_field(arena, right_ref) != 0) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
             return -1;
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
