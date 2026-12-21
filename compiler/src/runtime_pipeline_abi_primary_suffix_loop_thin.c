@@ -293,6 +293,16 @@ void parser_asm_primary_suffix_loop_x_into_c(
       continue;
     }
     if (kind == TOKEN_LPAREN) {
+      /* PLATFORM: DARWIN — a '(' on a later line ends this primary.
+       * The cursor line is the end of the previous token, before
+       * skip_ws. Peek line is next_lex.line after skip_ws, so a
+       * newline '(' is strictly greater. Same-line foo( and
+       * foo(\n args) stay calls. Do not consume the '('. DOT and
+       * LBRACKET are unchanged. out_ok stays the caller's 1. */
+      if (parser_asm_lex_peek_tok_line_c(lex_inout, source) >
+          parser_asm_lex_line_c(lex_inout)) {
+        return;
+      }
       callee_ref = out_expr_ref[0];
       parser_asm_lex_step_kind_c(lex_inout, source);
       call_ref = ast_ast_arena_expr_alloc(arena);
