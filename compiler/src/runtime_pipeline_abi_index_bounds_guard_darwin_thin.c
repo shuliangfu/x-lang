@@ -307,6 +307,16 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s650_div_of_call_fields(arena, left_ref, depth + 1) != 16) {
+            /* A literal bitwise-ored with a call-field index still leaves 16.
+             * The hole walk counts the literal as 0 and then drops the
+             * call-field hole, so nothing cleans those 16 bytes.
+             * The measured literal is 1, not 0. Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+                if (s650_index_of_call_field(arena, right_ref) != 0) {
+                    return 16;
+                }
+            }
             return 0;
         }
         if (s650_div_of_call_fields(arena, right_ref, depth + 1) == 16) {
