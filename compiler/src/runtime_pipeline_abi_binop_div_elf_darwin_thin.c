@@ -25,6 +25,11 @@
  * Adding 32 pops the saved quotient. The quotient is 1.
  * Kind 9 (shl) whose both sides leave 16 also leaves 16.
  * Do not add kind 10 here. Do not edit the .x.
+ * s641: (160 * 160) / (160 * 160) was 112. Each side is a
+ * mul of two call-index div shls and already leaves 16.
+ * Adding 32 pops the saved quotient. The quotient is 1.
+ * Kind 6 (mul) whose both sides leave 16 also leaves 16.
+ * Do not add kind 10 here. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -124,10 +129,10 @@ static int32_t s468_emit_drops_32(void *arena, int32_t expr_ref) {
 }
 
 /* Leftover bytes of a call-index div tower. A div of two
- * call-field indexes leaves 16. An add, a sub, or a shl
+ * call-field indexes leaves 16. An add, a sub, a shl, or a mul
  * whose both sides leave 16 also leaves 16. depth is a
  * cycle guard, not
- * the hole-walk cap (that cap stays 848).
+ * the hole-walk cap (that cap stays 1024).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s597_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
     int32_t ko;
@@ -163,6 +168,20 @@ static int32_t s597_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 9) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s597_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s597_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 6) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s597_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
@@ -308,6 +327,7 @@ int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t le
     /* Right side left a hole on top of the pushed left value.
      * An add of two call-index divs leaves one stp of 16.
      * A shl of two such leftovers leaves the same 16.
+     * A mul of two such leftovers leaves the same 16.
      * Adding 32 pops the saved quotient. s468 still cleans 32
      * for any other one-hole child.
      * PLATFORM: MACOS|DARWIN. */
