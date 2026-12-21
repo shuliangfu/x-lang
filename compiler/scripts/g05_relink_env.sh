@@ -4190,7 +4190,8 @@ if [ -x ./xlang_asm ]; then
   # LBRACKET (no cmp #0x56) → EXPR_INDEX soft-skip → check_lint absent →
   # find_by_name miss → XT001 on check_one_finalize_rc (fmt_check_cmd_thin.x).
   # Host-cc twin from runtime_pipeline_abi_primary_suffix_loop_thin.c (LBRACKET
-  # hosted; LT/LBRACE stay deferred). Do not fold try_c=2 or diag_snap_load_usize.
+  # hosted; TOKEN_LT hosted for generic struct lit and turbofish; top-level
+  # LBRACE stays deferred). Do not fold try_c=2 or diag_snap_load_usize.
   # Darwin-only; LINK_WINNERS + DRIVER_SEED first-wins.
   _G05_S339_SFXLOOP=""
   if [ "$UNAME_S" = "Darwin" ]; then
