@@ -26,6 +26,11 @@
  * Adding 32 pops the struct, so the remainder used 8.
  * The remainder is 0. Kind 11 (and) whose both sides leave
  * 16 also leaves 16. Do not add kind 10 here.
+ * s646: (160 | 160) % (160 | 160) was 8. Each side is an
+ * or of two call-index div shls and already leaves 16.
+ * Adding 32 pops the struct, so the remainder used 8.
+ * The remainder is 0. Kind 12 (or) whose both sides leave
+ * 16 also leaves 16. Do not add kind 10 here.
  * arm64 remainder is the w1499 word sequence (sdiv/msub or udiv/msub).
  * backend_enc_rem_mod_arch on ta 1 is not that sequence.
  * Do not edit the .x. Does not claim three-end L4 / STEP7.
@@ -123,8 +128,8 @@ static int32_t s485_right_drops_32(void *arena, int32_t expr_ref) {
 
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, a shl, a mul,
- * or an and whose both sides leave 16 also leaves 16. depth is a
- * cycle guard, not
+ * an and, or an or whose both sides leave 16 also leaves 16.
+ * depth is a cycle guard, not
  * the hole-walk cap (that cap stays 1024).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s598_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -189,6 +194,20 @@ static int32_t s598_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 11) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s598_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s598_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 12 is or. An or of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 12) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
         if (s598_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
@@ -304,6 +323,7 @@ int32_t pipeline_asm_emit_binop_mod_elf_c(void *arena, void *elf_ctx, int32_t le
      * A shl of two such leftovers leaves the same 16.
      * A mul of two such leftovers leaves the same 16.
      * An and of two such leftovers leaves the same 16.
+     * An or of two such leftovers leaves the same 16.
      * Adding 32 pops the saved remainder. s485 still cleans 32
      * for any other one-hole child.
      * PLATFORM: MACOS|DARWIN. */
