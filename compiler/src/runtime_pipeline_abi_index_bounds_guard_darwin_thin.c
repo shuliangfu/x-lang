@@ -136,10 +136,17 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
         if (s650_div_of_call_fields(arena, left_ref, depth + 1) != 16) {
             return 0;
         }
-        if (s650_div_of_call_fields(arena, right_ref, depth + 1) != 16) {
-            return 0;
+        if (s650_div_of_call_fields(arena, right_ref, depth + 1) == 16) {
+            return 16;
         }
-        return 16;
+        /* Kind 0 is an integer literal. It does not leave 16.
+         * An add of a 16-byte leftover and that literal still leaves 16.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+            return 16;
+        }
+        return 0;
     }
     /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
      * Do not add kind 10 here.
