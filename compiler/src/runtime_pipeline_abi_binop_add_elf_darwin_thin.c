@@ -72,6 +72,9 @@
  * s590: a sub of two such divs still leaves one stp of 16.
  * Adding 32 pops the saved left difference, so the sum was 8.
  * Clean 16. Each half alone is already 0. Do not edit the .x.
+ * s593: two of those deeper subs added was still 8. The right
+ * sub tower leaves 16 at any depth. Clean 16. The hole-walk
+ * cap stays 848. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -155,43 +158,43 @@ static int32_t s470_binop_child(void *arena, int32_t expr_ref) {
     return 0;
 }
 
-/* SUB of two divs of call-field indexes. The sub cleaned the
- * right div's 16-byte stp. The left div's stp is still there.
+/* Leftover bytes of a call-index div tower. Same shape as the
+ * sub twin, which is file-local. A div of two call-field indexes
+ * leaves 16. A sub whose both sides leave 16 also leaves 16.
+ * depth is a cycle guard, not the hole-walk cap (that stays 848).
  * PLATFORM: MACOS|DARWIN. */
-static int32_t s590_sub_of_call_divs(void *arena, int32_t expr_ref) {
+static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
+    int32_t ko;
     int32_t left_ref;
     int32_t right_ref;
-    int32_t div_left;
-    int32_t div_right;
 
-    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 5) {
+    if (depth >= 32) {
         return 0;
     }
-    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
-    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
-    if (pipeline_expr_kind_ord_at(arena, left_ref) != 7) {
-        return 0;
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko == 7) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s463_index_of_call_field(arena, left_ref) == 0) {
+            return 0;
+        }
+        if (s463_index_of_call_field(arena, right_ref) == 0) {
+            return 0;
+        }
+        return 16;
     }
-    if (pipeline_expr_kind_ord_at(arena, right_ref) != 7) {
-        return 0;
+    if (ko == 5) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s593_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
     }
-    div_left = pipeline_expr_binop_left_ref_at(arena, left_ref);
-    div_right = pipeline_expr_binop_right_ref_at(arena, left_ref);
-    if (s463_index_of_call_field(arena, div_left) == 0) {
-        return 0;
-    }
-    if (s463_index_of_call_field(arena, div_right) == 0) {
-        return 0;
-    }
-    div_left = pipeline_expr_binop_left_ref_at(arena, right_ref);
-    div_right = pipeline_expr_binop_right_ref_at(arena, right_ref);
-    if (s463_index_of_call_field(arena, div_left) == 0) {
-        return 0;
-    }
-    if (s463_index_of_call_field(arena, div_right) == 0) {
-        return 0;
-    }
-    return 1;
+    return 0;
 }
 
 /* Right child nets sub sp, #32. The push is then at sp+32. */
@@ -400,14 +403,10 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         /* Right side left a hole on top of the pushed left value.
          * A div of two call-field indexes already cleaned its left
          * spill. The right index's stp is 16 bytes. Adding 32 pops
-         * the saved quotient. A sub of two such divs leaves the
-         * same 16. s479 still cleans 32. */
+         * the saved quotient. A sub tower of those divs leaves
+         * the same 16 at every depth. s479 still cleans 32. */
         drops = 0;
-        if (pipeline_expr_kind_ord_at(arena, right_ref) == 7 &&
-            s463_index_of_call_field(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) != 0 &&
-            s463_index_of_call_field(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) != 0) {
-            drops = 16;
-        } else if (s590_sub_of_call_divs(arena, right_ref) != 0) {
+        if (s593_calldiv_leftover_at(arena, right_ref, 0) == 16) {
             drops = 16;
         } else {
             if (s470_right_drops_32(arena, right_ref) != 0) {
