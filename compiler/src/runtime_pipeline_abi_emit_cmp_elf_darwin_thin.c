@@ -12,6 +12,13 @@
  * The right div nets sub sp, #32, so the pop reads the struct.
  * Add those bytes back before pop rbx only when the right child
  * drops them. (9 / 3) < (8 / 2) does not. Do not swap the cmp.
+ * s649: (160 ^ 25600) == (160 ^ 25600) was 0. Each side is a
+ * xor of a call-index div shl and a mul of two such shls.
+ * The compare pushed the left value, then the right xor left
+ * 16. The pop read that leftover, so the values compared unequal.
+ * Clean 16 before the pop when the right side leaves 16.
+ * Kinds on that walk are the div leaf, add, shl, mul, and xor.
+ * Do not add kind 10 here. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -112,6 +119,88 @@ static int32_t s475_right_drops_32(void *arena, int32_t expr_ref) {
     }
     if (s463_index_of_call_field(arena, right_child) != 0) {
         return 1;
+    }
+    return 0;
+}
+
+/* Leftover bytes under a compare. A div of two call-field
+ * indexes leaves 16. An add, a shl, a mul, or a xor whose
+ * both sides leave 16 also leaves 16. depth is a cycle
+ * guard, not the hole-walk cap (that cap stays 1024).
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s649_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
+    int32_t ko;
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (depth >= 32) {
+        return 0;
+    }
+    ko = pipeline_expr_kind_ord_at(arena, expr_ref);
+    if (ko == 7) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s463_index_of_call_field(arena, left_ref) == 0) {
+            return 0;
+        }
+        if (s463_index_of_call_field(arena, right_ref) == 0) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 4 is add. An add of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 4) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s649_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s649_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 9) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s649_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s649_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 6) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s649_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s649_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
+    /* Kind 13 is xor. A xor of two 16-byte leftovers leaves 16.
+     * Do not add kind 10 here.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 13) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s649_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s649_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
     }
     return 0;
 }
@@ -385,8 +474,17 @@ int32_t pipeline_asm_emit_cmp_elf(void *arena, void *elf_ctx, int32_t cmp_expr_r
         if (rc != 0) {
             return -1;
         }
-        /* Right side subtracted 32. The left value is at sp+32. */
-        if (s475_right_drops_32(arena, right_ref) != 0) {
+        /* Right side left a hole on top of the pushed left value.
+         * A xor of a call-index div shl and a mul of two such
+         * shls leaves 16. Adding nothing lets the pop read that
+         * leftover. s475 still cleans 32 for a call-field index.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s649_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+            rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta);
+            if (rc != 0) {
+                return -1;
+            }
+        } else if (s475_right_drops_32(arena, right_ref) != 0) {
             rc = backend_enc_call_stack_cleanup_arch(elf_ctx, 32, ta);
             if (rc != 0) {
                 return -1;
