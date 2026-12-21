@@ -22,7 +22,10 @@
  * next_lex and typool parse_block_ptr_into_c copied a zeroed result.
  * LBRACKET/INDEX is now hosted from typool pthin_expr_primary.x 1140-1168
  * (step `[`, parse_expr index, expect `]`, EXPR_INDEX via set_index_c).
- * LT / LBRACE stay deferred. typool source unchanged. typool leftover
+ * TOKEN_LT is hosted from pthin_expr_primary.x 992-1139: generic struct
+ * lit Type<T>{...} calls parser_finish_struct_lit_ptr_into_c, and
+ * Type<T>( keeps the parsed refs as turbofish pending. Top-level LBRACE
+ * stays deferred. typool source unchanged. typool leftover
  * assign / typool leftover ASI / typool leftover primary_ident / typool
  * leftover postfix_array / typool fputc / typool diag / typool rec are
  * not in this thin.
@@ -42,7 +45,10 @@ enum {
   TOKEN_RBRACKET = 87,
   TOKEN_COMMA = 90,
   TOKEN_DOT = 92,
+  TOKEN_RSHIFT = 105,
   TOKEN_LT = 120,
+  TOKEN_GT = 121,
+  EXPR_VAR = 3,
   EXPR_FIELD_ACCESS = 44,
   EXPR_INDEX = 47,
   EXPR_CALL = 48,
@@ -90,6 +96,31 @@ extern int32_t pipeline_expr_append_call_type_arg(void *arena, int32_t er,
 extern int32_t parser_parse_expr_ptr_into_c(void *arena, void *lex_inout,
                                            void *source, int32_t *out_ok,
                                            int32_t *out_expr_ref);
+extern int32_t parser_asm_lex_line_c(void *lex);
+extern int32_t parser_asm_lex_col_c(void *lex);
+extern int32_t parser_asm_parse_type_ref_ptr_into_c(void *arena,
+                                                   void *lex_inout,
+                                                   void *source);
+extern int32_t parser_asm_lbrace_looks_like_block_ptr_c(void *lex_inout,
+                                                       void *source);
+extern int32_t parser_asm_empty_ident_braces_prefer_block_ptr_c(
+    void *lex_inout, void *source);
+extern int32_t parser_asm_append_type_inst_mangle_c(void *arena, uint8_t *nm,
+                                                   int32_t nlen, int32_t *refs,
+                                                   int32_t nrefs, uint8_t *out,
+                                                   int32_t cap);
+extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t er);
+extern int32_t pipeline_expr_var_name_len(void *arena, int32_t er);
+extern void pipeline_expr_var_name_into(void *arena, int32_t er, uint8_t *dst);
+extern void pipeline_expr_set_var_name(void *arena, int32_t er, uint8_t *nm,
+                                      int32_t nlen);
+extern void parser_finish_struct_lit_ptr_into_c(void *arena, int32_t lit_ref,
+                                               void *lex_inout, void *source,
+                                               int32_t *out_ok,
+                                               int32_t *out_expr_ref);
+extern void parser_asm_skip_angle_count_ptr_into_c(void *lex_inout,
+                                                  void *source,
+                                                  int32_t *out_count);
 
 void parser_asm_primary_suffix_loop_x_into_c(
     void *arena, void *source, void *lex_inout, int32_t *out_ok,
@@ -122,9 +153,17 @@ void parser_asm_primary_suffix_loop_x_into_c(
   size_t np;
   int32_t tl;
   int32_t tc;
-  (void)parsed_refs;
-  (void)mangled;
-  (void)name_buf;
+  int32_t parse_ok;
+  int32_t tr;
+  int32_t lt_line;
+  int32_t lt_col;
+  int32_t prefer_block;
+  int32_t tlen;
+  int32_t mlen;
+  int32_t count;
+  size_t brace_pos;
+  int32_t brace_line;
+  int32_t brace_col;
   if (!arena || !source || !lex_inout || !out_ok || !out_expr_ref)
     return;
   data = parser_asm_lex_source_data_c(source);
@@ -359,7 +398,147 @@ void parser_asm_primary_suffix_loop_x_into_c(
       out_expr_ref[0] = idx_ref;
       continue;
     }
-    /* LT / LBRACE deferred — non-suffix exit (`;`, `)`, etc.). */
+    if (kind == TOKEN_LT) {
+      /* pthin_expr_primary.x 992-1139. prev_pos is already the '<' byte. */
+      parse_ok = 1;
+      n = 0;
+      pi = 0;
+      lt_line = parser_asm_lex_line_c(lex_inout);
+      lt_col = parser_asm_lex_col_c(lex_inout);
+      if (parsed_refs) {
+        while (pi < 8) {
+          parsed_refs[pi] = 0;
+          pi++;
+        }
+      }
+      parser_asm_lex_step_kind_c(lex_inout, source);
+      k2 = parser_asm_lex_peek_kind_c(lex_inout, source);
+      if (k2 == TOKEN_GT || k2 == TOKEN_RSHIFT)
+        parse_ok = 0;
+      if (parse_ok != 0) {
+        for (;;) {
+          if (n >= 8) {
+            parse_ok = 0;
+            break;
+          }
+          tr = parser_asm_parse_type_ref_ptr_into_c(arena, lex_inout, source);
+          if (tr <= 0) {
+            parse_ok = 0;
+            break;
+          }
+          if (!parsed_refs) {
+            parse_ok = 0;
+            break;
+          }
+          parsed_refs[n] = tr;
+          n++;
+          k2 = parser_asm_lex_peek_kind_c(lex_inout, source);
+          if (k2 == TOKEN_COMMA) {
+            parser_asm_lex_step_kind_c(lex_inout, source);
+            continue;
+          }
+          if (k2 == TOKEN_GT) {
+            parser_asm_lex_step_kind_c(lex_inout, source);
+            break;
+          }
+          if (k2 == TOKEN_RSHIFT) {
+            parser_asm_lex_set_pos_c(lex_inout,
+                                    parser_asm_lex_pos_c(lex_inout) + 1);
+            break;
+          }
+          parse_ok = 0;
+          break;
+        }
+      }
+      if (parse_ok != 0) {
+        k2 = parser_asm_lex_peek_kind_c(lex_inout, source);
+        if (k2 == TOKEN_LBRACE) {
+          /* looks_like_block reads the token after '{'. The IDENT arm
+           * (pthin_expr_primary.x 1381) steps first, then restores on
+           * prefer-block. Calling looks while still on '{' returns 1. */
+          if (pipeline_expr_kind_ord_at(arena, out_expr_ref[0]) != EXPR_VAR)
+            return;
+          if (pipeline_expr_var_name_len(arena, out_expr_ref[0]) <= 0)
+            return;
+          brace_pos = parser_asm_lex_pos_c(lex_inout);
+          brace_line = parser_asm_lex_line_c(lex_inout);
+          brace_col = parser_asm_lex_col_c(lex_inout);
+          parser_asm_lex_step_kind_c(lex_inout, source);
+          prefer_block = 0;
+          if (parser_asm_lbrace_looks_like_block_ptr_c(lex_inout, source) != 0)
+            prefer_block = 1;
+          else if (parser_asm_empty_ident_braces_prefer_block_ptr_c(
+                       lex_inout, source) == 1)
+            prefer_block = 1;
+          if (prefer_block != 0) {
+            parser_asm_lex_set_pos_c(lex_inout, brace_pos);
+            parser_asm_lex_set_line_c(lex_inout, brace_line);
+            parser_asm_lex_set_col_c(lex_inout, brace_col);
+            return;
+          }
+          tlen = pipeline_expr_var_name_len(arena, out_expr_ref[0]);
+          pipeline_expr_var_name_into(arena, out_expr_ref[0], name_buf);
+          mlen = parser_asm_append_type_inst_mangle_c(
+              arena, name_buf, tlen, parsed_refs, n, mangled, 128);
+          if (mlen <= 0 || mlen > 255) {
+            out_ok[0] = 0;
+            return;
+          }
+          pipeline_expr_set_var_name(arena, out_expr_ref[0], mangled, mlen);
+          ok2 = 0;
+          eref2 = 0;
+          parser_finish_struct_lit_ptr_into_c(arena, out_expr_ref[0],
+                                             lex_inout, source, &ok2, &eref2);
+          if (ok2 == 0) {
+            out_ok[0] = 0;
+            return;
+          }
+          out_expr_ref[0] = eref2;
+          pending_n = 0;
+          if (pending_refs) {
+            for (pi = 0; pi < 8; pi++)
+              pending_refs[pi] = 0;
+          }
+          continue;
+        }
+        if (k2 != TOKEN_LPAREN) {
+          parser_asm_lex_set_pos_c(lex_inout, prev_pos);
+          parser_asm_lex_set_line_c(lex_inout, lt_line);
+          parser_asm_lex_set_col_c(lex_inout, lt_col);
+          return;
+        }
+        pending_n = n;
+        if (pending_refs && parsed_refs) {
+          pi = 0;
+          while (pi < n && pi < 8) {
+            pending_refs[pi] = parsed_refs[pi];
+            pi++;
+          }
+          while (pi < 8) {
+            pending_refs[pi] = 0;
+            pi++;
+          }
+        }
+        continue;
+      }
+      parser_asm_lex_set_pos_c(lex_inout, prev_pos);
+      count = 0;
+      parser_asm_skip_angle_count_ptr_into_c(lex_inout, source, &count);
+      k2 = parser_asm_lex_peek_kind_c(lex_inout, source);
+      if (k2 != TOKEN_LPAREN) {
+        parser_asm_lex_set_pos_c(lex_inout, prev_pos);
+        parser_asm_lex_set_line_c(lex_inout, lt_line);
+        parser_asm_lex_set_col_c(lex_inout, lt_col);
+        return;
+      }
+      pending_n = count;
+      if (pending_refs) {
+        for (pi = 0; pi < 8; pi++)
+          pending_refs[pi] = 0;
+      }
+      continue;
+    }
+    /* Top-level LBRACE stays deferred — non-suffix exit. */
     return;
   }
 }
