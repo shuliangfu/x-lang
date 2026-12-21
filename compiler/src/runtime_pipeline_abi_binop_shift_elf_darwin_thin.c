@@ -34,6 +34,11 @@
  * added 32, so the shift used the struct word 8. Kind 10
  * (shr) whose both sides leave 16 also leaves 16.
  * The hole-walk cap stays 848. Do not edit the .x.
+ * s623: ((5 >> 5) * (5 >> 5)) << ((5 >> 5) * (5 >> 5)) was 8.
+ * Each side is a mul of two such shrs and the inner mul
+ * already leaves 16. Adding 32 pops the struct, so the
+ * shift used 8. 0 << 0 is 0 and 8 << 0 is 8. Kind 6 (mul)
+ * whose both sides leave 16 also leaves 16.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -132,8 +137,8 @@ static int32_t s469_emit_drops_32(void *arena, int32_t expr_ref) {
 
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add or a sub whose both
- * sides leave 16 also leaves 16. A shl or a shr whose both
- * sides leave 16 also leaves 16. depth is a cycle guard, not
+ * sides leave 16 also leaves 16. A shl, a shr, or a mul whose
+ * both sides leave 16 also leaves 16. depth is a cycle guard, not
  * the hole-walk cap (that cap stays 848).
  * PLATFORM: MACOS|DARWIN. */
 static int32_t s599_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t depth) {
@@ -193,6 +198,19 @@ static int32_t s599_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         return 16;
     }
+    /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
+     * PLATFORM: MACOS|DARWIN. */
+    if (ko == 6) {
+        left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+        right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (s599_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
+            return 0;
+        }
+        if (s599_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
+            return 0;
+        }
+        return 16;
+    }
     return 0;
 }
 
@@ -241,6 +259,7 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
             /* Right side left a hole on top of the pushed left value.
              * An add of two call-index divs leaves one stp of 16.
              * A shl or a shr of two such leftovers leaves the same 16.
+             * A mul of two such leftovers leaves the same 16.
              * Adding 32 pops the saved shift. s469 still cleans 32
              * for any other one-hole child.
              * PLATFORM: MACOS|DARWIN. */
