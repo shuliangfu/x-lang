@@ -208,20 +208,24 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     }
     ko = pipeline_expr_kind_ord_at(arena, expr_ref);
     /* Kind 7 is div. Both sides being call-field indexes leaves 16.
+     * A call-field index divided by a literal also leaves 16.
+     * The div does not pop that slot. The measured literal is 2.
      * A call-field index divided by a local already popped both
-     * slots. Do not return 16 for that shape. The add cleans 0.
-     * The measured divisor is 2. Do not add kind 10 here.
+     * slots. Do not return 16 for that local. The add cleans 0.
+     * Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 7) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
-        if (s463_index_of_call_field(arena, left_ref) == 0) {
-            return 0;
+        if (s463_index_of_call_field(arena, left_ref) != 0) {
+            if (s463_index_of_call_field(arena, right_ref) != 0) {
+                return 16;
+            }
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
         }
-        if (s463_index_of_call_field(arena, right_ref) == 0) {
-            return 0;
-        }
-        return 16;
+        return 0;
     }
     /* Kind 4 is add. An add of two 16-byte leftovers leaves 16.
      * A call-field index added to a local also leaves 16.
