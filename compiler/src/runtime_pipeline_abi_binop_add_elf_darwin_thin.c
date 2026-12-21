@@ -56,6 +56,10 @@
  * index first, push that i32, then the local field. Add is
  * commutative. make().xs[0] + c.b already runs and stays put.
  * Do not edit the .x.
+ * s585: c.xs[0] + make().b is a local index and a call field.
+ * Neither s583 nor s584 matches, so it fell through to the s295
+ * loser. Emit the local index before the push when it is on the
+ * right. make().b + c.b stays on s583. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -179,6 +183,21 @@ static int32_t s582_field_of_var(void *arena, int32_t expr_ref) {
         return 0;
     }
     return 1;
+}
+
+/* INDEX whose base is a field of a local VAR. Call indexes stay on s463.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s585_index_of_var_field(void *arena, int32_t expr_ref) {
+    int32_t base;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 47) {
+        return 0;
+    }
+    base = pipeline_expr_index_base_ref(arena, expr_ref);
+    if (base <= 0) {
+        return 0;
+    }
+    return s582_field_of_var(arena, base);
 }
 
 extern int32_t glue_expr_emit_may_clobber_rbx_elf_c(void *arena, int32_t expr_ref);
@@ -387,6 +406,35 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
             return -1;
         }
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* Local index plus a call field. Emit the index first when it
+     * is on the right, so a 32-byte drop sits under the push. */
+    if ((s585_index_of_var_field(arena, left_ref) != 0 && s461_field_of_call(arena, right_ref) != 0) ||
+        (s461_field_of_call(arena, left_ref) != 0 && s585_index_of_var_field(arena, right_ref) != 0)) {
+        first_ref = left_ref;
+        second_ref = right_ref;
+        if (s585_index_of_var_field(arena, right_ref) != 0) {
+            first_ref = right_ref;
+            second_ref = left_ref;
+        }
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, first_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, second_ref, ctx, ta) != 0) {
             return -1;
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
