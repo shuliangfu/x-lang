@@ -160,6 +160,24 @@ static int32_t s474_right_drops_32(void *arena, int32_t expr_ref) {
     return 0;
 }
 
+/* A literal 0 xored with a xor leftover leaves 16.
+ * That inner xor has not popped. The call-field sits on it.
+ * The measured literal is 0. The measured local is 0.
+ * Do not clean 0 here. Do not clean an or here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s779_lit_xor_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, an or, a xor,
  * a shl, a shr, a mul, or an and whose both sides leave 16 also leaves 16. depth is
@@ -211,10 +229,16 @@ static int32_t s601_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 16;
     }
     /* Kind 13 is xor. A xor of two 16-byte leftovers leaves 16.
+     * A literal xored with a xor leftover also leaves 16.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 13) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+            if (s779_lit_xor_leftover(arena, right_ref) == 16) {
+                return 16;
+            }
+        }
         if (s601_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
             return 0;
         }
@@ -307,6 +331,16 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
         }
         if (binop_bitwise_apply(elf_ctx, ta, is_xor) != 0) {
             return -1;
+        }
+        /* The literal is already in the xor. The inner xor has not
+         * popped the call-field. Clean 16 after the xor, not before it.
+         * Or does not take this path. PLATFORM: MACOS|DARWIN. */
+        if (is_xor != 0) {
+            if (s779_lit_xor_leftover(arena, right_ref) == 16) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                    return -1;
+                }
+            }
         }
         glue_binop_var_slot_cache_invalidate_rax();
         return 0;
