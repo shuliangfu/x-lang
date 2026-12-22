@@ -240,7 +240,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     }
     /* Kind 8 is mod. A call-field index modulo a literal leaves 16.
      * A literal modulo a call-field index also leaves 16.
+     * A local modulo a call-field index also leaves 16.
      * That mod does not pop the call-field. The measured literal is 4.
+     * The measured local on the left is 4. Do not clean 0 for that dividend.
      * A call-field index modulo a local already popped both slots.
      * Do not return 16 for that local. The add cleans 0.
      * Do not add kind 10 here.
@@ -255,6 +257,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         if (s463_index_of_call_field(arena, right_ref) != 0) {
             if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+                return 16;
+            }
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 3) {
                 return 16;
             }
         }
