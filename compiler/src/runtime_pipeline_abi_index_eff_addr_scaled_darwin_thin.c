@@ -3102,6 +3102,58 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 12 is or. A call-field bitwise-ored with this or of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The left local is 2. The right local is 1.
+         * 2 bitwise-or 1 is 3.
+         * 3 bitwise-or 3 is 3.
+         * Neither value is 0.
+         * Neither value is a divisor.
+         * Neither value is a modulus.
+         * The index is 3. The element at 3 is 3.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The inner or loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Those two loads sit immediately before the inner orr x0, x0, x1.
+         * There is no tst before that inner orr.
+         * There is no sxtw after that inner orr.
+         * Then mov x1, x0.
+         * Then mov x19, x0.
+         * Then ldr x0, [sp], #0x10.
+         * There is no add sp between that inner orr and that pop.
+         * That inner orr is not the cleanup.
+         * The pop writes the call-field into x0.
+         * The inner or result is already in x1.
+         * Then the outer orr x0, x0, x1.
+         * The cleanup is immediately after that outer orr.
+         * Both orr instructions are orr x0, x0, x1.
+         * Neither orr is orr w0, w0, w1.
+         * The inner orr is not the index scale lsl #2.
+         * The outer orr is not the index scale lsl #2.
+         * Do not swap the inner bitwise-or. Do not swap the outer bitwise-or.
+         * The mov w0, #0x1 and the panic before the make call
+         * are the bounds path. b.ge skips that path.
+         * That bounds panic is not the cleanup.
+         * The and-on-the-right arm stays.
+         * The mod-on-the-right arm stays.
+         * The div-on-the-right arm stays.
+         * The sub-on-the-right arm stays.
+         * The mul-on-the-right arm stays.
+         * The add-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 12) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 13 is xor. A xor of two 16-byte leftovers leaves 16.
