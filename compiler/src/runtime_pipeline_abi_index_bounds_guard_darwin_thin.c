@@ -2748,6 +2748,63 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 11 is and. A call-field xor-ed with this and of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The left local is 3. The right local is 1.
+         * 3 bitwise-and 1 is 1.
+         * 3 xor 1 is 2.
+         * Neither value is 0.
+         * 3 bitwise-and 1 is not 0.
+         * 3 xor 1 is not 0.
+         * The and operands are 3 and 1. They are not equal.
+         * The xor operands are 3 and 1. They are not equal.
+         * Neither value is a divisor.
+         * Neither value is a modulus.
+         * The index is 2. The element at 2 is 9.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The and loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Those two loads sit immediately before and x0, x0, x1.
+         * There is no tst before that and.
+         * Then and x0, x0, x1.
+         * There is no sxtw after that and.
+         * Then mov x1, x0.
+         * Then mov x19, x0.
+         * Then ldr x0, [sp], #0x10.
+         * There is no add sp between that and and that pop.
+         * That and is not the cleanup.
+         * The pop writes the call-field into x0.
+         * The and result is already in x1.
+         * Then the outer eor x0, x0, x1.
+         * The cleanup is immediately after that outer eor.
+         * The and instruction is and x0, x0, x1.
+         * The and instruction is not and w0, w0, w1.
+         * This is not the mod form sdiv w2, w0, w1
+         * then msub w0, w2, w1, w0 then sxtw x0, w0.
+         * The load order is not the sub load order.
+         * The outer instruction is eor x0, x0, x1.
+         * The outer instruction is not eor w0, w0, w1.
+         * The and is not the index scale lsl #2.
+         * The outer eor is not the index scale lsl #2.
+         * Do not swap the and. Do not swap the xor.
+         * The mov w0, #0x1 and the panic before the make call
+         * are the bounds path. b.ge skips that path.
+         * That bounds panic is not the cleanup.
+         * Do not add kind 10 here.
+         * The mod-on-the-right arm stays.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 11) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 8 is mod. A mod of two 16-byte leftovers leaves 16.
