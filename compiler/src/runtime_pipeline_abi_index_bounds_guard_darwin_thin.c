@@ -1615,6 +1615,43 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 8 is mod. A call-field modulo this mod of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The right local is 4. The left local is 2.
+         * 2 modulo 4 is 2. The inner modulus is 4, not 0.
+         * 3 modulo 2 is 1.
+         * The index is 1. The element at 1 is 4.
+         * Cleaning 32 pops the saved base.
+         * The call-field is stored at [x29, #0x30] on the index site.
+         * The inner mod loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * That load order matches the mul. It is not the sub load order.
+         * A zero-modulus check sits before the inner remainder. The branch is not taken.
+         * Then sdiv w2, w0, w1, then msub w0, w2, w1, w0, then sxtw x0, w0,
+         * then mov x1, x0.
+         * That sxtw is followed by mov x1, x0. It is not the cleanup.
+         * That opcode is not sdiv x0, x0, x1.
+         * x1 is the outer modulus. The call-field is loaded back into x0.
+         * x0 is the dividend.
+         * A zero-modulus check sits before the outer remainder. The branch is not taken.
+         * The outer modulus is 2, not 0.
+         * Then sdiv w2, w0, w1, then msub w0, w2, w1, w0, then sxtw x0, w0.
+         * The cleanup is immediately after that outer sxtw.
+         * Do not treat the inner sxtw as the cleanup.
+         * Do not swap the inner mod. Do not swap the outer mod.
+         * The div-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 8) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     return 0;
