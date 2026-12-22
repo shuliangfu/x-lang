@@ -3605,6 +3605,62 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 12 is or. A call-field xor-ed with this or of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The left local is 2. The right local is 2.
+         * 2 bitwise-or 2 is 2.
+         * 3 xor 2 is 1.
+         * Neither value is 0.
+         * 2 bitwise-or 2 is not 0.
+         * 3 xor 2 is not 0.
+         * The or operands are 2 and 2. They are equal.
+         * The xor operands are 3 and 2. They are not equal.
+         * Neither value is a divisor.
+         * Neither value is a modulus.
+         * The index is 1. The element at 1 is 4.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The or loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Those two loads sit immediately before orr x0, x0, x1.
+         * There is no tst before that or.
+         * Then orr x0, x0, x1.
+         * There is no sxtw after that or.
+         * Then mov x1, x0.
+         * Then mov x19, x0.
+         * Then ldr x0, [sp], #0x10.
+         * There is no add sp between that or and that pop.
+         * That or is not the cleanup.
+         * The pop writes the call-field into x0.
+         * The or result is already in x1.
+         * Then the outer eor x0, x0, x1.
+         * The cleanup is immediately after that outer eor.
+         * The or instruction is orr x0, x0, x1.
+         * The or instruction is not orr w0, w0, w1.
+         * This is not the and form and x0, x0, x1.
+         * The load order is not the sub load order.
+         * The outer instruction is eor x0, x0, x1.
+         * The outer instruction is not eor w0, w0, w1.
+         * The or is not the index scale lsl #2.
+         * The outer eor is not the index scale lsl #2.
+         * Do not swap the or. Do not swap the xor.
+         * The mov w0, #0x1 and the panic before the make call
+         * are the bounds path. b.ge skips that path.
+         * That bounds panic is not the cleanup.
+         * Do not add kind 10 here.
+         * The and-on-the-right arm stays.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 12) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 8 is mod. A mod of two 16-byte leftovers leaves 16.
