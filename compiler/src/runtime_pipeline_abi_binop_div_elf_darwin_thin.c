@@ -337,6 +337,31 @@ static int32_t s805_shl_lit_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A mod leftover divided by a literal 1 leaves 16.
+ * That inner msub has not popped. The call-field sits on it.
+ * The measured local is 0. The measured modulus is 3.
+ * The measured literal divisor is 1. The shl-lit arm stays.
+ * The tst path is the zero-modulus guard. It is not this knife.
+ * sdiv w2 is the mod itself, not the outer div.
+ * Do not clean 0 here. PLATFORM: MACOS|DARWIN. */
+static int32_t s806_mod_lit_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 8) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, a shl, a mul,
  * an and, an or, or a xor whose both sides leave 16 also
@@ -611,6 +636,15 @@ int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t le
          * The sub-lit arm stays. Do not match a shr.
          * PLATFORM: MACOS|DARWIN. */
         if (s805_shl_lit_leftover(arena, left_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        /* The literal is already the divisor. The inner msub has not
+         * popped the call-field. Clean 16 after the outer sdiv, not
+         * before msub. sdiv w2 is the mod itself. The shl-lit arm stays.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s806_mod_lit_leftover(arena, left_ref) == 16) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                 return -1;
             }
