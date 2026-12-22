@@ -396,6 +396,8 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * That and has not popped. The measured local on the right is 0.
      * An or leftover minus a local also leaves 16.
      * That or has not popped. The measured local on the right is 0.
+     * A sub leftover minus a local also leaves 16.
+     * That sub has not popped. The measured local on the right is 0.
      * The sub does not pop that slot. The measured literal is 4.
      * The call-field on the right stays live. The add otherwise
      * cleans 32, which drops the pushed left operand.
@@ -440,6 +442,11 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
                 }
             }
             if (pipeline_expr_kind_ord_at(arena, left_ref) == 12) {
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 3) {
+                    return 16;
+                }
+            }
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 5) {
                 if (pipeline_expr_kind_ord_at(arena, right_ref) == 3) {
                     return 16;
                 }
