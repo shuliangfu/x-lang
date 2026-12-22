@@ -332,6 +332,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * That div has not popped. The divisor is the call-field.
      * The measured literal on the left is 0. Do not return 16 when
      * the divisor is a local. That shape already popped.
+     * A literal added to a mul leftover also leaves 16.
+     * That mul has not popped. The call-field sits on that mul.
+     * The measured literal on the left is 0. Do not clean 0 here.
      * An add leftover added to a local also leaves 16.
      * That add has not popped. The call-field sits on that add.
      * The measured local on the right is 0.
@@ -448,6 +451,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
                     return 16;
                 }
                 if (pipeline_expr_kind_ord_at(arena, right_ref) == 7) {
+                    return 16;
+                }
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 6) {
                     return 16;
                 }
             }
