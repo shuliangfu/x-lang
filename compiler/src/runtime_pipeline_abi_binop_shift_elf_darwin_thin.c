@@ -292,6 +292,30 @@ static int32_t s782_xor_count_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A xor leftover shifted by a literal 0 leaves 16.
+ * That inner xor has not popped. The call-field sits on it.
+ * The measured local is 0. The measured literal is 0.
+ * The literal stays on the right. Do not clean 0 here.
+ * Shr does not use this. The count-on-the-right arm stays.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s795_xor_value_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
     int32_t lit_slot[1];
@@ -301,13 +325,17 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
     int32_t is_64bit;
     int32_t is_unsigned;
     int32_t drops;
+    int32_t lit_right;
+    int32_t sh;
 
     lit_slot[0] = 0;
     lit_ok_w149 = 0;
     (void)lit_ok_w149;
+    lit_right = 0;
     is_64bit = glue_binop_operand_is_64bit_elf_c(arena, ctx, left_ref, right_ref);
     is_unsigned = glue_binop_operand_is_unsigned_elf_c(arena, ctx, left_ref, right_ref);
     if (pipeline_asm_cmp_expr_lit_i32_at(arena, right_ref, &lit_slot[0]) != 0) {
+        lit_right = 1;
         lit_imm = lit_slot[0];
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
             return -1;
@@ -381,9 +409,25 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
     }
     if (op == 0) {
         if (is_64bit != 0) {
-            return backend_enc_shl_cl_rax_arch(elf_ctx, ta);
+            sh = backend_enc_shl_cl_rax_arch(elf_ctx, ta);
+        } else {
+            sh = backend_enc_shl_cl_eax_arch(elf_ctx, ta);
         }
-        return backend_enc_shl_cl_eax_arch(elf_ctx, ta);
+        if (sh != 0) {
+            return -1;
+        }
+        /* The literal count is already in the shl. The inner xor has
+         * not popped the call-field. Clean 16 after lsl, not before eor.
+         * This is the literal-on-the-right arm. Shr does not take this
+         * cleanup. The count-on-the-right arm stays. PLATFORM: MACOS|DARWIN. */
+        if (lit_right != 0) {
+            if (s795_xor_value_leftover(arena, left_ref) == 16) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                    return -1;
+                }
+            }
+        }
+        return 0;
     }
     if (is_unsigned != 0) {
         if (is_64bit != 0) {
