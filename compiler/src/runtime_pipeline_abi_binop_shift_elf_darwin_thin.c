@@ -340,6 +340,30 @@ static int32_t s796_or_value_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* An and leftover shifted by a literal 0 leaves 16.
+ * That inner and has not popped. The call-field sits on it.
+ * The measured local is 0. The measured literal is 0.
+ * The literal stays on the right. Do not clean 0 here.
+ * Shr does not use this. The or-value arm stays.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s797_and_value_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 11) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
     int32_t lit_slot[1];
@@ -457,6 +481,17 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
          * cleanup. The xor-value arm stays. PLATFORM: MACOS|DARWIN. */
         if (lit_right != 0) {
             if (s796_or_value_leftover(arena, left_ref) == 16) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                    return -1;
+                }
+            }
+        }
+        /* The literal count is already in the shl. The inner and has
+         * not popped the call-field. Clean 16 after lsl, not before and.
+         * This is the literal-on-the-right arm. Shr does not take this
+         * cleanup. The or-value arm stays. PLATFORM: MACOS|DARWIN. */
+        if (lit_right != 0) {
+            if (s797_and_value_leftover(arena, left_ref) == 16) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                     return -1;
                 }
