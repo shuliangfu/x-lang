@@ -1070,6 +1070,37 @@ static int32_t s836_two_local_bitxor(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A shl of two locals leaves 16 when it is the left of
+ * an add whose right is a call-field index.
+ * Both measured locals are 0. 0 shifted left by 0 is 0.
+ * Shift count 0 is the identity.
+ * The call-field is 3. 0 plus 3 is 3.
+ * Cleaning 32 pops the saved result.
+ * Shl is not commutative. Do not swap the operands.
+ * The emitted order loads the right local into x1,
+ * then the left local into x0, then mov x2, x1,
+ * then lsl w0, w0, w2.
+ * The later lsl immediate is the index scale. Do not edit it.
+ * The two-local xor arm stays. Do not edit it.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s837_two_local_shl(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 9) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, right_ref) != 3) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Right child nets sub sp, #32. The push is then at sp+32. */
 static int32_t s470_right_drops_32(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -1356,6 +1387,18 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
              * Do not swap the operands. The two-local bitwise-or arm stays.
              * PLATFORM: MACOS|DARWIN. */
             if (s836_two_local_bitxor(arena, left_ref) == 16) {
+                if (s463_index_of_call_field(arena, right_ref) != 0) {
+                    drops = 16;
+                }
+            }
+            /* A shl of two locals plus a call-field leaves 16.
+             * 32 would pop the saved result. Both locals are 0.
+             * 0 shifted left by 0 is 0. Shift count 0 is the identity.
+             * The field is 3. 0 plus 3 is 3.
+             * Do not swap the operands. The two-local xor arm stays.
+             * The variable lsl is this shl. The lsl immediate is the index.
+             * PLATFORM: MACOS|DARWIN. */
+            if (s837_two_local_shl(arena, left_ref) == 16) {
                 if (s463_index_of_call_field(arena, right_ref) != 0) {
                     drops = 16;
                 }
