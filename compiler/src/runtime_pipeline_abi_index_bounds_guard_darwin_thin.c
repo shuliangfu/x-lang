@@ -1722,6 +1722,42 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 13 is xor. A call-field modulo this xor of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The right local is 1. The left local is 3.
+         * 3 bitwise-xor 1 is 2.
+         * Neither operand is 0. The xor result is not 0.
+         * 3 modulo 2 is 1.
+         * The index is 1. The element at 1 is 4.
+         * Cleaning 32 pops the saved base.
+         * The call-field is stored at [x29, #0x30] on the index site.
+         * The xor loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18],
+         * then eor x0, x0, x1, then mov x1, x0.
+         * That load order matches the mul. It is not the sub load order.
+         * There is no sxtw between that eor and mov x1, x0.
+         * That eor is not the cleanup. It is not eor x0, x0, x10.
+         * x1 is the modulus. The call-field is loaded back into x0.
+         * x0 is the dividend.
+         * A zero-modulus check sits before the remainder. The branch is not taken.
+         * The modulus is 2, not 0.
+         * Then sdiv w2, w0, w1, then msub w0, w2, w1, w0, then sxtw x0, w0.
+         * The cleanup is immediately after that sxtw.
+         * That w sdiv is not the cleanup. Do not treat the eor as the cleanup.
+         * Do not swap the xor. Do not swap the mod.
+         * The or-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 13) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     return 0;
