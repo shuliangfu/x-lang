@@ -2449,6 +2449,42 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 6 is mul. A call-field bitwise-anded with this mul of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The right local is 1. The left local is 3.
+         * 3 times 1 is 3.
+         * 3 bitwise-and 3 is 3.
+         * That product is not a divisor.
+         * It is not a modulus.
+         * The index is 3. The element at 3 is 3.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The mul loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18],
+         * then mul w0, w0, w1, then sxtw x0, w0.
+         * That load order matches the mul. It is not the sub load order.
+         * The sxtw is followed by ldr x1, [sp], #0x10.
+         * There is no add sp between those two instructions.
+         * That sxtw is not the cleanup.
+         * x0 stays the mul result. x1 receives the call-field.
+         * Then and x0, x0, x1.
+         * The cleanup is immediately after that and.
+         * That and is not the index scale lsl #2.
+         * Do not swap the mul. Do not swap the and.
+         * The add-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 6) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 12 is or. An or of two 16-byte leftovers leaves 16.
