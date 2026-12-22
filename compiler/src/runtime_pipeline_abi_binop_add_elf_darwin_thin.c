@@ -209,7 +209,8 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     ko = pipeline_expr_kind_ord_at(arena, expr_ref);
     /* Kind 7 is div. Both sides being call-field indexes leaves 16.
      * A call-field index divided by a literal also leaves 16.
-     * The div does not pop that slot. The measured literal is 2.
+     * A literal divided by a call-field index also leaves 16.
+     * That div does not pop the call-field. The measured literal is 6.
      * A call-field index divided by a local already popped both
      * slots. Do not return 16 for that local. The add cleans 0.
      * Do not add kind 10 here.
@@ -222,6 +223,11 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
                 return 16;
             }
             if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
+        }
+        if (s463_index_of_call_field(arena, right_ref) != 0) {
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
                 return 16;
             }
         }
