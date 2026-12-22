@@ -173,6 +173,29 @@ static int32_t s784_xor_divisor_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A xor leftover divided by a literal 1 leaves 16.
+ * That inner xor has not popped. The call-field sits on it.
+ * The measured local is 0. The measured literal is 1.
+ * The literal stays the divisor. Do not clean 0 here.
+ * The literal-on-the-left arm stays. PLATFORM: MACOS|DARWIN. */
+static int32_t s788_xor_lit_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, a shl, a mul,
  * an and, an or, or a xor whose both sides leave 16 also
@@ -385,7 +408,18 @@ int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t le
         if (backend_enc_mov_imm32_to_rbx_arch(elf_ctx, lit_imm, ta) != 0) {
             return -1;
         }
-        return binop_div_finish(elf_ctx, ta, is_unsigned);
+        if (binop_div_finish(elf_ctx, ta, is_unsigned) != 0) {
+            return -1;
+        }
+        /* The literal is already the divisor. The inner xor has not
+         * popped the call-field. Clean 16 after sdiv, not before eor.
+         * This is the literal-on-the-right arm. PLATFORM: MACOS|DARWIN. */
+        if (s788_xor_lit_leftover(arena, left_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        return 0;
     }
     vr = glue_try_binop_left_rax_right_rbx_elf_c(arena, elf_ctx, left_ref, right_ref, ctx, ta);
     if (vr == -1) {
