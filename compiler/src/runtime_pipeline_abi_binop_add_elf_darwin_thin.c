@@ -957,6 +957,35 @@ static int32_t s832_two_local_mul(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A sub of two locals leaves 16 when it is the left of
+ * an add whose right is a call-field index.
+ * Both measured locals are 0. 0 minus 0 is 0.
+ * The difference is not negative.
+ * The call-field is 3. 0 plus 3 is 3.
+ * Cleaning 32 pops the saved difference.
+ * Sub is not commutative. Do not swap the operands.
+ * The emitted order loads the left local into x1,
+ * then the right local into x0, then sub x0, x1, x0.
+ * The two-local mul arm stays. Do not edit it.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s833_two_local_sub(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 5) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, right_ref) != 3) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Right child nets sub sp, #32. The push is then at sp+32. */
 static int32_t s470_right_drops_32(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -1203,6 +1232,16 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
              * Do not swap the operands. The two-local add arm stays.
              * PLATFORM: MACOS|DARWIN. */
             if (s832_two_local_mul(arena, left_ref) == 16) {
+                if (s463_index_of_call_field(arena, right_ref) != 0) {
+                    drops = 16;
+                }
+            }
+            /* A sub of two locals plus a call-field leaves 16.
+             * 32 would pop the saved difference. Both locals are 0.
+             * 0 minus 0 is 0. The field is 3. 0 plus 3 is 3.
+             * Do not swap the operands. The two-local mul arm stays.
+             * PLATFORM: MACOS|DARWIN. */
+            if (s833_two_local_sub(arena, left_ref) == 16) {
                 if (s463_index_of_call_field(arena, right_ref) != 0) {
                     drops = 16;
                 }
