@@ -220,6 +220,13 @@ static int32_t s601_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     if (ko == 12) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+        /* A literal ored with a xor leftover leaves 16.
+         * The both-sides path below stays. PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+            if (s779_lit_xor_leftover(arena, right_ref) == 16) {
+                return 16;
+            }
+        }
         if (s601_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
             return 0;
         }
@@ -336,6 +343,16 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
          * popped the call-field. Clean 16 after the xor, not before it.
          * Or does not take this path. PLATFORM: MACOS|DARWIN. */
         if (is_xor != 0) {
+            if (s779_lit_xor_leftover(arena, right_ref) == 16) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                    return -1;
+                }
+            }
+        }
+        /* The literal is already in the or. The inner xor has not
+         * popped the call-field. Clean 16 after the or, not before it.
+         * Xor does not take this path. PLATFORM: MACOS|DARWIN. */
+        if (is_xor == 0) {
             if (s779_lit_xor_leftover(arena, right_ref) == 16) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                     return -1;
