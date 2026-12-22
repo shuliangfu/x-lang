@@ -1088,6 +1088,24 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 13 is xor. Reaching here means the left leftover
+         * is already 16. A call-field index added to a xor of
+         * two locals still leaves 16. The hole walk counts the
+         * call-field as 1 and the two locals as 0, so it cleans 32.
+         * Both measured locals are 0. 0 xor 0 is 0. 3 plus 0 is 3.
+         * Cleaning 32 pops the saved base.
+         * The emitted order loads the right local into x1,
+         * then the left local into x0, then eor x0, x0, x1.
+         * Do not swap the operands. The shl arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 13) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
