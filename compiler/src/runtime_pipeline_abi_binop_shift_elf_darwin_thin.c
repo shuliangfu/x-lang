@@ -498,6 +498,33 @@ static int32_t s820_add_value_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A shl leftover shifted by a literal 0 leaves 16.
+ * That inner shl has not popped. The call-field sits on it.
+ * The measured local is 0. The measured inner count is 3.
+ * The measured literal count is 0. The add-value arm stays.
+ * The second lsl w0, w0, w2 is the outer shl, not the index scale.
+ * The first lsl w0, w0, w2 is the inner shl by the call-field.
+ * Do not clean between the two lsls. Do not swap either shl.
+ * Shr does not use this. Do not clean 0 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s821_shl_value_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 9) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
     int32_t lit_slot[1];
@@ -696,6 +723,21 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
          * PLATFORM: MACOS|DARWIN. */
         if (lit_right != 0) {
             if (s820_add_value_leftover(arena, left_ref) == 16) {
+                if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                    return -1;
+                }
+            }
+        }
+        /* The literal count is already in the outer shl. The inner shl
+         * has not popped the call-field. Clean 16 after the second lsl,
+         * not after the first lsl. This is the literal-on-the-right arm.
+         * Shr does not take this cleanup. The add-value arm stays.
+         * The first lsl w0, w0, w2 uses the call-field count.
+         * The second lsl w0, w0, w2 uses the literal 0.
+         * Neither lsl is the index scale.
+         * PLATFORM: MACOS|DARWIN. */
+        if (lit_right != 0) {
+            if (s821_shl_value_leftover(arena, left_ref) == 16) {
                 if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                     return -1;
                 }
