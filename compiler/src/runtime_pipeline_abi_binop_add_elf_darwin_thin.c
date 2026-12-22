@@ -378,6 +378,8 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * A local minus a call-field index also leaves 16.
      * A xor leftover minus a local also leaves 16.
      * That xor has not popped. The measured local on the right is 0.
+     * A xor leftover minus a literal also leaves 16.
+     * That xor has not popped. The measured literal on the right is 0.
      * A shl leftover minus a local also leaves 16.
      * That shl has not popped. The shift count is the call-field.
      * Do not return 16 when the shift count is a local. That shape
@@ -427,6 +429,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
             }
             if (pipeline_expr_kind_ord_at(arena, left_ref) == 13) {
                 if (pipeline_expr_kind_ord_at(arena, right_ref) == 3) {
+                    return 16;
+                }
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
                     return 16;
                 }
             }
