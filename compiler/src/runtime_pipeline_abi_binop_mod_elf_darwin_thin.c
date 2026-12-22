@@ -184,6 +184,31 @@ static int32_t s789_xor_lit_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* A div leftover modulo a literal 4 leaves 16.
+ * That inner sdiv has not popped. The call-field sits on it.
+ * The measured local is 0. The measured inner divisor is 3.
+ * The measured literal modulus is 4. The xor-lit arm stays.
+ * The tst path is the zero-divisor guard. It is not this knife.
+ * The first sdiv x0, x0, x1 is the div itself, not the mod.
+ * Do not clean 0 here. PLATFORM: MACOS|DARWIN. */
+static int32_t s808_div_lit_leftover(void *arena, int32_t expr_ref) {
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 7) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s485_index_of_call_field(arena, inner_right) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Leftover bytes of a call-index div tower. A div of two
  * call-field indexes leaves 16. An add, a sub, a shl, a mul,
  * an and, an or, or a xor whose both sides leave 16 also leaves 16.
@@ -361,6 +386,15 @@ int32_t pipeline_asm_emit_binop_mod_elf_c(void *arena, void *elf_ctx, int32_t le
          * popped the call-field. Clean 16 after msub, not before eor.
          * This is the literal-on-the-right arm. PLATFORM: MACOS|DARWIN. */
         if (s789_xor_lit_leftover(arena, left_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        /* The literal is already the modulus. The inner sdiv has not
+         * popped the call-field. Clean 16 after sxtw, not before msub.
+         * The first sdiv x0, x0, x1 is the div itself. The xor-lit arm stays.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s808_div_lit_leftover(arena, left_ref) == 16) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                 return -1;
             }
