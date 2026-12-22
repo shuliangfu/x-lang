@@ -319,6 +319,33 @@ static int32_t s822_or_count_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* An and leftover used as a shl count leaves 16.
+ * The count has not popped. The call-field sits on it.
+ * The measured local is 0. The measured field is 3.
+ * 0 bitwise-and 3 is 0. Literal 0 shifted by 0 is 0.
+ * Shift count 0 is legal. Cleaning 32 pops the saved base.
+ * and x0, x0, x1 is the and, not the shl.
+ * lsl w0, w0, w2 is the shl, not the index scale.
+ * Shr does not use this. The or-count arm stays.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s823_and_count_leftover(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 11) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* A xor leftover shifted by a literal 0 leaves 16.
  * That inner xor has not popped. The call-field sits on it.
  * The measured local is 0. The measured literal is 0.
@@ -623,6 +650,15 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
                  * lsl w0, w0, w2 is the shl, not the index scale.
                  * PLATFORM: MACOS|DARWIN. */
                 if (s822_or_count_leftover(arena, right_ref) == 16) {
+                    drops = 16;
+                }
+                /* Shl by an and leftover cleans 16, not 32.
+                 * 32 would pop the saved shift base. Shr stays
+                 * on the path below. The or-count arm stays.
+                 * Shift count 0 is legal. and x0, x0, x1 is the and.
+                 * lsl w0, w0, w2 is the shl, not the index scale.
+                 * PLATFORM: MACOS|DARWIN. */
+                if (s823_and_count_leftover(arena, right_ref) == 16) {
                     drops = 16;
                 }
             }
