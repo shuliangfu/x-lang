@@ -533,6 +533,51 @@ static int32_t s829_sub_count_leftover(void *arena, int32_t expr_ref) {
     return 16;
 }
 
+/* An add of two locals plus a call-field, used as a shl count, is already popped.
+ * The add thin removed the struct hole after ldrsw.
+ * Cleaning 16 here pops the saved shift base. Cleaning 32 does too.
+ * Both measured locals are 0. 0 plus 0 is 0.
+ * The call-field is 3. 0 plus 3 is 3.
+ * Literal 0 shifted by 3 is 0.
+ * The plain add-count arm requires a local on the left.
+ * This left is itself an add of two locals.
+ * That plain arm still cleans 16. This arm cleans 0.
+ * add w0, w1, w0 before sxtw is the count add.
+ * The add after the pop is the outer add.
+ * Add is commutative. Do not swap the operands.
+ * The emitted order loads the right local, then the left.
+ * lsl w0, w0, w2 is the shl, not the index scale.
+ * Shr does not use this. The sub-count arm stays.
+ * Do not edit the add thin.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s831_two_local_add_count(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+    int32_t inner_left;
+    int32_t inner_right;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 4) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 4) {
+        return 0;
+    }
+    inner_left = pipeline_expr_binop_left_ref_at(arena, left_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_left) != 3) {
+        return 0;
+    }
+    inner_right = pipeline_expr_binop_right_ref_at(arena, left_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_right) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* A xor leftover shifted by a literal 0 leaves 16.
  * That inner xor has not popped. The call-field sits on it.
  * The measured local is 0. The measured literal is 0.
@@ -775,6 +820,7 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
     int32_t is_64bit;
     int32_t is_unsigned;
     int32_t drops;
+    int32_t count_kept;
     int32_t lit_right;
     int32_t sh;
 
@@ -782,6 +828,7 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
     lit_ok_w149 = 0;
     (void)lit_ok_w149;
     lit_right = 0;
+    count_kept = 0;
     is_64bit = glue_binop_operand_is_64bit_elf_c(arena, ctx, left_ref, right_ref);
     is_unsigned = glue_binop_operand_is_unsigned_elf_c(arena, ctx, left_ref, right_ref);
     if (pipeline_asm_cmp_expr_lit_i32_at(arena, right_ref, &lit_slot[0]) != 0) {
@@ -928,16 +975,33 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
                 if (s829_sub_count_leftover(arena, right_ref) == 16) {
                     drops = 16;
                 }
+                /* The add thin already removed this struct hole.
+                 * Cleaning 16 pops the saved shift base.
+                 * Cleaning 32 does too. Leave drops at 0.
+                 * Shr stays on the path below.
+                 * The sub-count arm stays.
+                 * The plain add-count arm still cleans 16.
+                 * Both locals are 0. 0 plus 0 is 0. The field
+                 * is 3. 0 plus 3 is 3. Literal 0 shifted by 3
+                 * is 0. Do not edit the add thin.
+                 * Do not swap operands.
+                 * lsl w0, w0, w2 is the shl, not the index scale.
+                 * PLATFORM: MACOS|DARWIN. */
+                if (s831_two_local_add_count(arena, right_ref) == 16) {
+                    count_kept = 1;
+                }
             }
             if (drops == 0) {
-                if (s599_calldiv_leftover_at(arena, right_ref, 0) == 16) {
-                    drops = 16;
-                } else {
-                    if (s469_emit_drops_32(arena, right_ref) != 0) {
-                        drops = 32;
-                    }
-                    if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-                        drops = 32;
+                if (count_kept == 0) {
+                    if (s599_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+                        drops = 16;
+                    } else {
+                        if (s469_emit_drops_32(arena, right_ref) != 0) {
+                            drops = 32;
+                        }
+                        if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+                            drops = 32;
+                        }
                     }
                 }
             }
