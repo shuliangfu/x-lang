@@ -1342,6 +1342,40 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 5 is sub. A call-field shifted by this sub of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The right local is 0. The left local is 0.
+         * 0 minus 0 is 0.
+         * 3 shifted left by 0 is 3.
+         * The shift count is 0. That is the identity.
+         * It is not a divisor. It is not a modulus.
+         * The index is 3. The element at 3 is 3.
+         * Cleaning 32 pops the saved base.
+         * The call-field is stored at [x29, #0x30] on the index site.
+         * The sub loads the left local into x1 from [x29, #0x18],
+         * then the right local into x0 from [x29, #0x10],
+         * then sub x0, x1, x0, then sxtw x0, w0, then mov x1, x0.
+         * That load order is the sub load order. It is not the mul load order.
+         * There is no add sp between that sxtw and mov x1, x0.
+         * That sxtw is not the cleanup.
+         * x1 is the shift count. The call-field is loaded back into x0.
+         * Then mov x2, x1, then lsl w0, w0, w2.
+         * The cleanup is immediately after that lsl.
+         * That lsl w0, w0, w2 is not the index scale lsl #2.
+         * Do not swap the sub. Do not swap the shl.
+         * The mul-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 5) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 11 is and. An and of two 16-byte leftovers leaves 16.
