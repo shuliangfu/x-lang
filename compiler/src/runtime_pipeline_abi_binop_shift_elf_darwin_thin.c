@@ -269,6 +269,29 @@ static int32_t s599_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     return 0;
 }
 
+/* A local xored with a call-field leaves 16.
+ * The shift count has not popped that field.
+ * The measured local is 0. The measured field is xs[3].
+ * Do not clean 0 here. Shr does not use this.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s782_xor_count_leftover(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                            int32_t right_ref, void *ctx, int32_t ta, int32_t op) {
     int32_t lit_slot[1];
@@ -322,14 +345,24 @@ int32_t pipeline_asm_emit_binop_shift_elf_c(void *arena, void *elf_ctx, int32_t 
              * for any other one-hole child.
              * PLATFORM: MACOS|DARWIN. */
             drops = 0;
-            if (s599_calldiv_leftover_at(arena, right_ref, 0) == 16) {
-                drops = 16;
-            } else {
-                if (s469_emit_drops_32(arena, right_ref) != 0) {
-                    drops = 32;
+            /* Shl by a xor leftover cleans 16, not 32.
+             * 32 would pop the saved shift base. Shr stays
+             * on the path below. PLATFORM: MACOS|DARWIN. */
+            if (op == 0) {
+                if (s782_xor_count_leftover(arena, right_ref) == 16) {
+                    drops = 16;
                 }
-                if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-                    drops = 32;
+            }
+            if (drops == 0) {
+                if (s599_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+                    drops = 16;
+                } else {
+                    if (s469_emit_drops_32(arena, right_ref) != 0) {
+                        drops = 32;
+                    }
+                    if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+                        drops = 32;
+                    }
                 }
             }
             if (drops != 0) {
