@@ -1008,6 +1008,39 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                     }
                 }
             }
+            /* Kind 7 is div. A call-field divided by this div of two locals
+             * still leaves 16. The left is a call-field index.
+             * The hole walk counts the call-field as 1 and the two locals
+             * as 0, so it cleans 32.
+             * The right local is 1. The left local is 3.
+             * 3 divided by 1 is 3. 3 divided by 3 is 1.
+             * The index is 1. The element at 1 is 4.
+             * The measured run returned 1, not 4. That is not a bus error.
+             * Cleaning 32 pops the saved base.
+             * The call-field is stored at [x29, #0x30] on the index site.
+             * The inner div loads the right local into x1 from [x29, #0x10],
+             * then the left local into x0 from [x29, #0x18],
+             * then sdiv x0, x0, x1.
+             * That load order matches the mul. It is not the sub order.
+             * There is no stack cleanup between that inner sdiv and the copy
+             * of the quotient into x1.
+             * x1 is then the outer divisor. The call-field is loaded back
+             * into x0. x0 is the outer dividend.
+             * A zero-divisor check sits before each sdiv. Neither branch
+             * is taken. The inner divisor is 1, not 0. The outer divisor
+             * is 3, not 0.
+             * The cleanup is immediately after the later sdiv, before lsl #2.
+             * Do not swap either div.
+             * The sub-on-the-right arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 7) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                        return 16;
+                    }
+                }
+            }
             return 0;
         }
         /* A 16-byte leftover divided by an integer literal still leaves 16.
