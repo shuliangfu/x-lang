@@ -2137,6 +2137,61 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 7 is div. A call-field bitwise-ored with this div of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The left local is 3. The right local is 1.
+         * 3 divided by 1 is 3.
+         * 3 bitwise-or 3 is 3.
+         * The divisor is 1.
+         * The divisor is not 0.
+         * Neither value is a modulus.
+         * The index is 3. The element at 3 is 3.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The div loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Those two loads sit immediately before tst x1, x1.
+         * Then b.ne skips the panic.
+         * Then sdiv x0, x0, x1.
+         * The mov w0, #0x1 and the panic between that tst and that sdiv
+         * are the zero-divisor path. b.ne skips that path.
+         * The divisor is 1, so that path does not run.
+         * That panic is not the cleanup.
+         * Then mov x1, x0.
+         * Then mov x19, x0.
+         * Then ldr x0, [sp], #0x10.
+         * There is no add sp between that sdiv and that pop.
+         * That sdiv is not the cleanup.
+         * That tst is not the cleanup.
+         * That load order is not the sub load order.
+         * It is not sdiv x0, x1, x0.
+         * It is not sdiv w0, w0, w1.
+         * The pop writes the call-field into x0.
+         * The div result is already in x1.
+         * Then orr x0, x0, x1.
+         * The cleanup is immediately after that orr.
+         * It is not orr w0, w0, w1.
+         * That orr is not the index scale lsl #2.
+         * Do not swap the div. Do not swap the bitwise-or.
+         * The mov w0, #0x1 and the panic before the make call
+         * are the bounds path. b.ge skips that path.
+         * That bounds panic is not the cleanup.
+         * The sub-on-the-right arm stays.
+         * The mul-on-the-right arm stays.
+         * The add-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 7) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 13 is xor. A xor of two 16-byte leftovers leaves 16.
