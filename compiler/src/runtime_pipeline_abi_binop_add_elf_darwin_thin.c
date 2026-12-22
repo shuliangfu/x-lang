@@ -321,10 +321,11 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     }
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
      * A call-field index shifted by a literal also leaves 16.
-     * The shl does not pop that slot. The measured literal is 0.
-     * A call-field index shifted by a local already popped both
-     * slots. Do not return 16 for that local. The add cleans 0.
-     * Do not add kind 10 here.
+     * A literal shifted left by a call-field index also leaves 16.
+     * That shl does not pop the call-field. The measured literal is 0.
+     * The shift count is the call-field. A call-field index shifted
+     * by a local already popped both slots. Do not return 16 for
+     * that local. The add cleans 0. Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 9) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
@@ -336,6 +337,11 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         if (s463_index_of_call_field(arena, left_ref) != 0) {
             if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
+        }
+        if (s463_index_of_call_field(arena, right_ref) != 0) {
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
                 return 16;
             }
         }
