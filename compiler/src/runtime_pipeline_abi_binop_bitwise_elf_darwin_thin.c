@@ -152,6 +152,37 @@ static int32_t s916_shl_locals_xor_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 4 is add of two locals. The right is a call-field index.
+ * That right leaves one stp of 16. The left add is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the add.
+ * 1 plus 1 is 2. 2 xor 3 is 1.
+ * Neither value is 0. Neither value is a divisor. Neither value is a modulus.
+ * The add operands are both 1. The equal values are the add, not an xor.
+ * The add result is 2. The outer xor operands are 2 and 3. They are not equal.
+ * The add instruction is add w0, w1, w0.
+ * The add instruction is not add w0, w0, w1.
+ * There is no tst before that add.
+ * sxtw follows the add. That sxtw is not the cleanup.
+ * Or does not use this helper.
+ * The shl-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s917_add_locals_xor_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 4) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -567,6 +598,21 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor != 0) {
                 if (s916_shl_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 4 is add. Xor of this add of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed add. Clean 16 after ldrsw.
+             * That cleanup is not after the outer eor.
+             * The add is add w0, w1, w0. Then sxtw. sxtw is not the cleanup.
+             * There is no tst before that add.
+             * Or does not take this cleanup.
+             * The shl-on-the-left arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor != 0) {
+                if (s917_add_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
