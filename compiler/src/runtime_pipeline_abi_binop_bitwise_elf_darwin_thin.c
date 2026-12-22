@@ -125,6 +125,33 @@ static int32_t s463_index_of_call_field(void *arena, int32_t expr_ref) {
     return s461_field_of_call(arena, base);
 }
 
+/* Kind 9 is shl of two locals. The right is a call-field index.
+ * That right leaves one stp of 16. The left shl is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the shl.
+ * 1 shifted left by 1 is 2. 2 xor 3 is 1.
+ * The shift count is 1, not 0.
+ * Neither value is 0. Neither value is a divisor. Neither value is a modulus.
+ * The shl result is 2. That result is not an xor of two equal values.
+ * The outer xor operands are 2 and 3. They are not equal.
+ * Or does not use this helper.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s916_shl_locals_xor_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 9) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -530,6 +557,18 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
             }
             if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
                 drops = 32;
+            }
+            /* Kind 9 is shl. Xor of this shl of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed shl. Clean 16 after ldrsw.
+             * That cleanup is not after the outer eor.
+             * Or does not take this cleanup.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor != 0) {
+                if (s916_shl_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
             }
         }
         if (drops != 0) {
