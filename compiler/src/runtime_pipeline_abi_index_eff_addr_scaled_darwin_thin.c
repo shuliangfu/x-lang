@@ -1615,6 +1615,36 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 8 is mod. A call-field times this mod of two locals
+         * still leaves 16. Reaching here means the left
+         * leftover is already 16. The hole walk counts the call-field
+         * as 1 and the two locals as 0, so it cleans 32.
+         * The measured left local is 0. The measured right local is 3.
+         * 0 modulo 3 is 0. 3 times 0 is 0. The index is 0.
+         * The element at 0 is 8. Cleaning 32 pops the saved base.
+         * The emitted order loads the right local into x1,
+         * then the left local into x0. That order matches the add.
+         * A zero-modulus check sits between the loads and the mod.
+         * The branch is not taken. The modulus is 3, not 0.
+         * Then sdiv w2, w0, w1, then msub w0, w2, w1, w0, then sxtw,
+         * then the pop.
+         * That pair is not a lone sdiv x0, x0, x1.
+         * There is one sxtw between the msub and the pop.
+         * The outer mul is mul w0, w0, w1 after the pop.
+         * That opcode is not mul x0, x0, x1.
+         * x1 after the pop is the call-field. x0 is the mod result.
+         * Do not swap the mod. Do not swap the mul.
+         * A second sxtw follows the mul. The cleanup is after that sxtw.
+         * The div-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 8) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
