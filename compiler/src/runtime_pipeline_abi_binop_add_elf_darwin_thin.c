@@ -347,6 +347,10 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * That and has not popped. The call-field sits on that and.
      * The measured literal on the left is 0. The measured local is 0.
      * Do not clean 0 here.
+     * A literal added to a xor leftover also leaves 16.
+     * That xor has not popped. The call-field sits on that xor.
+     * The measured literal on the left is 0. The measured local is 0.
+     * Do not clean 0 here.
      * An add leftover added to a local also leaves 16.
      * That add has not popped. The call-field sits on that add.
      * The measured local on the right is 0.
@@ -475,6 +479,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
                     return 16;
                 }
                 if (pipeline_expr_kind_ord_at(arena, right_ref) == 11) {
+                    return 16;
+                }
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 13) {
                     return 16;
                 }
             }
