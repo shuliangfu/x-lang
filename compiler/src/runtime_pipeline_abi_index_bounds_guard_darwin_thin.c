@@ -1721,6 +1721,47 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 7 is div. A call-field bitwise-anded with this div of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The right local is 1. The left local is 3.
+         * 3 divided by 1 is 3.
+         * 3 bitwise-and 3 is 3.
+         * That quotient is not a modulus.
+         * The divisor is 1. It is not 0.
+         * The index is 3. The element at 3 is 3.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The div loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Then tst x1, x1. Then b.ne skips mov w0, #0x1 and bl _xlang_panic_.
+         * Then sdiv x0, x0, x1.
+         * That load order matches the div. It is not the sub load order.
+         * The two ldr instructions are not immediately before sdiv.
+         * The zero-divisor check sits between them.
+         * The sdiv is followed by ldr x1, [sp], #0x10.
+         * There is no add sp between those two instructions.
+         * That sdiv is not the cleanup.
+         * The mov w0, #0x1 and the panic are the zero-divisor path.
+         * The branch skips that path because the divisor is 1.
+         * x0 stays the div result. x1 receives the call-field.
+         * Then and x0, x0, x1.
+         * The cleanup is immediately after that and.
+         * That and is not the index scale lsl #2.
+         * Do not swap the div. Do not swap the and.
+         * The sub-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 7) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 12 is or. An or of two 16-byte leftovers leaves 16.
