@@ -324,6 +324,10 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * That shl has not popped. The shift count is the call-field.
      * The measured literal on the left is 0. Do not return 16 when
      * the shift count is a local. That shape already popped.
+     * A literal added to a mod leftover also leaves 16.
+     * That mod has not popped. The modulus is the call-field.
+     * The measured literal on the left is 0. Do not return 16 when
+     * the modulus is a local. That shape already popped.
      * An add leftover added to a local also leaves 16.
      * That add has not popped. The call-field sits on that add.
      * The measured local on the right is 0.
@@ -434,6 +438,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
                     return 16;
                 }
                 if (pipeline_expr_kind_ord_at(arena, right_ref) == 9) {
+                    return 16;
+                }
+                if (pipeline_expr_kind_ord_at(arena, right_ref) == 8) {
                     return 16;
                 }
             }
