@@ -295,10 +295,12 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * A call-field index minus a local also leaves 16.
      * A call-field index minus a literal also leaves 16.
      * A literal minus a call-field index also leaves 16.
+     * A local minus a call-field index also leaves 16.
      * The sub does not pop that slot. The measured literal is 4.
      * The call-field on the right stays live. The add otherwise
      * cleans 32, which drops the pushed left operand.
-     * The measured local is 0. Do not clean 0 here. Do not add kind 10 here.
+     * The measured local on the right is 0. The measured local on the left is 4.
+     * Do not clean 0 here. Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 5) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
@@ -318,6 +320,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         if (s463_index_of_call_field(arena, right_ref) != 0) {
             if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+                return 16;
+            }
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 3) {
                 return 16;
             }
         }
