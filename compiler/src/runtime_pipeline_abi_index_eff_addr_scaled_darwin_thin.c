@@ -1531,6 +1531,34 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 6 is mul. A call-field times this mul of two locals
+         * still leaves 16. Reaching here means the left
+         * leftover is already 16. The hole walk counts the call-field
+         * as 1 and the two locals as 0, so it cleans 32.
+         * Both measured locals are 0. 0 times 0 is 0.
+         * 3 times 0 is 0. The index is 0. The element at 0 is 8.
+         * Cleaning 32 pops the saved base.
+         * The emitted order loads the right local into x1,
+         * then the left local into x0, then mul w0, w0, w1,
+         * then sxtw, then the pop.
+         * That opcode is not mul x0, x0, x1.
+         * There is one sxtw between the inner mul and the pop.
+         * The outer mul is also mul w0, w0, w1 after the pop.
+         * The inner mul follows the two loads.
+         * The outer mul follows the pop.
+         * Do not swap either mul.
+         * x1 after the pop is the call-field. x0 is the inner mul result.
+         * A second sxtw follows the outer mul. The cleanup is after that sxtw.
+         * The add-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 6) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
