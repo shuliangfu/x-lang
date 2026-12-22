@@ -288,19 +288,26 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         return 0;
     }
     /* Kind 9 is shl. A shl of two 16-byte leftovers leaves 16.
+     * A call-field index shifted by a literal also leaves 16.
+     * The shl does not pop that slot. The measured literal is 0.
      * A call-field index shifted by a local already popped both
-     * slots. Do not return 16 for that shape. The add cleans 0.
+     * slots. Do not return 16 for that local. The add cleans 0.
+     * Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 9) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
         right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
-        if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) != 16) {
-            return 0;
+        if (s593_calldiv_leftover_at(arena, left_ref, depth + 1) == 16) {
+            if (s593_calldiv_leftover_at(arena, right_ref, depth + 1) == 16) {
+                return 16;
+            }
         }
-        if (s593_calldiv_leftover_at(arena, right_ref, depth + 1) != 16) {
-            return 0;
+        if (s463_index_of_call_field(arena, left_ref) != 0) {
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
+                return 16;
+            }
         }
-        return 16;
+        return 0;
     }
     /* Kind 10 is shr. A shr of two 16-byte leftovers leaves 16.
      * PLATFORM: MACOS|DARWIN. */
