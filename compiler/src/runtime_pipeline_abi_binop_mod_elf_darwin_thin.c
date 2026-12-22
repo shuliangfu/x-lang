@@ -38,6 +38,10 @@
  * remainder used 8. The remainder is 0. Kind 13 (xor) whose
  * both sides leave 16 also leaves 16. Do not add kind 10 here.
  * Do not take a modulus that is a xor of two equal values.
+ * s785: literal 4 modulo (local 0 xor xs[3]) bus-errored.
+ * The xor has not popped the call-field. Cleaning 32 pops
+ * the saved dividend. Clean 16. The modulus is 3, not 0.
+ * Do not add kind 10 here. Do not edit the .x.
  * arm64 remainder is the w1499 word sequence (sdiv/msub or udiv/msub).
  * backend_enc_rem_mod_arch on ta 1 is not that sequence.
  * Do not edit the .x. Does not claim three-end L4 / STEP7.
@@ -131,6 +135,30 @@ static int32_t s485_right_drops_32(void *arena, int32_t expr_ref) {
         return 1;
     }
     return 0;
+}
+
+/* A local xored with a call-field leaves 16.
+ * The mod has not popped that field. Cleaning 32 pops
+ * the saved dividend. The measured dividend is the literal 4.
+ * The measured local is 0. The modulus is not 0.
+ * Do not clean 0 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s785_xor_modulus_leftover(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s485_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
 }
 
 /* Leftover bytes of a call-index div tower. A div of two
@@ -351,14 +379,22 @@ int32_t pipeline_asm_emit_binop_mod_elf_c(void *arena, void *elf_ctx, int32_t le
      * for any other one-hole child.
      * PLATFORM: MACOS|DARWIN. */
     drops = 0;
-    if (s598_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+    /* Mod by a xor leftover cleans 16, not 32.
+     * 32 would pop the saved dividend. The modulus is not 0.
+     * PLATFORM: MACOS|DARWIN. */
+    if (s785_xor_modulus_leftover(arena, right_ref) == 16) {
         drops = 16;
-    } else {
-        if (s485_right_drops_32(arena, right_ref) != 0) {
-            drops = 32;
-        }
-        if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
-            drops = 32;
+    }
+    if (drops == 0) {
+        if (s598_calldiv_leftover_at(arena, right_ref, 0) == 16) {
+            drops = 16;
+        } else {
+            if (s485_right_drops_32(arena, right_ref) != 0) {
+                drops = 32;
+            }
+            if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
+                drops = 32;
+            }
         }
     }
     if (drops != 0) {
