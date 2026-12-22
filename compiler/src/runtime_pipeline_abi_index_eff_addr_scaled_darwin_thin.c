@@ -1047,6 +1047,28 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 5 is sub. A call-field minus this sub of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The hole walk counts the call-field as 1
+         * and the two locals as 0, so it cleans 32.
+         * The left local is 0. The right local is 0. 0 minus 0 is 0.
+         * That difference is not negative. 3 minus 0 is 3.
+         * Cleaning 32 pops the saved base.
+         * The inner order loads the left local into x1,
+         * then the right local into x0, then sub x0, x1, x0.
+         * The outer sub is also sub x0, x1, x0 after the pop.
+         * The inner x1 is the left local. The outer x1 is the call-field.
+         * Do not swap either sub.
+         * The mul-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 5) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 4 is add. An add of two 16-byte leftovers leaves 16.
