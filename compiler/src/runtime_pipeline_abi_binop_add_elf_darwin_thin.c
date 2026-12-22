@@ -324,9 +324,11 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     }
     /* Kind 6 is mul. A mul of two 16-byte leftovers leaves 16.
      * A call-field index multiplied by a local also leaves 16.
+     * A call-field index multiplied by a literal also leaves 16.
+     * The mul does not pop that slot. The measured literal is 1.
      * The add otherwise sees that call-field child and cleans 32,
      * which drops the pushed left operand. The measured local is 0.
-     * Do not add kind 10 here.
+     * Do not clean 0 here. Do not add kind 10 here.
      * PLATFORM: MACOS|DARWIN. */
     if (ko == 6) {
         left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
@@ -338,6 +340,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         if (s463_index_of_call_field(arena, left_ref) != 0) {
             if (pipeline_expr_kind_ord_at(arena, right_ref) == 3) {
+                return 16;
+            }
+            if (pipeline_expr_kind_ord_at(arena, right_ref) == 0) {
                 return 16;
             }
         }
