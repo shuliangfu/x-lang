@@ -259,6 +259,7 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
      * A call-field index added to a local also leaves 16.
      * A call-field index added to a literal also leaves 16.
      * A literal added to a call-field index also leaves 16.
+     * A local added to a call-field index also leaves 16.
      * The inner add does not pop that slot. The measured literal is 0.
      * The call-field on the right stays live. The outer add otherwise
      * cleans 32, which drops the pushed left operand.
@@ -282,6 +283,9 @@ static int32_t s593_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
         }
         if (s463_index_of_call_field(arena, right_ref) != 0) {
             if (pipeline_expr_kind_ord_at(arena, left_ref) == 0) {
+                return 16;
+            }
+            if (pipeline_expr_kind_ord_at(arena, left_ref) == 3) {
                 return 16;
             }
         }
