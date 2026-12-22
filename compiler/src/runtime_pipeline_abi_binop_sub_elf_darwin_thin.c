@@ -70,6 +70,11 @@
  * difference used 8. 0 - 0 is 0 and 8 - 0 is 8. Kind 12
  * (or) whose both sides leave 16 also leaves 16.
  * The hole-walk cap stays 1024. Do not edit the .x.
+ * s786: literal 4 minus (local 0 xor xs[3]) returned 1.
+ * The xor has not popped the call-field. The next pop
+ * reads that hole. Clean 16 after the sub. The literal
+ * stays on the left. Do not swap. Do not add kind 10.
+ * Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -289,6 +294,29 @@ static int32_t s471_right_drops_32(void *arena, int32_t expr_ref) {
     return 0;
 }
 
+/* A local xored with a call-field leaves 16.
+ * The sub has not popped that field. The measured
+ * literal is 4. The measured local is 0.
+ * Do not clean 0 here. Do not swap the operands.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s786_lit_xor_leftover(void *arena, int32_t expr_ref) {
+    int32_t left_ref;
+    int32_t right_ref;
+
+    if (pipeline_expr_kind_ord_at(arena, expr_ref) != 13) {
+        return 0;
+    }
+    left_ref = pipeline_expr_binop_left_ref_at(arena, expr_ref);
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 3) {
+        return 0;
+    }
+    right_ref = pipeline_expr_binop_right_ref_at(arena, expr_ref);
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -323,7 +351,18 @@ int32_t pipeline_asm_emit_binop_sub_elf_c(void *arena, void *elf_ctx, int32_t le
         if (backend_enc_mov_imm32_to_rbx_arch(elf_ctx, lit_imm, ta) != 0) {
             return -1;
         }
-        return glue_emit_binop_sub_rbx_minus_rax_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta);
+        if (glue_emit_binop_sub_rbx_minus_rax_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        /* The literal is already in the sub. The inner xor has not
+         * popped the call-field. Clean 16 after the sub, not before it.
+         * Subtraction is not commutative. PLATFORM: MACOS|DARWIN. */
+        if (s786_lit_xor_leftover(arena, right_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        return 0;
     }
     if (pipeline_asm_cmp_expr_lit_i32_at(arena, right_ref, &lit_slot[0]) != 0) {
         lit_imm = lit_slot[0];
