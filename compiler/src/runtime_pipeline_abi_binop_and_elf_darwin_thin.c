@@ -350,6 +350,57 @@ static int32_t s600_calldiv_leftover_at(void *arena, int32_t expr_ref, int32_t d
     return 0;
 }
 
+/* Kind 9 is shl of two locals under an outer and.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left shl is already pushed.
+ * s473 counts the call-field as 32 and that pop eats the shl.
+ * 1 shifted left by 1 is 2. 2 and 3 is 2.
+ * The shift count is 1, not 0.
+ * The shl operands are 1 and 1. They are equal.
+ * Equal operands are this shl. They are not an xor.
+ * The shl result is 2. The outer and operands are 2 and 3.
+ * They are not equal.
+ * Neither shl operand is 0.
+ * The outer and operands are not 0.
+ * Neither outer operand is a divisor.
+ * Neither outer operand is a modulus.
+ * This is not 3 xor 3.
+ * The index is 2. The element at 2 is 9.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the shl order. It is also the add order.
+ * It is also the mul order.
+ * It is not the sub order.
+ * There is no tst before that shl.
+ * The shl is lsl w0, w0, w2.
+ * The shl is not the index scale lsl #2.
+ * mov x2, x1 sits immediately before that lsl.
+ * sub x1, x1, #0x1 is the length compare. It is not this shl.
+ * There is no sxtw after that lsl.
+ * The next instruction after that lsl is the push. That push is not the cleanup.
+ * The cleanup is immediately after ldrsw.
+ * The cleanup is not after the outer and.
+ * The outer and instruction is and x0, x0, x1.
+ * The outer and instruction is not and w0, w0, w1.
+ * Or does not use this helper.
+ * The call-field-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s936_shl_locals_and_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 9) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -465,6 +516,16 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
             if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
                 drops = 32;
             }
+        }
+        /* Kind 9 is shl of two locals under this and.
+         * The right is a call-field index.
+         * Adding 32 pops the pushed shl. Clean 16 after ldrsw.
+         * That cleanup is not after the outer and.
+         * The call-field-on-the-left arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s936_shl_locals_and_call_field(arena, left_ref, right_ref) == 16) {
+            drops = 16;
         }
         if (drops != 0) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, drops, ta) != 0) {
