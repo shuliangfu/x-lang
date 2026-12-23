@@ -1936,6 +1936,63 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
                 }
             }
         }
+        /* Kind 9 is shl. A call-field bitwise-anded with this shl of two locals
+         * still leaves 16. Reaching here means the left leftover
+         * is already 16. The left is a call-field index.
+         * The hole walk counts the call-field as 1 and the two locals
+         * as 0, so it cleans 32.
+         * The left local is 1. The right local is 1.
+         * 1 shifted left by 1 is 2.
+         * The shift count is 1, not 0.
+         * 3 bitwise-and 2 is 2.
+         * The shl operands are 1 and 1. They are equal.
+         * Equal operands are this shl. They are not an xor.
+         * The shl result is 2. The outer and operands are 3 and 2.
+         * They are not equal.
+         * Neither shl operand is 0.
+         * The outer and operands are not 0.
+         * Neither value is a divisor.
+         * Neither value is a modulus.
+         * This is not 3 xor 3.
+         * The index is 2. The element at 2 is 9.
+         * Cleaning 32 pops the saved base.
+         * The call-field is not stored at [x29, #0x30] on the index site.
+         * The value 3 is pushed with str x0, [sp, #-0x10]!.
+         * The shl loads the right local into x1 from [x29, #0x10],
+         * then the left local into x0 from [x29, #0x18].
+         * Those two loads sit immediately before mov x2, x1.
+         * Then lsl w0, w0, w2.
+         * There is no tst before that lsl.
+         * There is no sxtw after that lsl.
+         * The next instruction after that lsl is ldr x1, [sp], #0x10.
+         * That pop writes the call-field into x1.
+         * There is no mov x1, x0 between that lsl and that pop.
+         * There is no mov x19, x0 between that lsl and that pop.
+         * There is no add sp between that lsl and that pop.
+         * That lsl is not the cleanup.
+         * That push of the call-field is not the cleanup.
+         * The shl result stays in x0.
+         * Then the outer and x0, x0, x1.
+         * The cleanup is immediately after that outer and.
+         * The shl is lsl w0, w0, w2.
+         * The shl is not the index scale lsl #2.
+         * The outer instruction is and x0, x0, x1.
+         * The outer instruction is not and w0, w0, w1.
+         * Do not swap the shl. Do not swap the outer bitwise-and.
+         * The mov w0, #0x0 then mov x1, x0 then mov w0, #0x1
+         * then bl _xlang_panic_ is the bounds path.
+         * b.ge skips that path.
+         * That bounds panic is not the cleanup.
+         * The xor-on-the-right arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (pipeline_expr_kind_ord_at(arena, right_ref) == 9) {
+            if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, right_ref)) == 3) {
+                if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, right_ref)) == 3) {
+                    return 16;
+                }
+            }
+        }
         return 0;
     }
     /* Kind 12 is or. An or of two 16-byte leftovers leaves 16.
