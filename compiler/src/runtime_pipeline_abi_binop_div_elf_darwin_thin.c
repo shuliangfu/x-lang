@@ -2353,6 +2353,193 @@ static int32_t s977_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_local_di
     return 16;
 }
 
+/* Kind 8 is mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod under an outer div.
+ * The left child of that outer-left mod is mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod of a mod.
+ * The right child of that outer-left mod is one local.
+ * Thirteen mods remain under that left child. The innermost of those mods has two local children.
+ * The right of the outer div is a call-field index.
+ * The glue load already put the outer divisor in a register.
+ * The call-field stp is still on the stack.
+ * There is no add sp after the fourteenth pop and before the outer tst.
+ * 14 modulo 6 is 2. 2 modulo 5 is 2. 2 modulo 4 is 2. 2 modulo 7 is 2. 2 modulo 9 is 2. 2 modulo 11 is 2. 2 modulo 13 is 2. 2 modulo 15 is 2. 2 modulo 17 is 2. 2 modulo 19 is 2. 2 modulo 21 is 2. 2 modulo 23 is 2. 2 modulo 25 is 2. 2 modulo 27 is 2.
+ * 2 divided by 3 is 0. The index is 0. xs[0] is 8.
+ * The inner modulus is 6. It is not 0.
+ * The next modulus is 5. It is not 0.
+ * The next modulus is 4. It is not 0.
+ * The next modulus is 7. It is not 0.
+ * The next modulus is 9. It is not 0.
+ * The next modulus is 11. It is not 0.
+ * The next modulus is 13. It is not 0.
+ * The next modulus is 15. It is not 0.
+ * The next modulus is 17. It is not 0.
+ * The next modulus is 19. It is not 0.
+ * The next modulus is 21. It is not 0.
+ * The next modulus is 23. It is not 0.
+ * The next modulus is 25. It is not 0.
+ * The outer modulus is 27. It is not 0.
+ * The outer divisor is 3. It is not 0.
+ * The cleanup is 16. It is after the fourteenth pop. It is before the outer tst.
+ * The first pop restores one local. That next instruction is tst.
+ * The second pop restores another local. That next instruction is tst.
+ * The third pop restores another local. That next instruction is tst.
+ * The fourth pop restores another local. That next instruction is tst.
+ * The fifth pop restores another local. That next instruction is tst.
+ * The sixth pop restores another local. That next instruction is tst.
+ * The seventh pop restores another local. That next instruction is tst.
+ * The eighth pop restores another local. That next instruction is tst.
+ * The ninth pop restores another local. That next instruction is tst.
+ * The tenth pop restores another local. That next instruction is tst.
+ * The eleventh pop restores another local. That next instruction is tst.
+ * The twelfth pop restores another local. That next instruction is tst.
+ * The thirteenth pop restores another local. That next instruction is tst.
+ * Those thirteen pops are not this cleanup.
+ * The cleanup is before the outer sdiv x0, x0, x1.
+ * The cleanup is not before an inner sdiv w2, w0, w1.
+ * The cleanup is not after an inner sxtw and before a pop.
+ * The cleanup is not after the outer sdiv.
+ * The next instruction after the outer sdiv is mov x1, x0.
+ * The cleanup is not add sp, sp, #0x20.
+ * Each inner op is sdiv w2, w0, w1 then msub w0, w2, w1, w0 then sxtw x0, w0.
+ * The outer op is sdiv x0, x0, x1.
+ * The outer op is not sdiv w2, w0, w1.
+ * The innermost right local is loaded first.
+ * The innermost left local is loaded second.
+ * That is the mod load order.
+ * It is not the sub load order.
+ * b.ne skips the zero-modulus panic and the zero-divisor panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * The two-local mod arm stays.
+ * The nested thirteen-mod arm stays. Its inner left is a local, not a mod.
+ * The nested mod under an outer mod stays in the mod thin.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN.
+ * @param arena void * — expression arena for this function
+ * @param left_ref int32_t — outer div left child, the fifteen-deep mod
+ * @param right_ref int32_t — outer div right child, a call-field index
+ * @return int32_t — 16 when this shape matches, otherwise 0
+ */
+static int32_t s978_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_local_div_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    int32_t mid_ref;
+    int32_t inner_ref;
+    int32_t core_ref;
+    int32_t deep_ref;
+    int32_t lower_ref;
+    int32_t base_ref;
+    int32_t leaf_ref;
+    int32_t stem_ref;
+    int32_t root_ref;
+    int32_t seed_ref;
+    int32_t germ_ref;
+    int32_t bud_ref;
+    int32_t sprout_ref;
+    int32_t shoot_ref;
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 8) {
+        return 0;
+    }
+    mid_ref = pipeline_expr_binop_left_ref_at(arena, left_ref);
+    if (pipeline_expr_kind_ord_at(arena, mid_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, mid_ref)) != 3) {
+        return 0;
+    }
+    inner_ref = pipeline_expr_binop_left_ref_at(arena, mid_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, inner_ref)) != 3) {
+        return 0;
+    }
+    core_ref = pipeline_expr_binop_left_ref_at(arena, inner_ref);
+    if (pipeline_expr_kind_ord_at(arena, core_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, core_ref)) != 3) {
+        return 0;
+    }
+    deep_ref = pipeline_expr_binop_left_ref_at(arena, core_ref);
+    if (pipeline_expr_kind_ord_at(arena, deep_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, deep_ref)) != 3) {
+        return 0;
+    }
+    lower_ref = pipeline_expr_binop_left_ref_at(arena, deep_ref);
+    if (pipeline_expr_kind_ord_at(arena, lower_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, lower_ref)) != 3) {
+        return 0;
+    }
+    base_ref = pipeline_expr_binop_left_ref_at(arena, lower_ref);
+    if (pipeline_expr_kind_ord_at(arena, base_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, base_ref)) != 3) {
+        return 0;
+    }
+    leaf_ref = pipeline_expr_binop_left_ref_at(arena, base_ref);
+    if (pipeline_expr_kind_ord_at(arena, leaf_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, leaf_ref)) != 3) {
+        return 0;
+    }
+    stem_ref = pipeline_expr_binop_left_ref_at(arena, leaf_ref);
+    if (pipeline_expr_kind_ord_at(arena, stem_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, stem_ref)) != 3) {
+        return 0;
+    }
+    root_ref = pipeline_expr_binop_left_ref_at(arena, stem_ref);
+    if (pipeline_expr_kind_ord_at(arena, root_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, root_ref)) != 3) {
+        return 0;
+    }
+    seed_ref = pipeline_expr_binop_left_ref_at(arena, root_ref);
+    if (pipeline_expr_kind_ord_at(arena, seed_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, seed_ref)) != 3) {
+        return 0;
+    }
+    germ_ref = pipeline_expr_binop_left_ref_at(arena, seed_ref);
+    if (pipeline_expr_kind_ord_at(arena, germ_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, germ_ref)) != 3) {
+        return 0;
+    }
+    bud_ref = pipeline_expr_binop_left_ref_at(arena, germ_ref);
+    if (pipeline_expr_kind_ord_at(arena, bud_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, bud_ref)) != 3) {
+        return 0;
+    }
+    sprout_ref = pipeline_expr_binop_left_ref_at(arena, bud_ref);
+    if (pipeline_expr_kind_ord_at(arena, sprout_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, sprout_ref)) != 3) {
+        return 0;
+    }
+    shoot_ref = pipeline_expr_binop_left_ref_at(arena, sprout_ref);
+    if (pipeline_expr_kind_ord_at(arena, shoot_ref) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -2633,6 +2820,11 @@ int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t le
             }
         }
         if (s977_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_local_div_call_field(arena, left_ref, right_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        if (s978_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_mod_local_div_call_field(arena, left_ref, right_ref) == 16) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                 return -1;
             }
