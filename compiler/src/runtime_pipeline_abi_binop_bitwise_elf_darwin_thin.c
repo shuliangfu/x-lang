@@ -424,6 +424,44 @@ static int32_t s924_xor_locals_xor_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 13 is xor of two locals under an outer or.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left xor is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the xor.
+ * 3 xor 1 is 2. 2 or 3 is 3.
+ * The xor operands are 3 and 1. They are not equal.
+ * The xor result is 2. The outer or operands are 2 and 3. They are not equal.
+ * Neither operand is 0. Neither is a divisor. Neither is a modulus.
+ * This is not 3 xor 3.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the xor order. It is not the sub order.
+ * There is no tst before that xor.
+ * The xor instruction is eor x0, x0, x1.
+ * The xor instruction is not eor w0, w0, w1.
+ * There is no sxtw after that xor.
+ * The next instruction is the push. That push is not the cleanup.
+ * The outer or instruction is orr x0, x0, x1.
+ * The outer or instruction is not orr w0, w0, w1.
+ * Xor does not use this helper.
+ * The xor-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s925_xor_locals_or_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 13) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -987,6 +1025,30 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor != 0) {
                 if (s924_xor_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 13 is xor. Or of this xor of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed xor. Clean 16 after ldrsw.
+             * That cleanup is not after the outer orr.
+             * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+             * That order is the xor order. It is not the sub order.
+             * The xor is eor x0, x0, x1. There is no sxtw after it.
+             * There is no tst before that xor.
+             * eor w0, w0, w1 is not this xor.
+             * The outer or is orr x0, x0, x1. It is not orr w0, w0, w1.
+             * The xor operands are 3 and 1. They are not equal.
+             * The xor result is 2. The outer or operands are 2 and 3.
+             * They are not equal. Neither is 0.
+             * Neither is a divisor. Neither is a modulus.
+             * This is not 3 xor 3.
+             * Xor does not take this cleanup.
+             * The xor-on-the-left arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor == 0) {
+                if (s925_xor_locals_or_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
