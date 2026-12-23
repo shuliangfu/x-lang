@@ -708,6 +708,50 @@ static int32_t s931_mul_locals_or_call_field(void *arena, int32_t left_ref, int3
     return 16;
 }
 
+/* Kind 4 is add of two locals under an outer or.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left add is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the add.
+ * 1 add 1 is 2. 2 or 3 is 3.
+ * The add operands are 1 and 1. They are equal.
+ * Equal operands are this add. They are not an xor.
+ * The add result is 2. The outer or operands are 2 and 3. They are not equal.
+ * Neither add operand is 0.
+ * The outer or operands are not 0.
+ * Neither outer operand is a divisor.
+ * Neither outer operand is a modulus.
+ * This is not 3 xor 3.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the add order. It is also the mul order.
+ * It is not the sub order.
+ * There is no tst before that add.
+ * The add is add w0, w1, w0.
+ * The add is not add w0, w0, w1.
+ * sub x1, x1, #0x1 is the length compare. It is not this add.
+ * sxtw x0, w0 follows that add. That sxtw is not the cleanup.
+ * The next instruction after sxtw is the push. That push is not the cleanup.
+ * The outer or instruction is orr x0, x0, x1.
+ * The outer or instruction is not orr w0, w0, w1.
+ * Xor does not use this helper.
+ * The mul-under-or arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s932_add_locals_or_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 4) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -1462,6 +1506,38 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor == 0) {
                 if (s931_mul_locals_or_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 4 is add. Or of this add of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed add. Clean 16 after ldrsw.
+             * That cleanup is not after the outer orr.
+             * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+             * That order is the add order. It is also the mul order.
+             * It is not the sub order.
+             * There is no tst before that add.
+             * The add is add w0, w1, w0.
+             * The add is not add w0, w0, w1.
+             * sub x1, x1, #0x1 is the length compare. It is not this add.
+             * sxtw x0, w0 follows that add. That sxtw is not the cleanup.
+             * The next instruction after sxtw is the push.
+             * That push is not the cleanup.
+             * The outer or is orr x0, x0, x1. It is not orr w0, w0, w1.
+             * The add operands are 1 and 1. They are equal.
+             * Equal operands are this add. They are not an xor.
+             * The add result is 2. The outer or operands are 2 and 3.
+             * They are not equal. Neither add operand is 0.
+             * The outer or operands are not 0.
+             * Neither outer operand is a divisor.
+             * Neither outer operand is a modulus.
+             * This is not 3 xor 3.
+             * Xor does not take this cleanup.
+             * The mul-under-or arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor == 0) {
+                if (s932_add_locals_or_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
