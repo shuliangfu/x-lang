@@ -773,6 +773,68 @@ static int32_t s943_or_locals_and_call_field(void *arena, int32_t left_ref, int3
     return 16;
 }
 
+/* Kind 13 is xor of two locals under an outer and.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left xor is already pushed.
+ * s473 counts the call-field as 32 and that pop eats the xor.
+ * 5 xor 2 is 7. 7 and 3 is 3.
+ * The xor operands are 5 and 2. They are not equal.
+ * They are not 0.
+ * The xor result is 7. The outer and operands are 7 and 3.
+ * They are not equal.
+ * The outer and operands are not 0.
+ * Neither outer operand is a divisor.
+ * Neither outer operand is a modulus.
+ * This is not 5 xor 5.
+ * The index is 3. The element at 3 is 3.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the xor order.
+ * It is the same order as the or order.
+ * It is the same order as the and order.
+ * It is the same order as the mod order.
+ * It is the same order as the div order.
+ * It is not the sub order.
+ * There is no tst before that xor.
+ * There is no sdiv after that xor.
+ * There is no msub after that xor.
+ * There is no sxtw after that xor.
+ * The xor is eor x0, x0, x1.
+ * The xor is not eor w0, w0, w1.
+ * The next instruction after that xor is the push. That push is not the cleanup.
+ * The cleanup is immediately after ldrsw.
+ * The cleanup is not after the outer and.
+ * The outer and instruction is and x0, x0, x1.
+ * The outer and instruction is not and w0, w0, w1.
+ * b.ge skips the bounds panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * sub x1, x1, #0x1 is the length compare. It is not this xor.
+ * Or does not use this helper.
+ * The or-on-the-left arm stays.
+ * The and-on-the-left arm stays.
+ * The mod-on-the-left arm stays.
+ * The div-on-the-left arm stays.
+ * The sub-on-the-left arm stays.
+ * The mul-on-the-left arm stays.
+ * The add-on-the-left arm stays.
+ * The shl-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s944_xor_locals_and_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 13) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -967,6 +1029,16 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
          * Do not add kind 10 here.
          * PLATFORM: MACOS|DARWIN. */
         if (s943_or_locals_and_call_field(arena, left_ref, right_ref) == 16) {
+            drops = 16;
+        }
+        /* Kind 13 is xor of two locals under this and.
+         * The right is a call-field index.
+         * Adding 32 pops the pushed xor. Clean 16 after ldrsw.
+         * That cleanup is not after the outer and.
+         * The or-on-the-left arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s944_xor_locals_and_call_field(arena, left_ref, right_ref) == 16) {
             drops = 16;
         }
         if (drops != 0) {
