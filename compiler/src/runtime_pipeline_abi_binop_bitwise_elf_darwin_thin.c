@@ -285,6 +285,41 @@ static int32_t s920_div_locals_xor_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 8 is mod of two locals. The right is a call-field index.
+ * That right leaves one stp of 16. The left mod is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the mod.
+ * 6 modulo 4 is 2. 2 xor 3 is 1.
+ * The modulus is 4. The modulus is not 0.
+ * The mod operands are 6 and 4. They are not equal.
+ * The mod result is 2. The outer xor operands are 2 and 3. They are not equal.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the mod order. It is not the sub order.
+ * tst x1, x1 comes before the mod.
+ * b.ne skips the zero-modulus panic.
+ * The panic is mov w0, #1 then bl _xlang_panic_.
+ * The mod instruction is sdiv w2, w0, w1 then msub w0, w2, w1, w0.
+ * The mod instruction is not sdiv x0, x0, x1.
+ * sxtw follows the mod. That sxtw is not the cleanup.
+ * Or does not use this helper.
+ * The div-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s921_mod_locals_xor_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -767,6 +802,26 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor != 0) {
                 if (s920_div_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 8 is mod. Xor of this mod of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed mod. Clean 16 after ldrsw.
+             * That cleanup is not after the outer eor.
+             * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+             * That order is the mod order. It is not the sub order.
+             * tst x1, x1 comes before the mod. b.ne skips the panic.
+             * The mod is sdiv w2, w0, w1 then msub w0, w2, w1, w0.
+             * Then sxtw. sxtw is not the cleanup.
+             * sdiv x0, x0, x1 is the div path. It is not this mod.
+             * The modulus is 4. The modulus is not 0.
+             * Or does not take this cleanup.
+             * The div-on-the-left arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor != 0) {
+                if (s921_mod_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
