@@ -545,6 +545,39 @@ static int32_t s947_xor_locals_div_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 12 is or of two locals under an outer div.
+ * The right is a call-field index.
+ * The glue load already put the divisor in a register.
+ * The call-field stp is still on the stack.
+ * There is no add sp after ldrsw.
+ * 7 or 2 is 7. 7 divided by 3 is 2. The index is 2. xs[2] is 9.
+ * The divisor is 3. It is not 0.
+ * The cleanup is 16. It is before tst. It is before sdiv x0, x0, x1.
+ * The cleanup is not add sp, sp, #0x20.
+ * sdiv x0, x0, x1 is the div. It is not sdiv w2, w0, w1.
+ * There is no msub on this shape.
+ * There is no sxtw on this shape.
+ * b.ne skips the zero-divisor panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * The xor-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s949_or_locals_div_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 12) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -725,6 +758,11 @@ int32_t pipeline_asm_emit_binop_div_elf_c(void *arena, void *elf_ctx, int32_t le
     }
     if (vr == 0) {
         if (s947_xor_locals_div_call_field(arena, left_ref, right_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        if (s949_or_locals_div_call_field(arena, left_ref, right_ref) == 16) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                 return -1;
             }
