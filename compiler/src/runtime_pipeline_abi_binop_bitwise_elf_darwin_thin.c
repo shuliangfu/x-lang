@@ -320,6 +320,40 @@ static int32_t s921_mod_locals_xor_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 11 is and of two locals. The right is a call-field index.
+ * That right leaves one stp of 16. The left and is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the and.
+ * 3 and 1 is 1. 1 xor 3 is 2.
+ * Neither value is 0. Neither value is a divisor. Neither value is a modulus.
+ * The and operands are 3 and 1. They are not equal.
+ * The and result is 1. The outer xor operands are 1 and 3. They are not equal.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the and order. It is not the sub order.
+ * There is no tst before that and.
+ * The and instruction is and x0, x0, x1.
+ * The and instruction is not and w0, w0, w1.
+ * There is no sxtw after that and.
+ * The next instruction is the push. That push is not the cleanup.
+ * Or does not use this helper.
+ * The mod-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s922_and_locals_xor_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 11) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -822,6 +856,24 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor != 0) {
                 if (s921_mod_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 11 is and. Xor of this and of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed and. Clean 16 after ldrsw.
+             * That cleanup is not after the outer eor.
+             * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+             * That order is the and order. It is not the sub order.
+             * The and is and x0, x0, x1. There is no sxtw after it.
+             * There is no tst before that and.
+             * and w0, w0, w1 is not this and.
+             * Or does not take this cleanup.
+             * The mod-on-the-left arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor != 0) {
+                if (s922_and_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
