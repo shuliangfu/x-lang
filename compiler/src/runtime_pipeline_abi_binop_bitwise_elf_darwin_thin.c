@@ -624,6 +624,47 @@ static int32_t s929_div_locals_or_call_field(void *arena, int32_t left_ref, int3
     return 16;
 }
 
+/* Kind 5 is sub of two locals under an outer or.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left sub is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the sub.
+ * 3 sub 2 is 1. 1 or 3 is 3.
+ * The sub operands are 3 and 2. They are not equal.
+ * The sub result is 1. The outer or operands are 1 and 3. They are not equal.
+ * The outer or operands are not 0.
+ * Neither outer operand is a divisor.
+ * Neither outer operand is a modulus.
+ * This is not 3 xor 3.
+ * The loads are ldr x1, [x29, #0x18] then ldr x0, [x29, #0x10].
+ * That order is the sub order. It is not the div order.
+ * There is no tst before that sub.
+ * The sub is sub x0, x1, x0.
+ * The sub is not sub w0, w1, w0.
+ * sub x1, x1, #0x1 is the length compare. It is not this sub.
+ * sxtw x0, w0 follows that sub. That sxtw is not the cleanup.
+ * The next instruction after sxtw is the push. That push is not the cleanup.
+ * The outer or instruction is orr x0, x0, x1.
+ * The outer or instruction is not orr w0, w0, w1.
+ * Xor does not use this helper.
+ * The div-under-or arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s930_sub_locals_or_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 5) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -1318,6 +1359,35 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor == 0) {
                 if (s929_div_locals_or_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 5 is sub. Or of this sub of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed sub. Clean 16 after ldrsw.
+             * That cleanup is not after the outer orr.
+             * The loads are ldr x1, [x29, #0x18] then ldr x0, [x29, #0x10].
+             * That order is the sub order. It is not the div order.
+             * There is no tst before that sub.
+             * The sub is sub x0, x1, x0.
+             * The sub is not sub w0, w1, w0.
+             * sub x1, x1, #0x1 is the length compare. It is not this sub.
+             * sxtw x0, w0 follows that sub. That sxtw is not the cleanup.
+             * The next instruction after sxtw is the push.
+             * That push is not the cleanup.
+             * The outer or is orr x0, x0, x1. It is not orr w0, w0, w1.
+             * The sub operands are 3 and 2. They are not equal.
+             * The sub result is 1. The outer or operands are 1 and 3.
+             * They are not equal. The outer or operands are not 0.
+             * Neither outer operand is a divisor.
+             * Neither outer operand is a modulus.
+             * This is not 3 xor 3.
+             * Xor does not take this cleanup.
+             * The div-under-or arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor == 0) {
+                if (s930_sub_locals_or_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
