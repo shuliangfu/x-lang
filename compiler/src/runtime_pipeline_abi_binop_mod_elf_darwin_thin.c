@@ -905,6 +905,65 @@ static int32_t s964_mod_locals_mod_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 8 is mod of a mod under an outer mod.
+ * The left child of that left mod is mod of two locals.
+ * The right child of that left mod is one local.
+ * The right of the outer mod is a call-field index.
+ * The glue load already put the outer modulus in a register.
+ * The call-field stp is still on the stack.
+ * There is no add sp after the second pop and before the outer tst.
+ * 14 modulo 6 is 2. 2 modulo 5 is 2. 2 modulo 3 is 2. The index is 2. xs[2] is 9.
+ * The inner modulus is 6. It is not 0.
+ * The middle modulus is 5. It is not 0.
+ * The outer modulus is 3. It is not 0.
+ * The cleanup is 16. It is after the second pop. It is before the outer tst.
+ * The first pop restores the middle local. That next instruction is tst.
+ * That first pop is not this cleanup.
+ * The cleanup is before the outer sdiv w2, w0, w1.
+ * The cleanup is not before the inner sdiv w2, w0, w1.
+ * The cleanup is not after an inner sxtw and before a pop.
+ * The cleanup is not after the outer sxtw.
+ * The next instruction after the outer sxtw is mov x1, x0.
+ * The cleanup is not add sp, sp, #0x20.
+ * Each op is sdiv w2, w0, w1 then msub w0, w2, w1, w0 then sxtw x0, w0.
+ * There is no sdiv x0, x0, x1 on this shape.
+ * The innermost right local is loaded first.
+ * The innermost left local is loaded second.
+ * That is the mod load order.
+ * It is not the sub load order.
+ * b.ne skips the zero-modulus panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * The two-local mod arm stays.
+ * The div-on-the-left arm stays.
+ * The mod-on-the-left under outer div stays in the div thin.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s965_mod_mod_local_mod_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    int32_t mid_ref;
+    int32_t inner_ref;
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 8) {
+        return 0;
+    }
+    mid_ref = pipeline_expr_binop_left_ref_at(arena, left_ref);
+    if (pipeline_expr_kind_ord_at(arena, mid_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    inner_ref = pipeline_expr_binop_left_ref_at(arena, mid_ref);
+    if (pipeline_expr_kind_ord_at(arena, inner_ref) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, mid_ref)) != 3) {
+        return 0;
+    }
+    if (s485_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_mod_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -1067,6 +1126,11 @@ int32_t pipeline_asm_emit_binop_mod_elf_c(void *arena, void *elf_ctx, int32_t le
             }
         }
         if (s964_mod_locals_mod_call_field(arena, left_ref, right_ref) == 16) {
+            if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
+                return -1;
+            }
+        }
+        if (s965_mod_mod_local_mod_call_field(arena, left_ref, right_ref) == 16) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, 16, ta) != 0) {
                 return -1;
             }
