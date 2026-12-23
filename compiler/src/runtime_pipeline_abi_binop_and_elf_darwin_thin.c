@@ -602,6 +602,59 @@ static int32_t s940_div_locals_and_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 8 is mod of two locals under an outer and.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left mod is already pushed.
+ * s473 counts the call-field as 32 and that pop eats the mod.
+ * 6 mod 4 is 2. 2 and 3 is 2.
+ * The mod operands are 6 and 4. They are not equal.
+ * They are not an xor.
+ * The mod result is 2. The outer and operands are 2 and 3.
+ * They are not equal.
+ * The modulus is 4. It is not 0.
+ * The outer and operands are not 0.
+ * Neither outer operand is a divisor.
+ * This is not 3 xor 3.
+ * The index is 2. The element at 2 is 9.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the mod order.
+ * It is the same order as the div order.
+ * It is not the sub order.
+ * There is a tst before that mod.
+ * b.ne skips the zero-modulus panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * The mod is sdiv w2, w0, w1 then msub w0, w2, w1, w0 then sxtw x0, w0.
+ * The mod is not sdiv x0, x0, x1.
+ * The sxtw is not the cleanup.
+ * The next instruction after sxtw is the push. That push is not the cleanup.
+ * The cleanup is immediately after ldrsw.
+ * The cleanup is not after the outer and.
+ * The outer and instruction is and x0, x0, x1.
+ * The outer and instruction is not and w0, w0, w1.
+ * Div does not use this helper.
+ * The div-on-the-left arm stays.
+ * The sub-on-the-left arm stays.
+ * The mul-on-the-left arm stays.
+ * The add-on-the-left arm stays.
+ * The shl-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s941_mod_locals_and_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 8) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -766,6 +819,16 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
          * Do not add kind 10 here.
          * PLATFORM: MACOS|DARWIN. */
         if (s940_div_locals_and_call_field(arena, left_ref, right_ref) == 16) {
+            drops = 16;
+        }
+        /* Kind 8 is mod of two locals under this and.
+         * The right is a call-field index.
+         * Adding 32 pops the pushed mod. Clean 16 after ldrsw.
+         * That cleanup is not after the outer and.
+         * The div-on-the-left arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s941_mod_locals_and_call_field(arena, left_ref, right_ref) == 16) {
             drops = 16;
         }
         if (drops != 0) {
