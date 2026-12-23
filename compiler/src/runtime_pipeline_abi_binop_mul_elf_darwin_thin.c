@@ -398,6 +398,51 @@ static int32_t binop_mul_either_float(void *arena, void *ctx, int32_t left_ref, 
     return 0;
 }
 
+/* Kind 13 is xor of two locals under an outer mul.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left xor is already pushed.
+ * s472 counts the call-field as 32 and that pop eats the xor.
+ * 3 xor 2 is 1. 1 times 3 is 3. The index is 3. xs[3] is 3.
+ * The loads are ldr x1, [x29, #0x10] then ldr x0, [x29, #0x18].
+ * That order is the xor order. It is not the mul order.
+ * There is no tst before that xor.
+ * There is no and on this shape.
+ * There is no orr on this shape.
+ * There is no sdiv on this shape.
+ * There is no msub on this shape.
+ * There is no sub x0, x1, x0 on this shape.
+ * The xor is eor x0, x0, x1.
+ * The xor is not eor w0, w0, w1.
+ * The next instruction after that xor is the push. That push is not the cleanup.
+ * The cleanup is immediately after ldrsw.
+ * The cleanup is before mul w0, w0, w1.
+ * The cleanup is not after that mul.
+ * The cleanup is not after sxtw x0, w0.
+ * sxtw x0, w0 stays after the mul.
+ * The outer mul instruction is mul w0, w0, w1.
+ * The outer mul instruction is not mul w0, w1, w0.
+ * b.ge skips the bounds panic.
+ * That panic is mov w0, #0x0 then mov x1, x0 then mov w0, #0x1 then bl _xlang_panic_.
+ * sub x1, x1, #0x1 is the length compare. It is not this xor and it is not this mul.
+ * The sub-on-the-left arm stays in the sub thin.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s946_xor_locals_mul_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 13) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_mul_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -531,6 +576,9 @@ int32_t pipeline_asm_emit_binop_mul_elf_c(void *arena, void *elf_ctx, int32_t le
             if (s476_index_expr_hole_units_c(arena, right_ref) == 1) {
                 drops = 32;
             }
+        }
+        if (s946_xor_locals_mul_call_field(arena, left_ref, right_ref) == 16) {
+            drops = 16;
         }
         if (drops != 0) {
             if (backend_enc_call_stack_cleanup_arch(elf_ctx, drops, ta) != 0) {
