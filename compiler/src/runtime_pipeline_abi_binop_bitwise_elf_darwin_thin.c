@@ -214,6 +214,40 @@ static int32_t s918_mul_locals_xor_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 5 is sub of two locals. The right is a call-field index.
+ * That right leaves one stp of 16. The left sub is already pushed.
+ * s474 counts the call-field as 32 and that pop eats the sub.
+ * 3 minus 1 is 2. 2 xor 3 is 1.
+ * Neither value is 0. Neither value is a divisor. Neither value is a modulus.
+ * The sub operands are 3 and 1. They are not equal.
+ * The sub result is 2. The outer xor operands are 2 and 3. They are not equal.
+ * The loads are ldr x1, [x29, #0x18] then ldr x0, [x29, #0x10].
+ * That order is the sub order. It is not the add order.
+ * The sub instruction is sub x0, x1, x0.
+ * The sub instruction is not sub w0, w1, w0.
+ * sub x1, x1, #0x1 is the length compare. It is not this sub.
+ * There is no tst before that sub.
+ * sxtw follows the sub. That sxtw is not the cleanup.
+ * Or does not use this helper.
+ * The mul-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s919_sub_locals_xor_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 5) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 /* Binop child. The egg commutative emit stub is the s295 loser. */
 static int32_t s474_binop_child(void *arena, int32_t expr_ref) {
     int32_t ko;
@@ -659,6 +693,24 @@ int32_t pipeline_asm_emit_binop_bitwise_elf_c(void *arena, void *elf_ctx, int32_
              * PLATFORM: MACOS|DARWIN. */
             if (is_xor != 0) {
                 if (s918_mul_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
+                    drops = 16;
+                }
+            }
+            /* Kind 5 is sub. Xor of this sub of two locals with a
+             * call-field index. The right leaves one stp of 16.
+             * Adding 32 pops the pushed sub. Clean 16 after ldrsw.
+             * That cleanup is not after the outer eor.
+             * The loads are ldr x1, [x29, #0x18] then ldr x0, [x29, #0x10].
+             * That order is the sub order. It is not the add order.
+             * The sub is sub x0, x1, x0. Then sxtw. sxtw is not the cleanup.
+             * sub x1, x1, #0x1 is the length compare. It is not this sub.
+             * There is no tst before that sub.
+             * Or does not take this cleanup.
+             * The mul-on-the-left arm stays.
+             * Do not add kind 10 here.
+             * PLATFORM: MACOS|DARWIN. */
+            if (is_xor != 0) {
+                if (s919_sub_locals_xor_call_field(arena, left_ref, right_ref) == 16) {
                     drops = 16;
                 }
             }
