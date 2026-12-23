@@ -499,6 +499,57 @@ static int32_t s938_mul_locals_and_call_field(void *arena, int32_t left_ref, int
     return 16;
 }
 
+/* Kind 5 is sub of two locals under an outer and.
+ * The right is a call-field index.
+ * That right leaves one stp of 16. The left sub is already pushed.
+ * s473 counts the call-field as 32 and that pop eats the sub.
+ * 3 sub 1 is 2. 2 and 3 is 2.
+ * The sub operands are 3 and 1. They are not equal.
+ * They are not an xor.
+ * The sub result is 2. The outer and operands are 2 and 3.
+ * They are not equal.
+ * Neither sub operand is 0.
+ * The outer and operands are not 0.
+ * Neither outer operand is a divisor.
+ * Neither outer operand is a modulus.
+ * This is not 3 xor 3.
+ * The index is 2. The element at 2 is 9.
+ * The loads are ldr x1, [x29, #0x18] then ldr x0, [x29, #0x10].
+ * That order is the sub order.
+ * It is not the mul order.
+ * It is not the add order.
+ * There is no tst before that sub.
+ * The sub is sub x0, x1, x0.
+ * The sub is not sub w0, w1, w0.
+ * sub x1, x1, #0x1 is the length compare. It is not this sub.
+ * sxtw x0, w0 follows that sub. That sxtw is not the cleanup.
+ * The next instruction after sxtw is the push. That push is not the cleanup.
+ * The cleanup is immediately after ldrsw.
+ * The cleanup is not after the outer and.
+ * The outer and instruction is and x0, x0, x1.
+ * The outer and instruction is not and w0, w0, w1.
+ * Mul does not use this helper.
+ * The mul-on-the-left arm stays.
+ * The add-on-the-left arm stays.
+ * The shl-on-the-left arm stays.
+ * Do not add kind 10 here.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s939_sub_locals_and_call_field(void *arena, int32_t left_ref, int32_t right_ref) {
+    if (pipeline_expr_kind_ord_at(arena, left_ref) != 5) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_left_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (pipeline_expr_kind_ord_at(arena, pipeline_expr_binop_right_ref_at(arena, left_ref)) != 3) {
+        return 0;
+    }
+    if (s463_index_of_call_field(arena, right_ref) == 0) {
+        return 0;
+    }
+    return 16;
+}
+
 int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
     int32_t lit_slot[1];
@@ -643,6 +694,16 @@ int32_t pipeline_asm_emit_binop_and_elf_c(void *arena, void *elf_ctx, int32_t le
          * Do not add kind 10 here.
          * PLATFORM: MACOS|DARWIN. */
         if (s938_mul_locals_and_call_field(arena, left_ref, right_ref) == 16) {
+            drops = 16;
+        }
+        /* Kind 5 is sub of two locals under this and.
+         * The right is a call-field index.
+         * Adding 32 pops the pushed sub. Clean 16 after ldrsw.
+         * That cleanup is not after the outer and.
+         * The mul-on-the-left arm stays.
+         * Do not add kind 10 here.
+         * PLATFORM: MACOS|DARWIN. */
+        if (s939_sub_locals_and_call_field(arena, left_ref, right_ref) == 16) {
             drops = 16;
         }
         if (drops != 0) {
