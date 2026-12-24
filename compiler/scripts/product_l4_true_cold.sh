@@ -180,6 +180,19 @@ _l4_restore_tip_aside() {
           fail "step2b: Win tip-aside install failed (xlang.exe=$_exe_sz aside=$_aside_sz); dig PE must not remain"
         fi
         log "step2b: Win tip aside installed xlang-c.exe/xlang.exe (size=$_exe_sz) for driver_leaf -E"
+        # select_bootstrap copies the Windows egg over ./xlang-c.exe. That egg
+        # -E of the driver leaves is empty. The aside still -E's them.
+        # pick_xlang uses XLANG_L4_TIP_ASIDE/xlang-c.exe when it is set, so
+        # keep a copy the egg clobber does not replace. PLATFORM: WINDOWS.
+        _aside_keep="${TMPDIR:-/tmp}/xlang_l4_tip_aside"
+        rm -rf "$_aside_keep"
+        mkdir -p "$_aside_keep"
+        cp -f "$cand" "$_aside_keep/xlang-c.exe"
+        cp -f "$cand" "$_aside_keep/xlang.exe"
+        chmod +x "$_aside_keep/xlang-c.exe" "$_aside_keep/xlang.exe" 2>/dev/null || true
+        XLANG_L4_TIP_ASIDE="$(cd "$_aside_keep" && pwd)"
+        export XLANG_L4_TIP_ASIDE
+        log "step2b: Win leaf -E aside kept at $XLANG_L4_TIP_ASIDE"
         # Dual-GP option.o (Win tip L2) lives beside the PE aside when present.
         if [ -f "${cand%/*}/option.o" ]; then
           mkdir -p "$ROOT/core/option"

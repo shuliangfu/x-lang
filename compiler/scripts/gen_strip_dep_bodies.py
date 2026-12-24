@@ -46,7 +46,9 @@ def main() -> int:
     import re as _re
     ident_re = _re.compile(r"([A-Za-z_]\w*)\s*\(")
 
-    lines = open(src_path).read().split("\n")
+    # PLATFORM: WINDOWS — Chinese Windows opens text as gbk. The linux
+    # driver seed is utf-8 and contains bytes gbk rejects.
+    lines = open(src_path, encoding="utf-8", errors="replace").read().split("\n")
     out = []
     stripped = []
     i = 0
@@ -86,7 +88,7 @@ def main() -> int:
             out.append(lines[k])
         i = k + 1
     try:
-        with open(dst_path, "w") as f:
+        with open(dst_path, "w", encoding="utf-8") as f:
             f.write("\n".join(out))
     except OSError as e:
         sys.stderr.write(f"gen_strip_dep_bodies: write {dst_path}: {e}\n")
