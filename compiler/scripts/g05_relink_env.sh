@@ -13833,10 +13833,13 @@ case "$UNAME_S" in
       if [ -f lexer_x.o ]; then
         _lex_f=build_asm/selfhost_pabi/lexer_x_tip_peel.o
         _demoted=0
-        # FixC12k8h: Cap tip Prefer L2 parse — do NOT rebuild peel from live
-        # lexer_x.o (body_into≈25024 → P010/P014). Prefer good_2105/CACHE peel
-        # in text band 165k-185k (idle body_into=25864), then demote lexer_init
-        # on that REF (objcopy or ld -r). PLATFORM: MACOS Cap tip Prefer.
+        # FixC12k8h: Cap tip Prefer L2 parse. Use this run's lexer_x.o when
+        # its text is in band 165k-185k. A peel under /tmp survives a
+        # true-cold wipe. That stale object has no lexer_write_simple_token,
+        # so the keyword function stays TOKEN_IDENT and parse reports no
+        # functions. Fall back to good_2105/CACHE only when the live object
+        # is outside the band (body_into≈25024 → P010/P014). Then demote
+        # lexer_init on that REF (objcopy or ld -r). PLATFORM: MACOS.
         _oc=""
         if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
         elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then _oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
@@ -13844,20 +13847,32 @@ case "$UNAME_S" in
         elif command -v objcopy >/dev/null 2>&1; then _oc=objcopy
         fi
         _k8h_ref=""
-        for _k8h_pr in \
-          "${HOME:-}/xlang_bak_1066/cap_cache_good_2105/pabi/lexer_x_tip_peel.o" \
-          "${CACHE:-/tmp/cap_tip_l4_safe_406200eef}/pabi/lexer_x_tip_peel.o" \
-          "$_lex_f"
-        do
-          [ -s "$_k8h_pr" ] || continue
-          _k8h_pt=$(otool -l "$_k8h_pr" 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
+        if [ -f lexer_x.o ]; then
+          _k8h_pt=$(otool -l lexer_x.o 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
           case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
           if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
-            _k8h_ref="$_k8h_pr"; break
+            _k8h_ref=lexer_x.o
+            echo "g05_relink_env: FixC12k8h Prefer live lexer_x.o (text $_k8h_pt)" >&2
           fi
-        done
+        fi
+        if [ -z "$_k8h_ref" ]; then
+          for _k8h_pr in \
+            "${HOME:-}/xlang_bak_1066/cap_cache_good_2105/pabi/lexer_x_tip_peel.o" \
+            "${CACHE:-/tmp/cap_tip_l4_safe_406200eef}/pabi/lexer_x_tip_peel.o" \
+            "$_lex_f"
+          do
+            [ -s "$_k8h_pr" ] || continue
+            _k8h_pt=$(otool -l "$_k8h_pr" 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
+            case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
+            if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
+              _k8h_ref="$_k8h_pr"; break
+            fi
+          done
+        fi
         if [ -n "$_k8h_ref" ]; then
-          cp -f "$_k8h_ref" "$_lex_f"
+          if [ "$_k8h_ref" != "$_lex_f" ]; then
+            cp -f "$_k8h_ref" "$_lex_f"
+          fi
           echo "g05_relink_env: FixC12k8h Prefer lexer peel REF ($_k8h_ref)" >&2
         else
           cp -f lexer_x.o "$_lex_f"
@@ -15252,28 +15267,42 @@ esac
 # Win leaves BEFORE DRIVER_SEED so scan_at/emit first-win over no_c / hollow.
 G05_OBJS="$_PABI_TIP_PEEL $_CAP_TIP_FRONT $_PABI_M8_RELOC_STUBS $_PABI_WIN_DRIVER_LEAVES $_DRIVER_SEED_OBJS driver_x.o $_PIPELINE_LINK_O lsp_x.o lsp_diag_x.o lsp_io_x.o ${_G05_PREPROCESS_O:-preprocess_x.o} $_DRIVER_SUBCMD src/lsp/lsp_diag.o src/lsp/lsp_diag_pipeline_sizes_nostub.o src/lsp/lsp_diag_pipeline_ctx.o lsp_io_std_heap_x.o $_USER_ASM_LINK $_GLUE_SUFFIX $_AST_GEN2 $_PABI_ARCHIVE_LEAF $_PABI_WIN_HOLLOW_TAIL"
 
-# FixC12k8h: Cap tip Prefer L2 parse — force bak/CACHE lexer peel into
+# FixC12k8h: Cap tip Prefer L2 parse — force the in-band lexer into
 # G05_OBJS even when note743y.6.22 shim path skipped (_G05_LEXER_X_O empty
-# left lexer_x.o linked → body_into≈25024 → P010/P014). Prefer text band
-# 165k-185k (idle body_into=25864). Demote _lexer_init so shim/front wins.
-# PLATFORM: MACOS Cap tip Prefer.
+# left lexer_x.o linked → body_into≈25024 → P010/P014). Prefer this run's
+# lexer_x.o when its text is in band 165k-185k. An external peel survives
+# a true-cold wipe and can predate lexer_write_simple_token. Fall back to
+# bak/CACHE only when the live object is outside the band. Demote
+# _lexer_init so shim/front wins. PLATFORM: MACOS.
 _k8h_ref=""
-for _k8h_pr in \
-  "${HOME:-}/xlang_bak_1066/cap_cache_good_2105/pabi/lexer_x_tip_peel.o" \
-  "${CACHE:-/tmp/cap_tip_l4_safe_406200eef}/pabi/lexer_x_tip_peel.o" \
-  build_asm/selfhost_pabi/lexer_x_tip_peel.o
-do
-  [ -s "$_k8h_pr" ] || continue
-  _k8h_pt=$(otool -l "$_k8h_pr" 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
+if [ -f lexer_x.o ]; then
+  _k8h_pt=$(otool -l lexer_x.o 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
   case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
   if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
-    _k8h_ref="$_k8h_pr"; break
+    _k8h_ref=lexer_x.o
+    echo "g05_relink_env: FixC12k8h Prefer live lexer_x.o (text $_k8h_pt)" >&2
   fi
-done
+fi
+if [ -z "$_k8h_ref" ]; then
+  for _k8h_pr in \
+    "${HOME:-}/xlang_bak_1066/cap_cache_good_2105/pabi/lexer_x_tip_peel.o" \
+    "${CACHE:-/tmp/cap_tip_l4_safe_406200eef}/pabi/lexer_x_tip_peel.o" \
+    build_asm/selfhost_pabi/lexer_x_tip_peel.o
+  do
+    [ -s "$_k8h_pr" ] || continue
+    _k8h_pt=$(otool -l "$_k8h_pr" 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
+    case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
+    if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
+      _k8h_ref="$_k8h_pr"; break
+    fi
+  done
+fi
 if [ -n "$_k8h_ref" ]; then
   mkdir -p build_asm/selfhost_pabi
   _k8h_peel=build_asm/selfhost_pabi/lexer_x_tip_peel.o
-  cp -f "$_k8h_ref" "$_k8h_peel"
+  if [ "$_k8h_ref" != "$_k8h_peel" ]; then
+    cp -f "$_k8h_ref" "$_k8h_peel"
+  fi
   # FixC12k8i: after bak peel cp, demote _lexer_init whenever shim is in
   # _CAP_TIP_FRONT / G05_OBJS / on disk. Prior k8h matched " shim.o " with a
   # leading space — full path build_asm/.../shim.o never matched → peel kept
