@@ -1431,6 +1431,14 @@ run_g05_pure_ld_required() {
       extra="$extra -u glue_var_expr_stack_off_elf_c"
       echo "g05_relink_xlang: 10.22 Linux -u var_expr_stack_off (w211)" >&2
     fi
+    # w2064: assign_index_true_i8.o is the only definition of
+    # glue_emit_assign_index_elf_c. Linux assign.o does not reference
+    # it, so --gc-sections drops it and the winner check reports a miss.
+    # Keep that authority object on the link map. PLATFORM: LINUX.
+    if printf "%s" " $OBJS " | grep -Eq "(^|[[:space:]/])assign_index_true_i8\.o([[:space:]]|$)"; then
+      extra="$extra -u glue_emit_assign_index_elf_c"
+      echo "g05_relink_xlang: Linux -u glue_emit_assign_index_elf_c (keep assign_index winner)" >&2
+    fi
     if [ "${XLANG_G05_LINUX_FORCE_U_LANE_SCALAR:-0}" = "1" ]; then
       extra="$extra -u glue_emit_vector_lane_scalar_binop_elf_c"
       echo "g05_relink_xlang: 10.22 Linux -u lane_scalar (keep thin)" >&2
