@@ -182,6 +182,37 @@ if [ -s "$_AOC" ]; then
   fi
 fi
 
+# s498: cold pabi calls glue_emit_block_expr_stmt_elf. That leaf is a
+# host-cc thin, not a seed catalog object, so Linux/Windows phase1
+# pure-ld fails with one undefined reference. Non-Apple builds of the
+# thin only forward to the expr emitter. Darwin keeps the g05 product
+# path: the Apple body also calls s476, which is not a seed object.
+# PLATFORM: LINUX + WINDOWS.
+case "$(uname -s 2>/dev/null)" in
+  Darwin) ;;
+  *)
+    _ESO=build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o
+    _ESC=src/runtime_pipeline_abi_expr_stmt_hole_thin.c
+    if [ -f "$_ESC" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if ! gcc -c -O2 -o "$_ESO" "$_ESC"; then
+        fail "phase1 expr stmt host-cc failed"
+      fi
+      if nm "$_ESO" 2>/dev/null | grep -qE ' T _?glue_emit_block_expr_stmt_elf$'; then
+        case " $SEED_LINK_OBJS " in
+          *" $_ESO "*) ;;
+          *)
+            SEED_LINK_OBJS="$_ESO $SEED_LINK_OBJS"
+            note "phase1 prepended expr_stmt_hole_hostcc.o"
+            ;;
+        esac
+      else
+        fail "phase1 expr stmt object lacks glue_emit_block_expr_stmt_elf"
+      fi
+    fi
+    ;;
+esac
+
 
 
 
