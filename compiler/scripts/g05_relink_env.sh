@@ -11195,6 +11195,53 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
   fi
   _PABI_LINK_O="build_asm/selfhost_pabi/pabi_weak.o"
 fi
+# s498 product pure-ld. The host-cc thin is built earlier in this file.
+# The Darwin selfhost block above prepends it only when lea_cold_fwd.o
+# and pabi_weak.o both exist. Tip-cold L4 has no pabi_weak.o, so the
+# pabi sidecar still references glue_emit_block_expr_stmt_elf and
+# pure-ld fails. Darwin's thin also calls s476. Link the phase1
+# hole-counter object, not the full index emitter. That emitter needs
+# the bounds guard, which this link does not have.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_s476_o=build_asm/selfhost_pabi/s476_hole_units_phase1.o
+  _g05_s476_c=src/runtime_pipeline_abi_index_eff_addr_scaled_darwin_thin.c
+  if [ -f "$_g05_s476_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if [ ! -s "$_g05_s476_o" ] || [ "$_g05_s476_c" -nt "$_g05_s476_o" ]; then
+      if ! gcc -c -O2 -DXLANG_PHASE1_S476_ONLY -o "$_g05_s476_o" "$_g05_s476_c"; then
+        echo "g05_relink_env: ERROR Darwin s476 hole-counter host-cc failed" >&2
+        exit 1
+      fi
+    fi
+    if ! nm "$_g05_s476_o" 2>/dev/null | grep -qE ' T _s476_index_expr_hole_units_c$'; then
+      echo "g05_relink_env: ERROR Darwin s476 object lacks s476_index_expr_hole_units_c" >&2
+      exit 1
+    fi
+    if nm "$_g05_s476_o" 2>/dev/null | grep -qE ' T _glue_emit_index_eff_addr_scaled_elf_c$'; then
+      echo "g05_relink_env: ERROR Darwin s476 object still exports the index emitter" >&2
+      exit 1
+    fi
+    case " $_PABI_SELFHOST " in
+      *" $_g05_s476_o "*) ;;
+      *) _PABI_SELFHOST="$_g05_s476_o $_PABI_SELFHOST" ;;
+    esac
+  fi
+  _g05_es_o=build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o
+  if [ ! -s "$_g05_es_o" ]; then
+    echo "g05_relink_env: ERROR Darwin expr stmt host-cc object missing" >&2
+    exit 1
+  fi
+  if ! nm "$_g05_es_o" 2>/dev/null | grep -qE ' T _glue_emit_block_expr_stmt_elf$'; then
+    echo "g05_relink_env: ERROR Darwin expr stmt object lacks glue_emit_block_expr_stmt_elf" >&2
+    exit 1
+  fi
+  case " $_PABI_SELFHOST " in
+    *" $_g05_es_o "*) ;;
+    *) _PABI_SELFHOST="$_g05_es_o $_PABI_SELFHOST" ;;
+  esac
+  unset _g05_s476_o _g05_s476_c _g05_es_o
+fi
 # s290: 10.26 emptied overlay vars ("merged into mega") typool typool-assuming
 # the Darwin link object still has those T. typool typool-shown Cap tip
 # _PABI_LINK_O is pabi_weak, which typool typool-shown lacks the leftover
