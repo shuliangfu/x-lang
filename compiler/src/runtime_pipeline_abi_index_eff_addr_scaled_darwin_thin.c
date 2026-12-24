@@ -4261,6 +4261,11 @@ static int32_t s650_div_of_call_fields(void *arena, int32_t expr_ref, int32_t de
     return 0;
 }
 
+/* Phase1 links s476 only. The emitter below calls the bounds guard,
+ * which the cold seed does not provide. g05 compiles this file
+ * without the define and keeps the full emitter.
+ * PLATFORM: MACOS|DARWIN. */
+#if !defined(XLANG_PHASE1_S476_ONLY)
 int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_t ix_ref,
                                              int32_t base_ref, int32_t idx_ref, void *ctx,
                                              int32_t ta, int32_t esz) {
@@ -4508,3 +4513,4 @@ int32_t glue_emit_index_eff_addr_scaled_elf_c(void *arena, void *elf_ctx, int32_
     }
     return glue_emit_index_rax_plus_rbx_scaled_elf_c(elf_ctx, esz, ta);
 }
+#endif

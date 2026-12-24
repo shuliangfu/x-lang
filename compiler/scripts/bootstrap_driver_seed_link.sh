@@ -183,33 +183,61 @@ if [ -s "$_AOC" ]; then
 fi
 
 # s498: cold pabi calls glue_emit_block_expr_stmt_elf. That leaf is a
-# host-cc thin, not a seed catalog object, so Linux/Windows phase1
-# pure-ld fails with one undefined reference. Non-Apple builds of the
-# thin only forward to the expr emitter. Darwin keeps the g05 product
-# path: the Apple body also calls s476, which is not a seed object.
-# PLATFORM: LINUX + WINDOWS.
+# host-cc thin, not a seed catalog object, so phase1 pure-ld fails
+# with one undefined reference. Non-Apple builds only forward to the
+# expr emitter. Darwin also calls s476. The full index emitter needs
+# the bounds guard, which phase1 does not have, so Darwin compiles
+# that file with XLANG_PHASE1_S476_ONLY and links the hole counter
+# beside the expr thin. g05 still builds the full emitter later.
+# PLATFORM: SHARED.
+_phase1_prepend_expr_stmt() {
+  _ESO=build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o
+  _ESC=src/runtime_pipeline_abi_expr_stmt_hole_thin.c
+  if [ ! -f "$_ESC" ]; then
+    return 0
+  fi
+  mkdir -p build_asm/selfhost_pabi
+  if ! gcc -c -O2 -o "$_ESO" "$_ESC"; then
+    fail "phase1 expr stmt host-cc failed"
+  fi
+  if ! nm "$_ESO" 2>/dev/null | grep -qE ' T _?glue_emit_block_expr_stmt_elf$'; then
+    fail "phase1 expr stmt object lacks glue_emit_block_expr_stmt_elf"
+  fi
+  case " $SEED_LINK_OBJS " in
+    *" $_ESO "*) ;;
+    *)
+      SEED_LINK_OBJS="$_ESO $SEED_LINK_OBJS"
+      note "phase1 prepended expr_stmt_hole_hostcc.o"
+      ;;
+  esac
+}
 case "$(uname -s 2>/dev/null)" in
-  Darwin) ;;
-  *)
-    _ESO=build_asm/selfhost_pabi/expr_stmt_hole_hostcc.o
-    _ESC=src/runtime_pipeline_abi_expr_stmt_hole_thin.c
-    if [ -f "$_ESC" ]; then
+  Darwin)
+    _S476O=build_asm/selfhost_pabi/s476_hole_units_phase1.o
+    _S476C=src/runtime_pipeline_abi_index_eff_addr_scaled_darwin_thin.c
+    if [ -f "$_S476C" ]; then
       mkdir -p build_asm/selfhost_pabi
-      if ! gcc -c -O2 -o "$_ESO" "$_ESC"; then
-        fail "phase1 expr stmt host-cc failed"
+      if ! gcc -c -O2 -DXLANG_PHASE1_S476_ONLY -o "$_S476O" "$_S476C"; then
+        fail "phase1 s476 host-cc failed"
       fi
-      if nm "$_ESO" 2>/dev/null | grep -qE ' T _?glue_emit_block_expr_stmt_elf$'; then
-        case " $SEED_LINK_OBJS " in
-          *" $_ESO "*) ;;
-          *)
-            SEED_LINK_OBJS="$_ESO $SEED_LINK_OBJS"
-            note "phase1 prepended expr_stmt_hole_hostcc.o"
-            ;;
-        esac
-      else
-        fail "phase1 expr stmt object lacks glue_emit_block_expr_stmt_elf"
+      if ! nm "$_S476O" 2>/dev/null | grep -qE ' T _s476_index_expr_hole_units_c$'; then
+        fail "phase1 s476 object lacks s476_index_expr_hole_units_c"
       fi
+      if nm "$_S476O" 2>/dev/null | grep -qE ' T _glue_emit_index_eff_addr_scaled_elf_c$'; then
+        fail "phase1 s476 object still exports the index emitter"
+      fi
+      case " $SEED_LINK_OBJS " in
+        *" $_S476O "*) ;;
+        *)
+          SEED_LINK_OBJS="$_S476O $SEED_LINK_OBJS"
+          note "phase1 prepended s476_hole_units_phase1.o"
+          ;;
+      esac
     fi
+    _phase1_prepend_expr_stmt
+    ;;
+  *)
+    _phase1_prepend_expr_stmt
     ;;
 esac
 
