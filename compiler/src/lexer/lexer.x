@@ -2064,6 +2064,10 @@ function try_keyword_d(out: *Token, data: u8[], start: usize, len: usize, line0:
   if (nlen > 255) {
     lexer_note_ident_too_long(line0, col0);
   }
+  // Non-keyword. The caller's kind test loaded 8 bytes (kind and line).
+  // line is already 1, so kind 0 looked set and the ident was copied as EOF.
+  // A real TOKEN_IDENT here is copied by that path. PLATFORM: SHARED.
+  lexer_write_ident_token(out, line0, col0, nlen);
   return;
 }
 
@@ -3383,13 +3387,25 @@ function lexer_emit_ident_token(out: *LexerResult, line0: i32, col0: i32, nlen: 
  * (false P014). Keep the Token, the kind test, and the store together
  * here; the caller only passes *LexerResult plus start/span/line/col.
  * PLATFORM: SHARED. WINDOWS is where the two-slot alias was measured.
+ *
+ * Darwin product compared the first 8 bytes of this Token with 0. line is
+ * already stored, so a kind of 0 was not zero and the ident emitter never
+ * ran. An i32 helper compares only the kind word.
  */
+function lexer_kind_is_unset(kind: i32): i32 {
+  if (kind == 0) {
+    return 1;
+  }
+  return 0;
+}
+
 function lexer_emit_ident_or_keyword(out: *LexerResult, data: u8[], start: usize, span_len: usize, line0: i32, col0: i32): void {
   if (out == 0) { return; }
   let tok: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
   try_keyword(&tok, data, start, span_len, line0, col0);
-  if ((tok.kind as i32) == 0) {
+  let kind_i: i32 = tok.kind as i32;
+  if (lexer_kind_is_unset(kind_i) != 0) {
     lexer_emit_ident_token(out, line0, col0, (span_len as i32));
   } else {
     write_tok_into(out, tok);
