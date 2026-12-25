@@ -15,6 +15,38 @@ export extern function glue_emit_struct_type_let_init_elf_c(arena: *u8, elf_ctx:
 export extern function glue_expr_block_transparent_value_ref_at(arena: *u8, expr_ref: i32): i32;
 
 /**
+ * Peel a transparent block at most four times.
+ * One loop is the only peel. A second copy of this loop in the same
+ * function keeps the first loop's frame slots, so the condition never
+ * sees the increment and the assign spins.
+ * @param arena *u8 — AST arena
+ * @param expr_ref i32 — rhs, often an unsafe block (kind 26)
+ * @return i32 — innermost value ref, or expr_ref when the peel stops
+ * PLATFORM: SHARED.
+ */
+export function glue_try_let_peel_transparent_ref(arena: *u8, expr_ref: i32): i32 {
+  let use_ref: i32 = expr_ref;
+  let peel_n: i32 = 0;
+  let peeled: i32 = 0;
+  unsafe {
+    while (peel_n < 4) {
+      peeled = glue_expr_block_transparent_value_ref_at(arena, use_ref);
+      if (peeled <= 0) {
+        peel_n = 4;
+      } else {
+        if (peeled == use_ref) {
+          peel_n = 4;
+        } else {
+          use_ref = peeled;
+          peel_n = peel_n + 1;
+        }
+      }
+    }
+  }
+  return use_ref;
+}
+
+/**
  * VAR try_let — TYPE_ARRAY(10) / vector / STRUCT(8) let-init; kill slot on hit.
  * A TYPE_VECTOR (kind 13) whose right side is a DEREF (kind 52) or
  * a FIELD (kind 44) is declined by the vector face with no bytes
@@ -63,28 +95,12 @@ export function glue_emit_assign_var_try_let_elf_c(arena: *u8, elf_ctx: *u8, exp
         return 0 - 1;
       }
       if (pipeline_type_kind_ord_at(arena, glue_var_decl_type_ref_elf_c(arena, ctx, left_ref)) == 13) {
-        let use_ref: i32 = right_ref;
-        let peel_n: i32 = 0;
-        let peeled: i32 = 0;
         // `unsafe { *p }` is a block. The vector face peels it, sees a
         // bare DEREF, and returns -3 with no bytes. The kind here was
-        // still 26, so this copy never ran. A transparent block has no
-        // lets or loops. At most four peels, then the existing struct
-        // let-init copies a DEREF or a FIELD. The store is not through
-        // the pointer. PLATFORM: SHARED.
-        while (peel_n < 4) {
-          peeled = glue_expr_block_transparent_value_ref_at(arena, use_ref);
-          if (peeled <= 0) {
-            peel_n = 4;
-          } else {
-            if (peeled == use_ref) {
-              peel_n = 4;
-            } else {
-              use_ref = peeled;
-              peel_n = peel_n + 1;
-            }
-          }
-        }
+        // still 26, so this copy never ran. The single peel helper
+        // walks a transparent block, then struct let-init copies a
+        // DEREF or a FIELD. PLATFORM: SHARED.
+        let use_ref: i32 = glue_try_let_peel_transparent_ref(arena, right_ref);
         let rko: i32 = pipeline_expr_kind_ord_at(arena, use_ref);
         if (rko == 52 || rko == 44) {
           let st: i32 = glue_emit_struct_type_let_init_elf_c(arena, elf_ctx, use_ref, ctx, ta, glue_var_decl_type_ref_elf_c(arena, ctx, left_ref), glue_var_expr_stack_off_elf_c(arena, ctx, left_ref));
@@ -99,27 +115,12 @@ export function glue_emit_assign_var_try_let_elf_c(arena: *u8, elf_ctx: *u8, exp
       }
     }
     if (pipeline_type_kind_ord_at(arena, glue_var_decl_type_ref_elf_c(arena, ctx, left_ref)) == 8) {
-      let use_ref: i32 = right_ref;
-      let peel_n: i32 = 0;
-      let peeled: i32 = 0;
-      let rko: i32 = 0;
-      // Same transparent-block peel as kind 13. i32x8 is kind 8, so
+      // Same peel helper as kind 13. i32x8 is kind 8, so
       // `v = unsafe { *p }` never entered the arm above. A DEREF or
       // FIELD uses the peeled expr. Every other rhs stays the original
       // ref. PLATFORM: SHARED.
-      while (peel_n < 4) {
-        peeled = glue_expr_block_transparent_value_ref_at(arena, use_ref);
-        if (peeled <= 0) {
-          peel_n = 4;
-        } else {
-          if (peeled == use_ref) {
-            peel_n = 4;
-          } else {
-            use_ref = peeled;
-            peel_n = peel_n + 1;
-          }
-        }
-      }
+      let use_ref: i32 = glue_try_let_peel_transparent_ref(arena, right_ref);
+      let rko: i32 = 0;
       rko = pipeline_expr_kind_ord_at(arena, use_ref);
       if (rko != 52) {
         if (rko != 44) {
