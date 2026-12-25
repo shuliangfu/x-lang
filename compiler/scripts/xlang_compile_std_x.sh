@@ -234,6 +234,19 @@ std_x_compile_one() {
   case "$x_path" in
     std/*) x_path="../$x_path" ;;
   esac
+  # PLATFORM: SHARED — pure-asm leaves use the auto host ladder.
+  # On this tree ./xlang matches xlang-c and is not the asm product.
+  # Scalar lets and std/net/alpn.x fail there (P001 / CG002). xlang_asm
+  # is the product asm compiler. XLANG_COMPILE_STD_USE_C still forces xlang-c.
+  if [ -n "${XLANG_COMPILE_STD_USE_C:-}" ] && [ -x ./xlang-c ]; then
+    _pure=./xlang-c
+  elif [ -x ./xlang_asm ]; then
+    _pure=./xlang_asm
+  elif [ -x ./xlang ]; then
+    _pure=./xlang
+  else
+    _pure=
+  fi
   # PLATFORM: MACOS|DARWIN|LINUX — std.net.alpn is one asm leaf.
   # -lib-name "" keeps net_tls_alpn_h2_http1_wire_c. mod.x and the
   # http glue call that bare name. A miss stops here so this file
@@ -243,12 +256,12 @@ std_x_compile_one() {
       _alpn_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_alpn_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _alpn_log="$(mktemp "${TMPDIR:-/tmp}/std_alpn_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_alpn_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_tls_alpn_h2_http1_wire_c$'; then
@@ -271,12 +284,12 @@ std_x_compile_one() {
       _tls_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_tls_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _tls_log="$(mktemp "${TMPDIR:-/tmp}/std_tls_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_tls_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_tls_is_available_c$' \
@@ -303,12 +316,12 @@ std_x_compile_one() {
       _nw_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_nw_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _nw_log="$(mktemp "${TMPDIR:-/tmp}/std_nw_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_nw_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_run_accept_workers_c$' \
@@ -335,12 +348,12 @@ std_x_compile_one() {
       _pool_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_pool_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _pool_log="$(mktemp "${TMPDIR:-/tmp}/std_pool_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_pool_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_tcp_pool_create_c$' \
@@ -366,12 +379,12 @@ std_x_compile_one() {
       _ub_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_ub_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _ub_log="$(mktemp "${TMPDIR:-/tmp}/std_ub_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_ub_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_udp_recv_many_c$' \
@@ -397,12 +410,12 @@ std_x_compile_one() {
       _addr_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_addr_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _addr_log="$(mktemp "${TMPDIR:-/tmp}/std_addr_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_addr_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_sockaddr_in_buf_ptr_c$' \
@@ -430,12 +443,12 @@ std_x_compile_one() {
       _iob_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_iob_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _iob_log="$(mktemp "${TMPDIR:-/tmp}/std_iob_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_iob_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_stream_write_batch_c$' \
@@ -465,12 +478,12 @@ std_x_compile_one() {
       _dns_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_dns_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _dns_log="$(mktemp "${TMPDIR:-/tmp}/std_dns_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_dns_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_dns_ai_addconfig_c$' \
@@ -502,12 +515,12 @@ std_x_compile_one() {
       _sock_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_sock_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _sock_log="$(mktemp "${TMPDIR:-/tmp}/std_sock_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_sock_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' U _?net_fionbio_c$' \
@@ -531,12 +544,12 @@ std_x_compile_one() {
       _udp_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_udp_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _udp_log="$(mktemp "${TMPDIR:-/tmp}/std_udp_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_udp_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' U _?net_fionbio_c$' \
@@ -560,12 +573,12 @@ std_x_compile_one() {
       _tcp_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_tcp_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _tcp_log="$(mktemp "${TMPDIR:-/tmp}/std_tcp_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_tcp_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_fionbio_c$' \
@@ -590,12 +603,12 @@ std_x_compile_one() {
       _ipv6_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_ipv6_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _ipv6_log="$(mktemp "${TMPDIR:-/tmp}/std_ipv6_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_ipv6_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' U _?net_fionbio_c$' \
@@ -621,12 +634,12 @@ std_x_compile_one() {
       _wsc_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_wsc_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _wsc_log="$(mktemp "${TMPDIR:-/tmp}/std_wsc_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -o "$out_o" "$x_path" \
               >"$_wsc_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?std_net_ws_codec_net_ws_generate_key_c$' \
@@ -651,12 +664,12 @@ std_x_compile_one() {
       _wsi_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_wsi_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _wsi_log="$(mktemp "${TMPDIR:-/tmp}/std_wsi_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -o "$out_o" "$x_path" \
               >"$_wsi_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?std_net_ws_io_net_ws_connect_c$' \
@@ -682,12 +695,12 @@ std_x_compile_one() {
       _tlo_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_tlo_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _tlo_log="$(mktemp "${TMPDIR:-/tmp}/std_tlo_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_tlo_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_tls_is_available_c$' \
@@ -713,12 +726,12 @@ std_x_compile_one() {
       _tlm_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_tlm_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _tlm_log="$(mktemp "${TMPDIR:-/tmp}/std_tlm_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_tlm_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?net_tls_is_available_c$' \
@@ -744,12 +757,12 @@ std_x_compile_one() {
       _nfl_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_nfl_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _nfl_log="$(mktemp "${TMPDIR:-/tmp}/std_nfl_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -o "$out_o" "$x_path" \
               >"$_nfl_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?std_net_freestanding_linux_freestanding_net_available$' \
@@ -776,12 +789,12 @@ std_x_compile_one() {
       _fsp_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_fsp_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _fsp_log="$(mktemp "${TMPDIR:-/tmp}/std_fsp_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -o "$out_o" "$x_path" \
               >"$_fsp_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?std_fs_posix_fs_open_read_c$' \
@@ -809,12 +822,12 @@ std_x_compile_one() {
       _fff_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_fff_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _fff_log="$(mktemp "${TMPDIR:-/tmp}/std_fff_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -o "$out_o" "$x_path" \
               >"$_fff_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?std_fs_freestanding_linux_freestanding_fs_available$' \
@@ -840,12 +853,12 @@ std_x_compile_one() {
       _ssx_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_ssx_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _ssx_log="$(mktemp "${TMPDIR:-/tmp}/std_ssx_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_ssx_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?xlang_string_copy_c$' \
@@ -872,12 +885,12 @@ std_x_compile_one() {
       _rx_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_rx_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _rx_log="$(mktemp "${TMPDIR:-/tmp}/std_rx_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_rx_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?regex_min_smoke_c$' \
@@ -904,12 +917,12 @@ std_x_compile_one() {
       _simd_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_simd_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _simd_log="$(mktemp "${TMPDIR:-/tmp}/std_simd_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_simd_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?simd_str_eq$' \
@@ -940,12 +953,12 @@ std_x_compile_one() {
       _sio_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_sio_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _sio_log="$(mktemp "${TMPDIR:-/tmp}/std_sio_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_sio_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?sio_eio_version_c$' \
@@ -978,12 +991,12 @@ std_x_compile_one() {
       _sch_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_sch_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _sch_log="$(mktemp "${TMPDIR:-/tmp}/std_sch_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_sch_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?scheduler_f_async_scheduler_v1_marker_c$'; then
@@ -1007,12 +1020,12 @@ std_x_compile_one() {
       _sec_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_sec_os" in
         Darwin|Linux)
-          if [ ! -x ./xlang ]; then
-            echo "xlang_compile_std_x.sh: pure-asm needs ./xlang for $x_path" >&2
+          if [ ! -x "$_pure" ]; then
+            echo "xlang_compile_std_x.sh: pure-asm needs xlang_asm or xlang for $x_path" >&2
             return 1
           fi
           _sec_log="$(mktemp "${TMPDIR:-/tmp}/std_sec_asm.XXXXXX")"
-          if ./xlang -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
+          if "$_pure" -backend asm -c -L .. -lib-name "" -o "$out_o" "$x_path" \
               >"$_sec_log" 2>&1 \
             && [ -s "$out_o" ] \
             && nm "$out_o" 2>/dev/null | grep -qE ' T _?security_f_zero_c_marker_c$' \

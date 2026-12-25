@@ -31106,10 +31106,17 @@ ensure_net_dns_fast_pure() {
   mkdir -p "$(dirname "$o")"
   case "$os" in
     Darwin|Linux)
+      # PLATFORM: SHARED — product asm is xlang_asm. ./xlang matches xlang-c
+      # on this tree and fails this leaf (eight identical tries, no object).
+      local _dns_xl
+      _dns_xl=./xlang_asm
+      if [ ! -x "$_dns_xl" ]; then
+        _dns_xl=./xlang
+      fi
       while [ "$try" -lt 8 ]; do
         try=$((try + 1))
         rm -f "$o"
-        if ./xlang -backend asm -c -L .. -lib-name "" -o "$o" "$xsrc" 2>/dev/null \
+        if "$_dns_xl" -backend asm -c -L .. -lib-name "" -o "$o" "$xsrc" 2>/dev/null \
           && [ -s "$o" ] \
           && nm "$o" 2>/dev/null | grep -qE ' T _?net_dns_ai_addconfig_c$' \
           && nm "$o" 2>/dev/null | grep -qE ' T _?net_dns_map_gai_error_c$' \
@@ -31749,12 +31756,24 @@ EOF
         case "$uname_s" in
           Darwin|Linux)
             _alias_x="../std/net/tls_stub_import_alias.x"
-            if [ ! -x ./xlang ] || [ ! -f "$_alias_x" ]; then
-              echo "net alias: need ./xlang and $_alias_x" >&2
+            # PLATFORM: SHARED — same host as std_x pure-asm leaves.
+            # ./xlang matches xlang-c here and reports P001 on this file.
+            # xlang_asm emits the std_net_tls_stub_* / std_net_tcp_pool_* face.
+            if [ -n "${XLANG_COMPILE_STD_USE_C:-}" ] && [ -x ./xlang-c ]; then
+              _alias_bin=./xlang-c
+            elif [ -x ./xlang_asm ]; then
+              _alias_bin=./xlang_asm
+            elif [ -x ./xlang ]; then
+              _alias_bin=./xlang
+            else
+              _alias_bin=
+            fi
+            if [ ! -x "$_alias_bin" ] || [ ! -f "$_alias_x" ]; then
+              echo "net alias: need xlang_asm or xlang and $_alias_x" >&2
               return 1
             fi
             _alias_log="$(mktemp "${TMPDIR:-/tmp}/std_alias_asm.XXXXXX")"
-            if ./xlang -backend asm -c -L .. -lib-name "" -o "$_tls_alias_o" "$_alias_x" \
+            if "$_alias_bin" -backend asm -c -L .. -lib-name "" -o "$_tls_alias_o" "$_alias_x" \
                 >"$_alias_log" 2>&1 \
               && [ -s "$_tls_alias_o" ] \
               && nm "$_tls_alias_o" 2>/dev/null | grep -qE ' T _?std_net_tls_stub_net_tls_is_available_c$' \
