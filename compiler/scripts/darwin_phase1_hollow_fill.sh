@@ -154,8 +154,28 @@ _glue_emit_index_eff_addr_scaled_elf_c:
 	ret
 	.globl _glue_emit_struct_type_let_init_elf_c
 	.weak_definition _glue_emit_struct_type_let_init_elf_c
+	/* STRUCT_LIT (kind 45) tail-calls the field writer with the slot in x5.
+	 * Every other init returns -2 so the scalar let store still runs.
+	 * mov w0, #0 skipped that store. PLATFORM: DARWIN arm64. */
 _glue_emit_struct_type_let_init_elf_c:
-	mov	w0, #0
+	stp	x29, x30, [sp, #-80]!
+	mov	x29, sp
+	stp	x0, x1, [sp, #16]
+	stp	x2, x3, [sp, #32]
+	stp	x4, x6, [sp, #48]
+	mov	w1, w2
+	bl	_pipeline_expr_kind_ord_at
+	cmp	w0, #45
+	b.ne	Lglue_struct_let_not_lit
+	ldp	x0, x1, [sp, #16]
+	ldp	x2, x3, [sp, #32]
+	ldp	x4, x6, [sp, #48]
+	mov	x5, x6
+	ldp	x29, x30, [sp], #80
+	b	_pipeline_asm_emit_struct_let_init_elf_c
+Lglue_struct_let_not_lit:
+	mov	w0, #-2
+	ldp	x29, x30, [sp], #80
 	ret
 	.globl _glue_emit_vector_type_let_init_elf_c
 	.weak_definition _glue_emit_vector_type_let_init_elf_c
