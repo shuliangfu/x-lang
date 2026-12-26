@@ -1043,6 +1043,33 @@ if [ "$(uname -s 2>/dev/null)" = "Linux" ]; then
     done
     unset _sc_sym _sc_pw
   fi
+
+  # Call-arg address-of. lea.o (and two.o's size-0 weak at .text+0) define
+  # glue_call_arg_var_use_lea_not_load_elf_c ahead of pabi_alias.o. The thin
+  # frame is short (sub $0xaa8, writes -0x10d0), so the ret lands at 0 when
+  # a call argument is an address-of. The live body is the leftover gcc W
+  # in pabi_alias.o / runtime_pipeline_abi.o (endbr64; sub $0x160; size
+  # 0x58e). Localize every other global. Weakening is not enough: the thin
+  # is earlier, and a first weak still wins. Do not gcc -E. Do not PREFER.
+  # PLATFORM: LINUX.
+  if [ -n "$_g05_oc" ]; then
+    for _lea_o in $OBJS; do
+      [ -s "$_lea_o" ] || continue
+      case "$(basename "$_lea_o")" in
+        pabi_alias.o|pabi_alias.elf64k.o|pabi_alias.skip_egg.o|runtime_pipeline_abi.o)
+          continue
+          ;;
+      esac
+      if nm "$_lea_o" 2>/dev/null | grep -Eq ' [TW] glue_call_arg_var_use_lea_not_load_elf_c$'; then
+        if "$_g05_oc" --localize-symbol=glue_call_arg_var_use_lea_not_load_elf_c "$_lea_o" 2>/dev/null; then
+          echo "g05_relink_xlang: Linux localize $_lea_o call_arg lea (egg W wins)" >&2
+        else
+          echo "g05_relink_xlang: WARN localize call_arg lea failed on $_lea_o" >&2
+        fi
+      fi
+    done
+    unset _lea_o
+  fi
   unset _g05_oc
 fi
 # nostdlib policy for Linux product (same as g05_relink_env).

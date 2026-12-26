@@ -240,7 +240,17 @@ weaken_keep "$WORK/esz.o" "$OUT/esz.o" \
   glue_array_lit_force_esz_from_elem_type_c \
   glue_fixed_array_temp_bytes
 weaken_keep "$WORK/loc.o" "$OUT/loc.o" pipeline_asm_local_offset_c
-weaken_keep "$WORK/lea.o" "$OUT/lea.o" glue_call_arg_var_use_lea_not_load_elf_c
+# HARD BAN PREFER. The helpers thin frame is short (sub $0xaa8, slot
+# -0x10d0). lea.o sits in _PABI_SELFHOST, ahead of pabi_alias.o, so a
+# global T or W first-wins over the leftover gcc body (endbr64;
+# sub $0x160; size 0x58e). Localize this copy. Weakening leaves the
+# thin as the first weak and it still wins. Do not gcc -E the thin.
+# PLATFORM: LINUX.
+weaken_keep "$WORK/lea.o" "$OUT/lea.o"
+if ! objcopy --localize-symbol=glue_call_arg_var_use_lea_not_load_elf_c "$OUT/lea.o"; then
+  echo "linux_selfhost_pabi_sidecars: localize lea call-arg smash failed" >&2
+  exit 1
+fi
 weaken_keep "$WORK/rec.o" "$OUT/rec.o" pipeline_asm_emit_expr_elf_rec
 # 10.22: keep emit_return so Path B0b STRUCT_LIT.field->[]T is first-wins
 # on Linux gold (else mega egg return leaves from_lit run=0).
@@ -248,6 +258,15 @@ weaken_keep "$WORK/two_stripped.o" "$OUT/two.o" \
   glue_struct_lit_store_fixed_array_field_elf_c \
   pipeline_asm_emit_array_lit_flat_elf_c \
   pipeline_asm_emit_return_elf_impl
+# two.o keeps a size-0 weak of the lea name at .text+0. That is still a
+# defined symbol and would first-win once lea.o is local. No reloc in
+# two.o names it. PLATFORM: LINUX.
+if nm "$OUT/two.o" 2>/dev/null | grep -Eq ' [TW] glue_call_arg_var_use_lea_not_load_elf_c$'; then
+  if ! objcopy --localize-symbol=glue_call_arg_var_use_lea_not_load_elf_c "$OUT/two.o"; then
+    echo "linux_selfhost_pabi_sidecars: localize two.o call-arg lea failed" >&2
+    exit 1
+  fi
+fi
 weaken_keep "$WORK/one.o" "$OUT/one.o" pipeline_asm_emit_expr_elf_for_call_args
 weaken_keep "$WORK/as_raw.o" "$OUT/as.o" pipeline_asm_emit_as_elf_impl
 weaken_keep "$WORK/forwarders.o" "$OUT/sizeof.o" pipeline_sizeof_elf_ctx
