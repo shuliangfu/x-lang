@@ -253,6 +253,13 @@ int32_t pipeline_asm_emit_assign_elf_c(uint8_t *arena, uint8_t *elf_ctx, int32_t
             if (load_sz <= 0) {
               load_sz = 4;
             }
+            /* TYPE_U32 load sentinel is 40. The byte width is 4.
+             * store_rax_to_rbx_offset treats a size >= 16 as a 16-byte
+             * pair through x19. The slot address is in x1.
+             * PLATFORM: SHARED. */
+            if (load_sz == 40) {
+              load_sz = 4;
+            }
             off = var_off;
             hit = 1;
             /* Pointer VAR / mid-chain *T: dest is *p + field, not slot+field.
@@ -532,6 +539,11 @@ int32_t pipeline_asm_emit_assign_elf_c(uint8_t *arena, uint8_t *elf_ctx, int32_t
       {
         mod = pipeline_asm_emit_module_ref_c();
         load_sz = pipeline_expr_field_access_load_byte_sz(arena, mod, left_ref);
+        /* TYPE_U32 load sentinel is 40. The byte width is 4.
+         * PLATFORM: SHARED. */
+        if (load_sz == 40) {
+          load_sz = 4;
+        }
         rc = backend_enc_store_rax_to_rbx_indirect_arch(elf_ctx, load_sz, ta);
       }
       return rc;

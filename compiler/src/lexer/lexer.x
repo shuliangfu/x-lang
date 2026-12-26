@@ -2229,31 +2229,37 @@ export function skip_repr_c_attr_if_present(out: *Lexer, lex: Lexer, data: u8[])
 }
 
 /**
- * See implementation.
- * See implementation.
+ * Locate the closing bracket of a `#[cfg(...)]` attribute.
+ * The product asm emitter, inside lexer_try_cfg_attr_into's frame, stores the
+ * preceding compare flag and drops `p = pos + 6`. The paren walk then starts
+ * at byte 0, misses the closing bracket, and the attribute is rejected.
+ * This function is small enough that the same add is emitted.
+ * @param data u8[] — source bytes
+ * @param pos usize — index of the `#` byte
+ * @return i64 — -1 when the bytes are not a bounded cfg attribute.
+ *   Otherwise the expression start index is in the high 32 bits and the
+ *   index of `]` is in the low 32 bits.
+ * PLATFORM: SHARED
  */
-export function skip_cfg_attr_if_present(out: *Lexer, lex: Lexer, data: u8[]): void {
+function lexer_cfg_attr_span(data: u8[], pos: usize): i64 {
   let p: usize = 0;
   let depth: i32 = 0;
-  if (out == 0) { return; }
-  if (lex.pos + (6 as usize) > data.length) {
-    unsafe { *out = lex; }
-    return;
+  let expr_at: usize = 0;
+  if (pos + (6 as usize) > data.length) {
+    return -1;
   }
-  if (data[lex.pos] != 35 || data[lex.pos + (1 as usize)] != 91) {
-    unsafe { *out = lex; }
-    return;
+  if (data[pos] != 35 || data[pos + (1 as usize)] != 91) {
+    return -1;
   }
-  if (data[lex.pos + (2 as usize)] != 99 || data[lex.pos + (3 as usize)] != 102 || data[lex.pos + (4 as usize)] != 103) {
-    unsafe { *out = lex; }
-    return;
+  if (data[pos + (2 as usize)] != 99 || data[pos + (3 as usize)] != 102 || data[pos + (4 as usize)] != 103) {
+    return -1;
   }
-  if (data[lex.pos + (5 as usize)] != 40) {
-    unsafe { *out = lex; }
-    return;
+  if (data[pos + (5 as usize)] != 40) {
+    return -1;
   }
-  p = lex.pos + (6 as usize);
+  p = pos + (6 as usize);
   depth = 1;
+  expr_at = p;
   while (p < data.length && depth > 0) {
     if (data[p] == 40) {
       depth = depth + 1;
@@ -2263,11 +2269,74 @@ export function skip_cfg_attr_if_present(out: *Lexer, lex: Lexer, data: u8[]): v
     p = p + (1 as usize);
   }
   if (p >= data.length || data[p] != 93) {
+    return -1;
+  }
+  let expr_len: i32 = (p as i32) - (expr_at as i32) - 1;
+  if (expr_len <= 0 || expr_len > 255) {
+    return -1;
+  }
+  return ((expr_at as i64) << 32) | (p as i64);
+}
+
+/**
+ * High 32 bits of a cfg span: index of the first expression byte.
+ * @param span_bits i64 — packed span from lexer_cfg_attr_span
+ * @return i32 — expression start index
+ * PLATFORM: SHARED
+ */
+function lexer_cfg_span_hi(span_bits: i64): i32 {
+  return (span_bits >> 32) as i32;
+}
+
+/**
+ * Low 32 bits of a cfg span: index of the closing `]`.
+ * @param span_bits i64 — packed span from lexer_cfg_attr_span
+ * @return i32 — index of `]`
+ * PLATFORM: SHARED
+ */
+function lexer_cfg_span_lo(span_bits: i64): i32 {
+  let lo_mask: i64 = ((1 as i64) << 32) - 1;
+  return (span_bits & lo_mask) as i32;
+}
+
+/**
+ * Byte length of the cfg expression, excluding the surrounding parentheses.
+ * @param bracket_at i32 — index of `]`
+ * @param expr_at i32 — index of the first expression byte
+ * @return i32 — expression length
+ * PLATFORM: SHARED
+ */
+function lexer_cfg_expr_len(bracket_at: i32, expr_at: i32): i32 {
+  return bracket_at - expr_at - 1;
+}
+
+/**
+ * Cursor just past a cfg attribute whose span is `span_bits`.
+ * @param span_bits i64 — packed span from lexer_cfg_attr_span
+ * @return i32 — index of the byte after `]`
+ * PLATFORM: SHARED
+ */
+function lexer_cfg_after_bracket(span_bits: i64): i32 {
+  return lexer_cfg_span_lo(span_bits) + 1;
+}
+
+/**
+ * See implementation.
+ * See implementation.
+ */
+export function skip_cfg_attr_if_present(out: *Lexer, lex: Lexer, data: u8[]): void {
+  let span_bits: i64 = 0;
+  if (out == 0) { return; }
+  span_bits = lexer_cfg_attr_span(data, lex.pos);
+  if (span_bits < 0) {
     unsafe { *out = lex; }
     return;
   }
-  p = p + (1 as usize);
-  let nxt: Lexer = Lexer { pos: p, line: lex.line, col: lex.col };
+  let nxt: Lexer = Lexer {
+    pos: lexer_cfg_after_bracket(span_bits) as usize,
+    line: lex.line,
+    col: lex.col
+  };
   unsafe { *out = nxt; }
 }
 
@@ -2280,48 +2349,25 @@ export function skip_cfg_attr_if_present(out: *Lexer, lex: Lexer, data: u8[]): v
 export function lexer_try_cfg_attr_into(out: *LexerResult, l: Lexer, data: u8[]): i32 {
   let line0: i32 = l.line;
   let col0: i32 = l.col;
-  let p: usize = 0;
-  let depth: i32 = 0;
-  let expr_start: usize = 0;
-  if (l.pos + (6 as usize) > data.length) {
+  let span_bits: i64 = lexer_cfg_attr_span(data, l.pos);
+  if (span_bits < 0) {
     return 0;
   }
-  if (data[l.pos] != 35 || data[l.pos + (1 as usize)] != 91) {
-    return 0;
-  }
-  if (data[l.pos + (2 as usize)] != 99 || data[l.pos + (3 as usize)] != 102 || data[l.pos + (4 as usize)] != 103) {
-    return 0;
-  }
-  if (data[l.pos + (5 as usize)] != 40) {
-    return 0;
-  }
-  p = l.pos + (6 as usize);
-  depth = 1;
-  expr_start = p;
-  while (p < data.length && depth > 0) {
-    if (data[p] == 40) {
-      depth = depth + 1;
-    } else if (data[p] == 41) {
-      depth = depth - 1;
-    }
-    p = p + (1 as usize);
-  }
-  if (p >= data.length || data[p] != 93) {
-    return 0;
-  }
-  let expr_len: i32 = (p as i32) - (expr_start as i32) - 1;
+  let expr_at: i32 = lexer_cfg_span_hi(span_bits);
+  let bracket_at: i32 = lexer_cfg_span_lo(span_bits);
+  let expr_len: i32 = lexer_cfg_expr_len(bracket_at, expr_at);
   if (expr_len <= 0 || expr_len > 255) {
     return 0;
   }
   // wave703 / 10.2: do not copy into stack u8[256] (&tmp[0] tip Linux smash)
   // or file-level u8[256] BSS in lexer_x.o (tip emits no DATA; adrp hits TEXT).
-  // data[] is the source buffer — pass &data[expr_start] with length bound.
+  // data[] is the source buffer — pass &data[expr_at] with length bound.
   // PLATFORM: SHARED — LANG-007 S0: extern call requires unsafe (Cap-T001).
   let enabled: i32 = 0;
   unsafe {
-    enabled = cfg_eval_expr_c(&data[expr_start], expr_len) as i32;
+    enabled = cfg_eval_expr_c(&data[expr_at as usize], expr_len) as i32;
   }
-  p = p + (1 as usize);
+  let p: usize = lexer_cfg_after_bracket(span_bits) as usize;
   let l2: Lexer = { pos: p, line: l.line, col: l.col };
   let tok: Token = {
     kind: (24 as TokenKind),
@@ -2956,71 +3002,77 @@ export function lexer_next_slice(out: *LexerResult, lex: Lexer, data: u8[]): voi
     out.next_lex = lex;
   }
   skip_whitespace_and_comments(&out.next_lex, lex, data);
-  if (out.next_lex.pos >= data.length) {
-    lexer_emit_eof_token(out, out.next_lex);
+  // A struct-literal field taken from a pointer field CG002s on the product
+  // tip (`out.next_lex`, `out.next_lex.line`). Hoist the cursor first.
+  // The 72-byte image is next_lex + tok + token_start (token_start at 64),
+  // the same layout `write_next_lex_into` writes. PLATFORM: SHARED.
+  let nl: Lexer = out.next_lex;
+  if (nl.pos >= data.length) {
+    lexer_emit_eof_token(out, nl);
     return;
   }
-  if (data[out.next_lex.pos] == 0) {
-    lexer_emit_eof_token(out, out.next_lex);
+  if (data[nl.pos] == 0) {
+    lexer_emit_eof_token(out, nl);
     return;
   }
-  /* See implementation. */
+  let line0: i32 = nl.line;
+  let col0: i32 = nl.col;
   let attr_out: LexerResult = {
-    next_lex: out.next_lex,
-    tok: { kind: (0 as TokenKind), line: out.next_lex.line, col: out.next_lex.col, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 },
+    next_lex: nl,
+    tok: { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 },
     token_start: (0 as usize)
   };
-  if (lexer_try_cfg_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_cfg_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_repr_c_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_repr_c_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_repr_compatible_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_repr_compatible_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_soa_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_soa_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_alloc_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_alloc_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_used_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_used_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_naked_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_naked_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_entry_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_entry_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_no_mangle_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_no_mangle_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_interrupt_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_interrupt_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_send_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_send_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
-  if (lexer_try_sync_attr_into(&attr_out, out.next_lex, data) != 0) {
-    unsafe { *out = (attr_out); }
+  if (lexer_try_sync_attr_into(&attr_out, nl, data) != 0) {
+    unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
     return;
   }
   /* See implementation. */
-  lexer_next_body_into(&attr_out, out.next_lex, data);
-  unsafe { *out = (attr_out); }
+  lexer_next_body_into(&attr_out, nl, data);
+  unsafe { memcpy((out as *u8), (&attr_out as *u8), (72 as usize)); }
   return;
 }
 
@@ -3412,6 +3464,75 @@ function lexer_emit_ident_or_keyword(out: *LexerResult, data: u8[], start: usize
   }
 }
 
+/**
+ * Lex a leading-dot float (`.5`, `.5e-1`) in a small frame.
+ *
+ * lexer_next_body_into is a huge frame. The arm's `start` / `line0` /
+ * `col0` locals were allocated on top of the still-live Lexer and the
+ * `data` fat pointer (fp+0x18 and fp+0x28). The next `data.length` load
+ * dereferenced the source column and SIGSEGV'd. Digit-first floats
+ * (`0.5`, `1.5`, `1.`) use high slots and already compile. Scan here,
+ * then emit through lexer_emit_float_token, which re-parses the parked
+ * span. At most three arguments. PLATFORM: SHARED.
+ */
+function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): void {
+  if (out == 0) { return; }
+  lexer_begin_number_span(out, l.pos, l.line, l.col);
+  advance_one(&l, 46);
+  let fval: f64 = 0.0;
+  let ld_places: i32 = 0;
+  let ld_dig: u8 = 0;
+  while (l.pos < data.length) {
+    if ((is_digit(data[l.pos]) != 0)) {
+      ld_dig = lexer_take_byte(&l, data);
+      fval = fval * 10.0 + ((ld_dig - 48) as f64);
+      ld_places = ld_places + 1;
+    } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
+      advance_one(&l, 95);
+    } else {
+      break;
+    }
+  }
+  if (l.pos < data.length && data[l.pos] == 95) {
+    lexer_note_invalid_digit_sep(l.line, l.col);
+    let line0: i32 = lexer_seeded_token_line(out);
+    let col0: i32 = lexer_seeded_token_col(out);
+    let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
+      float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
+    write_next_lex_into(out, l);
+    write_tok_into(out, tok_eof_sep);
+    lexer_park_token_start(out, lexer_parked_token_start(out));
+    return;
+  }
+  let ld_pi: i32 = 0;
+  while (ld_pi < ld_places) {
+    fval = fval / 10.0;
+    ld_pi = ld_pi + 1;
+  }
+  if (lexer_apply_optional_exponent(l, data, fval, &l, &fval) != 0) {
+    let line0: i32 = lexer_seeded_token_line(out);
+    let col0: i32 = lexer_seeded_token_col(out);
+    let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
+      float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
+    write_next_lex_into(out, l);
+    write_tok_into(out, tok_eof);
+    lexer_park_token_start(out, lexer_parked_token_start(out));
+    return;
+  }
+  if (l.pos < data.length && (is_alpha(data[l.pos]) != 0)) {
+    lexer_note_invalid_type_suffix(l.line, l.col);
+    let line0: i32 = lexer_seeded_token_line(out);
+    let col0: i32 = lexer_seeded_token_col(out);
+    let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
+      float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
+    write_next_lex_into(out, l);
+    write_tok_into(out, tok_eof_sfx);
+    lexer_park_token_start(out, lexer_parked_token_start(out));
+    return;
+  }
+  lexer_emit_float_token(out, &l, data);
+}
+
 export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): void {
   // tip PE Ubuntu: do NOT take (&data as *u8) / rewrite the u8[] fat here —
   // tip PE then treats later data[i] as *Fat and SEGV (ASCII-as-ptr). Cap tip
@@ -3562,7 +3683,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       // wave277: allow `_` digit separators between hex digits (`0x2_A`, `0x_FF`).
       while (l.pos < data.length) {
         if ((is_hex_digit(data[l.pos]) != 0)) {
-          hval = hval * 16 + (hex_digit_value(lexer_take_byte(&l, data)) as u64);
+          // Pin-egg `*` is mul w, so `hval * 16` drops bits above 32.
+          // `<<` and `+` stay 64-bit. PLATFORM: SHARED.
+          hval = (hval << 4) + (hex_digit_value(lexer_take_byte(&l, data)) as u64);
           hex_digits = hex_digits + 1;
         } else if (lexer_is_digit_sep(data, l.pos, 1) != 0) {
           advance_one(&l, 95);
@@ -3611,7 +3734,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       // wave277: allow `_` digit separators between binary digits (`0b_101010`).
       while (l.pos < data.length) {
         if ((is_bin_digit(data[l.pos]) != 0)) {
-          bval = bval * 2 + ((lexer_take_byte(&l, data) - 48) as u64);
+          // Same 64-bit scale as hex: pin-egg `*` is a 32-bit mul.
+          // PLATFORM: SHARED.
+          bval = (bval << 1) + ((lexer_take_byte(&l, data) - 48) as u64);
           bin_digits = bin_digits + 1;
         } else if (lexer_is_digit_sep(data, l.pos, 2) != 0) {
           advance_one(&l, 95);
@@ -3660,7 +3785,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       // wave277: allow `_` digit separators between octal digits (`0o5_2`).
       while (l.pos < data.length) {
         if ((is_oct_digit(data[l.pos]) != 0)) {
-          oval = oval * 8 + ((lexer_take_byte(&l, data) - 48) as u64);
+          // Same 64-bit scale as hex: pin-egg `*` is a 32-bit mul.
+          // PLATFORM: SHARED.
+          oval = (oval << 3) + ((lexer_take_byte(&l, data) - 48) as u64);
           oct_digits = oct_digits + 1;
         } else if (lexer_is_digit_sep(data, l.pos, 3) != 0) {
           advance_one(&l, 95);
@@ -3700,11 +3827,13 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       lexer_emit_int_token(out, l, start, line0, col0, oval as i64);
       return;
     }
-    ival = ival * 10 + (c - 48);
+    // Pin-egg `*` is mul w. `* 10` is `(<< 3) + (<< 1)`, which stays 64-bit.
+    // PLATFORM: SHARED.
+    ival = (ival << 3) + (ival << 1) + (c - 48);
     // wave277: allow `_` digit separators in decimal ints (`1_000`, `4_2`).
     while (l.pos < data.length) {
       if ((is_digit(data[l.pos]) != 0)) {
-        ival = ival * 10 + (lexer_take_byte(&l, data) - 48);
+        ival = (ival << 3) + (ival << 1) + (lexer_take_byte(&l, data) - 48);
       } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
         advance_one(&l, 95);
       } else {
@@ -3732,9 +3861,16 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       // the compiler that builds this file, so frac times 0.1 stored 2.3 as 2.0.
       // PLATFORM: SHARED.
       // wave277: allow `_` digit separators in float fraction digits.
+      let frac_dig: u8 = 0;
       while (l.pos < data.length) {
         if ((is_digit(data[l.pos]) != 0)) {
-          fval = fval * 10.0 + ((lexer_take_byte(&l, data) - 48) as f64);
+          // The self-hosted compiler emits two lexer_take_byte calls for
+          // `fval * 10.0 + (lexer_take_byte(...) - 48)`. The first result is
+          // discarded and the cursor consumes the next byte (`)`, `}`), so
+          // `(0.5)` drops the function. Store the digit, then scale.
+          // PLATFORM: SHARED.
+          frac_dig = lexer_take_byte(&l, data);
+          fval = fval * 10.0 + ((frac_dig - 48) as f64);
           places = places + 1;
         } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
           advance_one(&l, 95);
@@ -3866,61 +4002,11 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
     lexer_emit_int_token(out, l, start, line0, col0, ival);
     return;
   }
+  // Leading-dot float (`.5`) is scanned in lexer_emit_leading_dot_float.
+  // Locals for that arm alias the live `data` fat pointer in this frame
+  // and the next length load SIGSEGVs. PLATFORM: SHARED.
   if (c == 46 && l.pos + (1 as usize) < data.length && (is_digit(data[l.pos + (1 as usize)]) != 0)) {
-    let start: usize = l.pos;
-    let line0: i32 = l.line;
-    let col0: i32 = l.col;
-    lexer_begin_number_span(out, l.pos, l.line, l.col);
-    advance_one(&l, 46);
-    let fval: f64 = 0.0;
-    let ld_places: i32 = 0;
-    // Same ten-scale fold as the digits-before-dot arm. PLATFORM: SHARED.
-    // wave277: allow `_` digit separators in float fraction digits.
-    while (l.pos < data.length) {
-      if ((is_digit(data[l.pos]) != 0)) {
-        fval = fval * 10.0 + ((lexer_take_byte(&l, data) - 48) as f64);
-        ld_places = ld_places + 1;
-      } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
-        advance_one(&l, 95);
-      } else {
-        break;
-      }
-    }
-    // wave278: invalid `_` in leading-dot fraction → sticky L008.
-    if (l.pos < data.length && data[l.pos] == 95) {
-        lexer_note_invalid_digit_sep(l.line, l.col);
-        let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
-          float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-        write_next_lex_into(out, l);
-        write_tok_into(out, tok_eof_sep);
-        lexer_park_token_start(out, start);
-        return;
-    }
-    let ld_pi: i32 = 0;
-    while (ld_pi < ld_places) {
-      fval = fval / 10.0;
-      ld_pi = ld_pi + 1;
-    }
-    // wave274: incomplete exp after leading-dot float → L005 + TOKEN_EOF.
-    if (lexer_apply_optional_exponent(l, data, fval, &l, &fval) != 0) {
-      let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
-        float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-      write_next_lex_into(out, l);
-      write_tok_into(out, tok_eof);
-      lexer_park_token_start(out, start);
-      return;
-    }
-    // wave279: alphabetic type suffix after complete numeric → sticky L009 (not soft XP003).
-    if (l.pos < data.length && (is_alpha(data[l.pos]) != 0)) {
-      lexer_note_invalid_type_suffix(l.line, l.col);
-      let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
-        float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-      write_next_lex_into(out, l);
-      write_tok_into(out, tok_eof_sfx);
-      lexer_park_token_start(out, start);
-      return;
-    }
-    lexer_emit_float_token(out, &l, data);
+    lexer_emit_leading_dot_float(out, l, data);
     return;
   }
   // Punctuation/operators: dedicated helper keeps body_into under typeck limits.

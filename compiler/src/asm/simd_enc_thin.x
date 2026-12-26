@@ -8,7 +8,9 @@
 // See implementation.
 //
 
-// arm64 INS encoding: 0x6E040000 | ((dst&3)<<19) | ((src&3)<<13) | 0x401
+// arm64 INS.s encoding: 0x6E040000 | ((dst&3)<<19) | ((src&3)<<13) | 0x401
+// 1845755904 is that base. 0x6E080000 is INS.d and is not this helper.
+// PLATFORM: SHARED — AArch64 Advanced SIMD element insert.
 /** Exported function `simd_arm64_ins_v1_from_v0_s`.
  * Implements `simd_arm64_ins_v1_from_v0_s`.
  * @param dst_lane i32
@@ -23,7 +25,7 @@ export function simd_arm64_ins_v1_from_v0_s(dst_lane: i32, src_lane: i32): u32 {
   pad[0] = 0;
   let d: i32 = dst_lane & 3;
   let s: i32 = src_lane & 3;
-  let enc: i32 = 1846018048 | (d << 19) | (s << 13) | 1025;
+  let enc: i32 = 1845755904 | (d << 19) | (s << 13) | 1025;
   return enc;
 }
 

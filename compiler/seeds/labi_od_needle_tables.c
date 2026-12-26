@@ -76,11 +76,37 @@ static const char *const labi_od_simple_group_sym_at_g5[3] = {
   "schema_decode_json_c",
   "schema_smoke_c"
 };
-static const char *const labi_od_simple_group_sym_at_g6[4] = {
+static const char *const labi_od_simple_group_sym_at_g6[30] = {
   "core_option_some_i32",
   "core_option_unwrap_or_i32",
   "core_option_none_i32",
-  "core_option_is_some_i32"
+  "core_option_is_some_i32",
+  "core_option_and_i32",
+  "core_option_and_then_i32",
+  "core_option_and_u8",
+  "core_option_expect_i32",
+  "core_option_expect_ptr_u8",
+  "core_option_expect_u8",
+  "core_option_is_none_i32",
+  "core_option_is_none_ptr_u8",
+  "core_option_is_none_u8",
+  "core_option_is_some_ptr_u8",
+  "core_option_is_some_u8",
+  "core_option_map_i32",
+  "core_option_map_ptr_u8",
+  "core_option_map_u8",
+  "core_option_none_ptr_u8",
+  "core_option_none_u64",
+  "core_option_none_u8",
+  "core_option_option_module_anchor",
+  "core_option_option_placeholder",
+  "core_option_or_i32",
+  "core_option_or_u8",
+  "core_option_some_ptr_u8",
+  "core_option_some_u64",
+  "core_option_some_u8",
+  "core_option_unwrap_or",
+  "core_option_unwrap_or_u8"
 };
 static const char *const labi_od_simple_group_sym_at_g7[10] = {
   "core_result_ok_i32",
@@ -358,7 +384,7 @@ static const struct labi_od_simple_group_sym_at_row labi_od_simple_group_sym_at_
   { labi_od_simple_group_sym_at_g3, 4 },
   { labi_od_simple_group_sym_at_g4, 5 },
   { labi_od_simple_group_sym_at_g5, 3 },
-  { labi_od_simple_group_sym_at_g6, 4 },
+  { labi_od_simple_group_sym_at_g6, 30 },
   { labi_od_simple_group_sym_at_g7, 10 },
   { labi_od_simple_group_sym_at_g8, 6 },
   { labi_od_simple_group_sym_at_g9, 28 },

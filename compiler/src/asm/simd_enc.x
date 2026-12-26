@@ -33,10 +33,12 @@ export function simd_enc_x_doc_anchor(): i32 {
 #[no_mangle]
 export function simd_arm64_ins_v1_from_v0_s(dst_lane: i32, src_lane: i32): u32 {
   // Encoding: 0x6E040000 | ((dst_lane&3)<<19) | ((src_lane&3)<<13) | 0x401
-  // Keep arithmetic form; seed C uses bitwise OR equivalent.
+  // 1845755904 is 0x6E040000 (INS.s). 1846018048 is 0x6E080000 (INS.d):
+  // that base collapses a dword permute into a duplicated mov.d lane swap.
+  // PLATFORM: SHARED — AArch64 Advanced SIMD element insert.
   let d: i32 = dst_lane & 3;
   let s: i32 = src_lane & 3;
-  let enc: i32 = 1846018048 | (d << 19) | (s << 13) | 1025;
+  let enc: i32 = 1845755904 | (d << 19) | (s << 13) | 1025;
   return enc;
 }
 

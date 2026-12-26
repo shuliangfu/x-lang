@@ -2278,6 +2278,7 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
       || { [ -f "$_pthin_p11_seed" ] && [ "$_pthin_p11_seed" -nt parser_asm_thin_glue.o ]; } \
       || { [ -f "$_pthin_p11b_x" ] && [ "$_pthin_p11b_x" -nt parser_asm_thin_glue.o ]; } \
       || { [ -f "$_pthin_p12_seed" ] && [ "$_pthin_p12_seed" -nt parser_asm_thin_glue.o ]; } \
+      || { [ -f ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc ] && [ ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc -nt parser_asm_thin_glue.o ]; } \
       || { [ -f "$_pthin_p12b_x" ] && [ "$_pthin_p12b_x" -nt parser_asm_thin_glue.o ]; } \
       || { [ -f "$_pthin_p13_seed" ] && [ "$_pthin_p13_seed" -nt parser_asm_thin_glue.o ]; } \
       || { [ -f "$_pthin_p13b_x" ] && [ "$_pthin_p13b_x" -nt parser_asm_thin_glue.o ]; } \

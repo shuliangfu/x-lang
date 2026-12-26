@@ -5193,6 +5193,35 @@ ensure_queue_contention_darwin_pure() {
   return 0
 }
 
+# Pure-asm of extern "C" _NSGetEnviron emits Mach-O U _NSGetEnviron.
+# libSystem exports __NSGetEnviron. Same redefine as process_merge,
+# panic, and user_env. Does not add a second getenv.
+# PLATFORM: MACOS|DARWIN arm64.
+# $1 = object path. Returns 0 when the undef is already absent.
+env_os_redefine_nsget() {
+  local o="${1:-}"
+  local oc
+  if [ -z "$o" ] || [ ! -s "$o" ]; then
+    return 0
+  fi
+  if ! nm -u "$o" 2>/dev/null | awk '$NF=="_NSGetEnviron" { f=1 } END { exit f?0:1 }'; then
+    return 0
+  fi
+  oc="$(pure_asm_find_objcopy)" || {
+    echo "ensure_host_cc_seed_o env-os: objcopy missing for NSGet" >&2
+    return 1
+  }
+  if ! "$oc" --redefine-sym '_NSGetEnviron=__NSGetEnviron' "$o"; then
+    echo "ensure_host_cc_seed_o env-os: NSGetEnviron redefine failed" >&2
+    return 1
+  fi
+  if nm -u "$o" 2>/dev/null | awk '$NF=="_NSGetEnviron" { f=1 } END { exit f?0:1 }'; then
+    echo "ensure_host_cc_seed_o env-os: U _NSGetEnviron remains after redefine" >&2
+    return 1
+  fi
+  return 0
+}
+
 # Darwin arm64 cold body for runtime_env_os.o.
 # Two translation units, then ld -r: the shared wrappers in
 # src/asm/runtime_env_os.x and the bridges in
@@ -5200,7 +5229,8 @@ ensure_queue_contention_darwin_pure() {
 # setenv does not call libc setenv. Each half can SIGSEGV on its
 # own. Retry a missing half. A missing object after eight pure-asm
 # faults falls back to the C seed. An object already on disk is
-# left as-is when neither .x is newer. No gcc -E.
+# left as-is when neither .x is newer, except a stale one-underscore
+# NSGetEnviron undef, which is redefined in place. No gcc -E.
 # Linux keeps the POSIX seed. Windows keeps the Win32 seed.
 # PLATFORM: MACOS|DARWIN arm64.
 # $1 = output object (default runtime_env_os.o, cwd is compiler/).
@@ -5217,7 +5247,12 @@ ensure_env_os_darwin_pure() {
   fi
   if [ "$FORCE" != "1" ] && [ -f "$o" ] \
     && [ ! "$x_thin" -nt "$o" ] && [ ! "$x_os" -nt "$o" ]; then
-    log "skip $o (up-to-date vs $x_thin and $x_os)"
+    if nm -u "$o" 2>/dev/null | awk '$NF=="_NSGetEnviron" { f=1 } END { exit f?0:1 }'; then
+      env_os_redefine_nsget "$o" || return 1
+      log "refresh $o (stale U _NSGetEnviron; Darwin libSystem needs __ mangling)"
+    else
+      log "skip $o (up-to-date vs $x_thin and $x_os)"
+    fi
     return 0
   fi
   mkdir -p "$(dirname "$o")"
@@ -5294,6 +5329,7 @@ ensure_env_os_darwin_pure() {
         continue
       fi
       rm -f "$thin_o" "$os_o"
+      env_os_redefine_nsget "$o" || return 1
       log "pure-asm $x_thin + $x_os → $o"
       return 0
     fi
@@ -5305,6 +5341,7 @@ ensure_env_os_darwin_pure() {
     # shellcheck disable=SC2086
     $CC ${CFLAGS:-} -I. -Iinclude -Isrc -c "$seed" -o "$o" || return 1
   fi
+  env_os_redefine_nsget "$o" || return 1
   return 0
 }
 
@@ -12966,7 +13003,7 @@ pthin_skip_tl_darwin_pure() {
   fi
   # w2060: whole-TU first. A split ld -r can hit Lxml duplicate symbols
   # and leave no object; the T count gate below is the same contract.
-  if pthin_whole_tu_prefer "$o" "$xsrc" 64; then
+  if pthin_whole_tu_prefer "$o" "$xsrc" 67; then
     return 0
   fi
   dir="$(mktemp -d "${TMPDIR:-/tmp}/pthinsk.XXXXXX")" || return 1
@@ -12980,7 +13017,7 @@ for i, l in enumerate(lines):
     if l.startswith("export function ") or l.startswith("function "):
         s = i - 1 if i > 0 and lines[i - 1].startswith("#[") else i
         fn_at.append(s)
-if len(fn_at) != 64:
+if len(fn_at) != 67:
     sys.exit(1)
 def delta(line, in_block):
     i = 0
@@ -13097,7 +13134,7 @@ PY
   fi
   rm -rf "$dir"
   n="$(nm "$o" | awk '$2=="T"' | wc -l | tr -d ' ')"
-  if [ "$n" != "64" ]; then
+  if [ "$n" != "67" ]; then
     rm -f "$o"
     return 1
   fi
@@ -31375,6 +31412,13 @@ ensure_std_core_prefer_one() {
         if [ "$stale" = "0" ] && ! r3_prefer_nm_has_sym "$o" env_unsetenv_c; then
           stale=1
         fi
+        # Pure-asm still spells the C names. libSystem exports the
+        # extra-underscore forms. A warm object with the short undef
+        # never relinks. PLATFORM: MACOS|DARWIN.
+        if [ "$stale" = "0" ] && nm -u "$o" 2>/dev/null \
+            | awk '$NF=="_NSGetEnviron" || $NF=="_NSGetExecutablePath" { f=1 } END { exit f?0:1 }'; then
+          stale=1
+        fi
       fi
 
     fi
@@ -31638,8 +31682,12 @@ ensure_std_core_prefer_one() {
         fi
         cat "$_env_log"
         rm -f "$_env_log"
+        # env_os_environ exists only in runtime_env_os_darwin.x. The
+        # product compiler emits that short name. The C seed has
+        # env_setenv_c and does not have env_os_environ, so this pair
+        # still rejects a host-cc seed. PLATFORM: MACOS|DARWIN.
         if [ ! -s runtime_env_os.o ] \
-          || ! r3_prefer_nm_has_sym runtime_env_os.o runtime_env_os_darwin_env_os_environ \
+          || ! r3_prefer_nm_has_sym runtime_env_os.o env_os_environ \
           || ! r3_prefer_nm_has_sym runtime_env_os.o env_setenv_c; then
           echo "ensure_host_cc_seed_o: process_merge runtime_env_os.o is not the pure-asm Darwin body" >&2
           rm -f "$tmp_args" "$tmp_alias"
@@ -31701,6 +31749,30 @@ EOF
       fi
       rm -f "$tmp_args" "$tmp_alias"
       [ -n "$_env_weak" ] && rm -f "$_env_weak"
+      # libSystem exports __NSGetEnviron and __NSGetExecutablePath.
+      # Pure-asm emits the one-underscore C spellings. Same redefine
+      # as panic and user_env. PLATFORM: MACOS|DARWIN.
+      if [ "$_alias_os" = "Darwin" ] && [ "$_alias_mach" = "arm64" ]; then
+        _pa_oc="$(pure_asm_find_objcopy)" || {
+          echo "ensure_host_cc_seed_o: process_merge objcopy missing for NSGet" >&2
+          rm -f "$o"
+          return 1
+        }
+        if nm -u "$o" 2>/dev/null | awk '$NF=="_NSGetEnviron" { f=1 } END { exit f?0:1 }'; then
+          if ! "$_pa_oc" --redefine-sym '_NSGetEnviron=__NSGetEnviron' "$o"; then
+            echo "ensure_host_cc_seed_o: process_merge NSGetEnviron redefine failed" >&2
+            rm -f "$o"
+            return 1
+          fi
+        fi
+        if nm -u "$o" 2>/dev/null | awk '$NF=="_NSGetExecutablePath" { f=1 } END { exit f?0:1 }'; then
+          if ! "$_pa_oc" --redefine-sym '_NSGetExecutablePath=__NSGetExecutablePath' "$o"; then
+            echo "ensure_host_cc_seed_o: process_merge NSGetExecutablePath redefine failed" >&2
+            rm -f "$o"
+            return 1
+          fi
+        fi
+      fi
       log "process_merge $o <- $seed + argv + os_glue + import_alias${_env_weak:+ + env_os(weak)} (try-std-core-prefer)"
       return 0
       ;;

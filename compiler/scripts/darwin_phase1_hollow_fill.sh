@@ -156,7 +156,11 @@ _glue_emit_index_eff_addr_scaled_elf_c:
 	.weak_definition _glue_emit_struct_type_let_init_elf_c
 	/* STRUCT_LIT (kind 45) tail-calls the field writer with the slot in x5.
 	 * Every other init returns -2 so the scalar let store still runs.
-	 * mov w0, #0 skipped that store. PLATFORM: DARWIN arm64. */
+	 * mov w0, #0 skipped that store.
+	 * The ret-0 weak body of _pipeline_asm_emit_struct_let_init_elf_c lives
+	 * in a different .o. A same-file definition makes this `b` a local
+	 * branch; s295 redefine-sym then keeps that branch on the ret-0 loser
+	 * and the let stores nothing. PLATFORM: DARWIN arm64. */
 _glue_emit_struct_type_let_init_elf_c:
 	stp	x29, x30, [sp, #-80]!
 	mov	x29, sp
@@ -395,11 +399,9 @@ Lret_fail:
 	mov	w0, #-1
 	ret
 
-	.globl _pipeline_asm_emit_struct_let_init_elf_c
-	.weak_definition _pipeline_asm_emit_struct_let_init_elf_c
-_pipeline_asm_emit_struct_let_init_elf_c:
-	mov	w0, #0
-	ret
+	/* _pipeline_asm_emit_struct_let_init_elf_c is assembled into
+	 * m8_struct_let_init_weak.o so this file's tail branch stays a
+	 * relocation. PLATFORM: DARWIN arm64. */
 	.globl _pipeline_asm_emit_struct_lit_elf_c
 	.weak_definition _pipeline_asm_emit_struct_lit_elf_c
 _pipeline_asm_emit_struct_lit_elf_c:
@@ -1269,6 +1271,28 @@ ALIASES
 as -o "$OUT/m8_reloc_stubs.o" "$OUT/m8_reloc_stubs.s"
 [ -s "$OUT/m8_reloc_stubs.o" ] || { echo "darwin_phase1_hollow_fill: as failed" >&2; exit 1; }
 
+# Phase1 still needs a weak ret-0 if the strong field writer is absent.
+# It must not share a TU with glue_emit_struct_type_let_init_elf_c.
+# PLATFORM: DARWIN arm64.
+cat > "$OUT/m8_struct_let_init_weak.s" <<'SLIWEAK'
+	.text
+	/* Apple ld treats the __text atom at offset 0 as strong even when
+	 * N_WEAK_DEF is set. A brk stub owns that atom so the ret-0 body
+	 * stays weak and the strong writer in runtime_pipeline_abi.o wins.
+	 * PLATFORM: DARWIN arm64. */
+	.globl _m8_struct_let_init_weak_base
+	.p2align 2
+_m8_struct_let_init_weak_base:
+	brk	#0x1486
+	.globl _pipeline_asm_emit_struct_let_init_elf_c
+	.weak_definition _pipeline_asm_emit_struct_let_init_elf_c
+_pipeline_asm_emit_struct_let_init_elf_c:
+	mov	w0, #0
+	ret
+SLIWEAK
+as -o "$OUT/m8_struct_let_init_weak.o" "$OUT/m8_struct_let_init_weak.s"
+[ -s "$OUT/m8_struct_let_init_weak.o" ] || { echo "darwin_phase1_hollow_fill: struct let weak as failed" >&2; exit 1; }
+
 # knife256: weaken every text stub so real bodies in runtime_driver_no_c
 # (rt_entry pure-asm / hybrid) win at phase1 pure-ld. Strong stubs dups
 # driver_build_build_x / driver_exec_* when no_c carries tip faces.
@@ -1440,5 +1464,8 @@ fi
 
 # demoted.o manifest prepend removed — inject lane_f32_lit owns __demoted
 echo "$OUT/m8_reloc_stubs.o" >>"$OUT/phase1_hollow_fill_objs.txt"
+if [ -s "$OUT/m8_struct_let_init_weak.o" ]; then
+  echo "$OUT/m8_struct_let_init_weak.o" >>"$OUT/phase1_hollow_fill_objs.txt"
+fi
 echo "darwin_phase1_hollow_fill: OK stubs+bss manifest=$OUT/phase1_hollow_fill_objs.txt"
 exit 0

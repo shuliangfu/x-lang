@@ -601,19 +601,24 @@ esac
 _PABI_CALL_SPILL=""  # 10.26 merged into mega
 # w1032..w1497: compute_frame_size (leaf scratch floor skip, arm64 x2, w1490
 # expression-nested locals, Windows outgoing area). w1500: pure .x (was
-# host-cc seed). Strong T first-wins egg weak (Darwin/Ubuntu) or weakened
-# pabi_weak T (Windows). Also ahead of _PABI_SELFHOST. PLATFORM: SHARED.
-# 10.26 merged into mega — _g05_pure_overlay src/runtime_pipeline_abi_frame_size_thin.x \
-# 10.26 merged into mega — build_asm/selfhost_pabi/compute_frame_size.o pipeline_asm_compute_frame_size_c
+# host-cc seed). The mega copy still adds only 512 once the core is at
+# least 2048. w1009_body_sync_level stores through [x29,#0x1418] inside a
+# 0x1010 request, so the arm64 x19 save and the caller's saved depth are
+# smashed. Compile this thin every relink and name it the keeper below.
+# PLATFORM: SHARED.
+_g05_pure_overlay src/runtime_pipeline_abi_frame_size_thin.x \
+  build_asm/selfhost_pabi/compute_frame_size.o \
+  pipeline_asm_compute_frame_size_c
+_PABI_FRAME_SIZE="${_G05_PO_OUT:-}"
 # note743y.6.22: tip Soft Cap arm64 call-spill under-budget (8B vs 16B; w1484
 # class). fill_nested sub #0x8c0 but stores [x29,#0x8c0] → clobber caller fp.
-# Patch overlay .o prologue/epilogue 0x8c0→0x900. PLATFORM: MACOS|DARWIN.
+# Patch overlay .o prologue/epilogue 0x8c0→0x900. No-op when those bytes are
+# absent. PLATFORM: MACOS|DARWIN.
 if [ "$(uname -s)" = "Darwin" ] && [ -f build_asm/selfhost_pabi/compute_frame_size.o ]; then
   python3 -c "from pathlib import Path; import sys; p=Path('build_asm/selfhost_pabi/compute_frame_size.o'); d=bytearray(p.read_bytes()); a,b=bytes.fromhex('ff0323d1'),bytes.fromhex('ff0324d1'); c,e=bytes.fromhex('ff032391'),bytes.fromhex('ff032491');
 import sys as _s
 (d.count(a)==1 and d.count(c)==1) and (p.write_bytes(d.replace(a,b,1).replace(c,e,1)), _s.stderr.write('g05_relink_env: note743y.6.22 fill_nested frame 0x8c0->0x900\n'))"
 fi
-_PABI_FRAME_SIZE=""  # 10.26 merged into mega
 # 10.44: i8 struct pack — named_size (size=1) + named_align (align=1 via demoted egg)
 # + named_builtin_cap (i8→1). Size overlay is full body (no demote). Align thin
 # calls glue_type_align_simple__demoted; Linux/Darwin redefine egg below.
@@ -2180,6 +2185,9 @@ _G05_S337_CPREAD=""
 _G05_S338_LEXINIT=""
 _G05_S339_SFXLOOP=""
 _G05_S340_IFSTMT=""
+_G05_LOGNOT_HOSTCC=""
+_G05_LOGOR_HOSTCC=""
+_G05_ASSIGN_HOSTCC=""
 _G05_S341_AAPCS=""
 _G05_S342_G02F=""
 _G05_S343_TRYC=""
@@ -2194,6 +2202,7 @@ _G05_S353_PRECISE=""
 _G05_S355_COPYTEXT=""
 _G05_S356_SLINIT=""
 _G05_S356_SLINIT_DEM=""
+_G05_S402_SLAPPEND=""
 _G05_S357_CPPRERUN=""
 _G05_S358_GETDEP=""
 _G05_S359_PADDIAG=""
@@ -2433,18 +2442,38 @@ if [ -x ./xlang_asm ]; then
       fi
     fi
   fi
+  # Darwin pure-ld has no multidef. The egg already exports load_lr and
+  # rhs_mod as strong T. Keep those egg bodies. This object only wins
+  # glue_emit_assign_rhs_elf_c (scalar field via field_cap, else _mega).
+  # Linux still first-wins all three over tipU ret0 stubs.
+  # PLATFORM: MACOS|DARWIN.
+  if [ "$UNAME_S" = "Darwin" ] && [ -n "$_G05_W213_ASSIGN_RHS" ]; then
+    _g05_arh_oc=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then _g05_arh_oc=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+      _g05_arh_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then _g05_arh_oc=objcopy
+    fi
+    if [ -n "$_g05_arh_oc" ]; then
+      "$_g05_arh_oc" \
+        --localize-symbol=_glue_emit_assign_load_lr_elf_c \
+        --localize-symbol=_glue_emit_assign_rhs_mod_elf_c \
+        "$_G05_W213_ASSIGN_RHS" 2>/dev/null || true
+    fi
+    unset _g05_arh_oc
+  fi
   if [ -n "$_G05_W213_ASSIGN_RHS" ]; then
-    for _g05_arh_sym in \
-      glue_emit_assign_rhs_elf_c \
-      glue_emit_assign_load_lr_elf_c \
-      glue_emit_assign_rhs_mod_elf_c
-    do
-      if [ "$UNAME_S" = "Darwin" ]; then
-        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _${_g05_arh_sym}=$_G05_W213_ASSIGN_RHS"
-      else
+    if [ "$UNAME_S" = "Darwin" ]; then
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_assign_rhs_elf_c=$_G05_W213_ASSIGN_RHS"
+    else
+      for _g05_arh_sym in \
+        glue_emit_assign_rhs_elf_c \
+        glue_emit_assign_load_lr_elf_c \
+        glue_emit_assign_rhs_mod_elf_c
+      do
         _G05_LINK_WINNERS="$_G05_LINK_WINNERS ${_g05_arh_sym}=$_G05_W213_ASSIGN_RHS"
-      fi
-    done
+      done
+    fi
   else
     echo "g05_relink_env: WARNING s213 assign_rhs_elf host-cc twin did not build" >&2
   fi
@@ -4593,6 +4622,38 @@ if [ -x ./xlang_asm ]; then
       echo "g05_relink_env: WARNING s356 struct_lit_init_ref guard host-cc twin did not build" >&2
     fi
     unset _g05_sl_c _g05_sl_o _g05_sl_dem _g05_sl_src _oc_sl
+  fi
+
+  # s402: egg pipeline_expr_append_struct_lit_field sets field_base only
+  # when num_fields is 0. A second nested STRUCT_LIT therefore stores its
+  # first field in the slot the parent later claims, the cycle guard
+  # returns 0, and win_emit fails CG002. The move already lives in
+  # runtime_pipeline_abi_expr_sidecar_thin.x; Linux tip-peel keep-globals
+  # that body. Darwin still links the egg, so host-cc the same move and
+  # let pre-ld weaken the egg T. Do not add another append.
+  # PLATFORM: MACOS|DARWIN.
+  _G05_S402_SLAPPEND=""
+  if [ "$UNAME_S" = "Darwin" ]; then
+    _g05_s402_c=src/runtime_pipeline_abi_struct_lit_append_relocate_thin.c
+    _g05_s402_o=build_asm/selfhost_pabi/struct_lit_append_relocate_hostcc.o
+    if [ -f "$_g05_s402_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if gcc -c -O2 -o "${_g05_s402_o}.tmp.o" "$_g05_s402_c" 2>/tmp/g05_s402_slappend.err \
+        && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' T _pipeline_expr_append_struct_lit_field$' \
+        && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _grow_vec_at$' \
+        && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _grow_vec_push$' \
+        && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _arena_sidecar_get$' \
+        && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _pipeline_arena_expr_ptr$'; then
+        mv -f "${_g05_s402_o}.tmp.o" "$_g05_s402_o"
+        _G05_S402_SLAPPEND="$_g05_s402_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_expr_append_struct_lit_field=$_g05_s402_o"
+        echo "g05_relink_env: s402 host-cc struct lit append relocate (.c)" >&2
+      else
+        rm -f "${_g05_s402_o}.tmp.o"
+        echo "g05_relink_env: WARNING s402 struct lit append relocate did not build" >&2
+      fi
+    fi
+    unset _g05_s402_c _g05_s402_o
   fi
 
   # s357: Darwin tip/product rt_cp_step_prerun drops pack loads (n_deps /
@@ -8172,6 +8233,104 @@ PY
   fi
 fi
 
+# s496 cold: the block above is skipped on true-cold because step2 deletes
+# ./xlang_asm and g05 syncs it only after this env is sourced. Host-cc does
+# not need that binary. Kind 41 must call pipeline_asm_emit_return_elf_impl
+# in this TU; the mega copy's rec call is rewritten onto the s295 loser.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S496_FINAL:-}" ]; then
+  _g05_s496_c=src/runtime_pipeline_abi_block_final_expr_darwin_thin.c
+  _g05_s496_o=build_asm/selfhost_pabi/block_final_expr_darwin_hostcc.o
+  if [ -f "$_g05_s496_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_s496_o}.tmp.o" "$_g05_s496_c" 2>/tmp/g05_s496_final_cold.err; then
+      if nm "${_g05_s496_o}.tmp.o" 2>/dev/null              | grep -qE " T _glue_emit_block_final_expr_elf$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _ast_ast_block_final_expr_ref$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _pipeline_asm_emit_expr_elf_rec$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _pipeline_asm_emit_return_elf_impl$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _s476_index_expr_hole_units_c$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _backend_enc_call_stack_cleanup_arch$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _backend_enc_jmp_arch$" \
+        && nm "${_g05_s496_o}.tmp.o" 2>/dev/null            | grep -qE " U _glue_if_expr_arm_emit_depth_get$" \
+        && ! nm "${_g05_s496_o}.tmp.o" 2>/dev/null          | grep -q pipeline_asm_block_final_expr_ref_at \
+        && ! nm "${_g05_s496_o}.tmp.o" 2>/dev/null          | grep -q s295_loser; then
+        mv -f "${_g05_s496_o}.tmp.o" "$_g05_s496_o"
+        _G05_S496_FINAL="$_g05_s496_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_block_final_expr_elf=$_G05_S496_FINAL"
+        echo "g05_relink_env: s496 cold host-cc block final expr (kind 41 → return_impl)" >&2
+      else
+        rm -f "${_g05_s496_o}.tmp.o"
+        echo "g05_relink_env: WARNING s496 cold block final expr nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s496 cold block final expr host-cc failed" >&2
+    fi
+  fi
+  unset _g05_s496_c _g05_s496_o
+fi
+
+# Struct-lit append cold: the host-cc above sits inside
+# `if [ -x ./xlang_asm ]`. True-cold deletes that binary before g05,
+# so Darwin keeps the egg pipeline_expr_append_struct_lit_field, which
+# sets field_base only when num_fields is 0. A second nested STRUCT_LIT
+# then shares a slot with the parent and win_emit returns CG002.
+# Same C as the gated block. Do not add another append.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S402_SLAPPEND:-}" ]; then
+  _g05_s402_c=src/runtime_pipeline_abi_struct_lit_append_relocate_thin.c
+  _g05_s402_o=build_asm/selfhost_pabi/struct_lit_append_relocate_hostcc.o
+  if [ -f "$_g05_s402_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_s402_o}.tmp.o" "$_g05_s402_c" 2>/tmp/g05_s402_slappend_cold.err \
+      && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' T _pipeline_expr_append_struct_lit_field$' \
+      && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _grow_vec_at$' \
+      && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _grow_vec_push$' \
+      && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _arena_sidecar_get$' \
+      && nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q ' U _pipeline_arena_expr_ptr$' \
+      && ! nm "${_g05_s402_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+      mv -f "${_g05_s402_o}.tmp.o" "$_g05_s402_o"
+      _G05_S402_SLAPPEND="$_g05_s402_o"
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_expr_append_struct_lit_field=$_g05_s402_o"
+      echo "g05_relink_env: struct lit append relocate host-cc (.c; outside xlang_asm gate)" >&2
+    else
+      rm -f "${_g05_s402_o}.tmp.o"
+      echo "g05_relink_env: WARNING struct lit append relocate cold host-cc failed" >&2
+    fi
+  fi
+  unset _g05_s402_c _g05_s402_o
+fi
+
+# s380 cold: the block above is skipped on true-cold because step2 deletes
+# ./xlang_asm and g05 syncs it only after this env is sourced. Host-cc does
+# not need that binary. The bootstrap-compiled glue_asm_build_call_export_sym_c
+# asks for a 0x9d0 frame and then stores past it, so the caller's target-arch
+# slot becomes 4 and a cross-file arm64 call is encoded as x86 e8. Wire the
+# existing thin. Do not write a second body.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S380_CALLEXP:-}" ]; then
+  _g05_s380_c=src/runtime_pipeline_abi_glue_asm_build_call_export_sym_c_thin.c
+  _g05_s380_o=build_asm/selfhost_pabi/call_export_sym_darwin_hostcc.o
+  if [ -f "$_g05_s380_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_s380_o}.tmp.o" "$_g05_s380_c" 2>/tmp/g05_s380_callexp_cold.err; then
+      if nm "${_g05_s380_o}.tmp.o" 2>/dev/null              | grep -qE " T _glue_asm_build_call_export_sym_c$" \
+        && nm "${_g05_s380_o}.tmp.o" 2>/dev/null            | grep -qE " U _pipeline_module_func_name_equal_at$" \
+        && ! nm "${_g05_s380_o}.tmp.o" 2>/dev/null          | grep -q s295_loser; then
+        mv -f "${_g05_s380_o}.tmp.o" "$_g05_s380_o"
+        _G05_S380_CALLEXP="$_g05_s380_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_asm_build_call_export_sym_c=$_G05_S380_CALLEXP"
+        echo "g05_relink_env: s380 cold host-cc call export sym Darwin (.c)" >&2
+      else
+        rm -f "${_g05_s380_o}.tmp.o"
+        echo "g05_relink_env: WARNING s380 cold call export sym nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s380 cold call export sym host-cc failed" >&2
+    fi
+  fi
+  unset _g05_s380_c _g05_s380_o
+fi
+
 _PABI_SELFHOST=""
 if [ "$UNAME_S" = "Linux" ] && [ -f build_asm/selfhost_pabi/READY ]; then
   _PABI_SELFHOST="build_asm/selfhost_pabi/slot.o build_asm/selfhost_pabi/esz.o build_asm/selfhost_pabi/loc.o build_asm/selfhost_pabi/lea.o build_asm/selfhost_pabi/rec.o build_asm/selfhost_pabi/two.o build_asm/selfhost_pabi/one.o build_asm/selfhost_pabi/as.o build_asm/selfhost_pabi/sizeof.o"
@@ -9194,23 +9353,65 @@ fi
 # strong T so first-wins cannot pick up a second global. Do not inject
 # this object into runtime_pipeline_abi.o, and do not call
 # g05_darwin_pabi_thin_sidecar. Linux keeps its mtime one.o rebuild.
-# Windows rebuilds this thin in its own case. The link block below
-# weakens the egg copy and prepends this object when pabi_weak.o exists.
+# Windows rebuilds this thin in its own case. The pabi_weak gate below
+# weakens that copy and prepends this object when pabi_weak.o exists.
+# True-cold has no pabi_weak.o; the outside-gate block after the
+# vector-let forwarder prepends this same object. Do not inject it
+# into runtime_pipeline_abi.o.
 # PLATFORM: MACOS|DARWIN.
+# Pin-egg packer prologue is four `sub sp,#0xfff` plus `sub sp,#0xda4`
+# (frame 0x4DA0) while slot chains reach x29+0x9a30 and smash the caller
+# saved LR. Widen that exact prologue and epilogue to frame 0x9B00.
+# Idempotent when the movz prologue is already present. Other shapes stay.
+# PLATFORM: MACOS|DARWIN.
+_dfca_widen_short_frame() {
+  _dfca_w_o="$1"
+  [ -s "$_dfca_w_o" ] || return 0
+  python3 - "$_dfca_w_o" << 'PY'
+import sys
+path = sys.argv[1]
+def words(ws):
+    out = b""
+    for w in ws:
+        out += int(w, 16).to_bytes(4, "little")
+    return out
+old_pro = words(["D13FFFFF","D13FFFFF","D13FFFFF","D13FFFFF","D13693FF","A9007BFD","910003FD","F926CBF3"])
+new_pro = words(["D2936010","CB3063FF","D2935E10","F8306BF3","D503201F","A9007BFD","910003FD","D503201F"])
+old_epi = words(["F966CBF3","A9407BFD","913FFFFF","913FFFFF","913FFFFF","913FFFFF","913693FF","D65F03C0"])
+new_epi = words(["D2935E10","F8706BF3","A9407BFD","D2936010","8B3063FF","D503201F","D503201F","D65F03C0"])
+data = open(path, "rb").read()
+if data.find(new_pro) != -1 and data.find(new_epi) != -1:
+    print("g05_relink_env: call-arg packer frame already 0x9B00", file=sys.stderr)
+    sys.exit(0)
+pc = data.count(old_pro)
+ec = data.count(old_epi)
+if pc == 0 and ec == 0:
+    print("g05_relink_env: call-arg packer frame pattern absent; left as-is", file=sys.stderr)
+    sys.exit(0)
+if pc != 1 or ec != 1:
+    print("g05_relink_env: WARNING call-arg packer frame pattern count pro=%d epi=%d; not patched" % (pc, ec), file=sys.stderr)
+    sys.exit(0)
+data = data.replace(old_pro, new_pro, 1).replace(old_epi, new_epi, 1)
+open(path, "wb").write(data)
+print("g05_relink_env: call-arg packer frame widened to 0x9B00", file=sys.stderr)
+PY
+}
 if [ "$UNAME_S" = "Darwin" ]; then
   _dfca_x=src/runtime_pipeline_abi_for_call_args_thin.x
   _dfca_o=build_asm/selfhost_pabi/for_call_args_a64.o
   _dfca_s=_pipeline_asm_emit_expr_elf_for_call_args
-  # knife 254 / 9.2: prefer ./xlang (last-known good) for mid-cold overlay;
-  # xlang_asm is the relink output and may empty-body emit.
-  # s297: pin-egg first (class note743t / Darwin _g05_pure_overlay).
+  # The pin egg's packer prologue allocates 0x4DA0 while slot stores
+  # reach x29+0x9a30, so call||call SIGSEGVs in the compiler.
+  # Product ./xlang sizes that frame to cover the slots (0x4ED0 over
+  # max local 0x46d8). Try it before the egg. ./xlang_asm is the same
+  # image after a sync; the egg stays the fallback when both miss.
   # PLATFORM: MACOS.
   _dfca_bins=""
   _dfca_egg="seeds/bootstrap_xlangc.darwin.arm64"
   [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _dfca_egg="seeds/bootstrap_xlangc.darwin.x86_64"
-  [ -x "$_dfca_egg" ] && _dfca_bins="$_dfca_bins $_dfca_egg"
   [ -x ./xlang ] && _dfca_bins="$_dfca_bins ./xlang"
   [ -x ./xlang_asm ] && _dfca_bins="$_dfca_bins ./xlang_asm"
+  [ -x "$_dfca_egg" ] && _dfca_bins="$_dfca_bins $_dfca_egg"
   if [ ! -f "$_dfca_x" ] || [ -z "$_dfca_bins" ]; then
     echo "g05_relink_env: WARNING $_dfca_x or bins missing (Darwin call-arg packer; keep egg)" >&2
     _dfca_bins=""
@@ -9223,6 +9424,45 @@ if [ "$UNAME_S" = "Darwin" ]; then
   # class as _g05_pure_overlay). PLATFORM: MACOS tip cold.
   rm -f "$_dfca_o.tmp.o"
   _dfca_ok=0
+  _dfca_kept=0
+  # First `mov w0, #0` store is pad[0] = 0. Product typool writes it at
+  # [x29, #0x18], which is the elf_ctx home just saved, so encodes see a
+  # null ctx and integer-literal call args are dropped (add(1, 2) returns
+  # argc). A good body stores that zero at a high slot. Shallow means
+  # offset < 4096. The 11:02 image's packer (prologue chunks of #0xfff,
+  # pad zero at #0x4038, max [sp] slot #0x4d90 inside the #0x4DA0 frame)
+  # emits the immediates. The 30481-byte #0xff0 tip also stores at #0x4038
+  # and still SIGSEGVs while emitting a call. Do not keep that tip.
+  # Do not add a second packer. Do not edit the .x.
+  # PLATFORM: MACOS|DARWIN.
+  _dfca_zero_off() {
+    _dfca_od=llvm-objdump
+    if [ -x /opt/homebrew/opt/llvm/bin/llvm-objdump ]; then
+      _dfca_od=/opt/homebrew/opt/llvm/bin/llvm-objdump
+    fi
+    if ! command -v "$_dfca_od" >/dev/null 2>&1; then
+      return 0
+    fi
+    "$_dfca_od" -d --macho "$1" 2>/dev/null | awk '
+      /mov[[:space:]]+w0, #0x0/ && !seen { seen = 1; next }
+      seen && /str/ {
+        if (match($0, /#0x[0-9a-fA-F]+/)) {
+          print substr($0, RSTART + 1, RLENGTH - 1)
+        }
+        exit
+      }
+    '
+  }
+  _dfca_is_shallow() {
+    _off=$(_dfca_zero_off "$1")
+    if [ -z "$_off" ]; then
+      return 1
+    fi
+    if [ $((_off)) -lt 4096 ]; then
+      return 0
+    fi
+    return 1
+  }
   # note743y.6.23: Cap tip cache .o FIRST. Tip-cold tip/xlang_asm "succeeds"
   # at emitting for_call_args_thin but the body is hollow/mega (~245KB) and
   # still CG002s call-with-args; Cap tip's ~32KB packer is the known-good.
@@ -9238,17 +9478,39 @@ if [ "$UNAME_S" = "Darwin" ]; then
       fi
     done
   fi
-  if [ "$_dfca_ok" != "1" ]; then
+  if [ "$_dfca_ok" = "1" ] && [ -s "$_dfca_o.tmp.o" ] && _dfca_is_shallow "$_dfca_o.tmp.o"; then
+    echo "g05_relink_env: WARNING cap-tip call-arg packer pad aliases elf_ctx; reject" >&2
+    rm -f "$_dfca_o.tmp.o"
+    _dfca_ok=0
+  fi
+  # Keep an on-disk object whose pad zero is above the param slots when the
+  # .x is not newer. Rebuilding with this product compiler puts the zero
+  # back on elf_ctx. PLATFORM: MACOS|DARWIN.
+  if [ "$_dfca_ok" != "1" ] && [ -s "$_dfca_o" ] && [ ! "$_dfca_x" -nt "$_dfca_o" ] \
+    && nm "$_dfca_o" 2>/dev/null | grep -q " T ${_dfca_s}\$"; then
+    if _dfca_is_shallow "$_dfca_o"; then
+      echo "g05_relink_env: WARNING on-disk call-arg packer pad aliases elf_ctx; rebuilding" >&2
+    else
+      _dfca_kept=1
+      echo "g05_relink_env: keep call-arg packer (pad zero is above the param slots)" >&2
+    fi
+  fi
+  if [ "$_dfca_ok" != "1" ] && [ "$_dfca_kept" != "1" ]; then
     for _dfca_bin in $_dfca_bins; do
       if XLANG_PREFER_ASM_O=1 "$_dfca_bin" -backend asm -c "$_dfca_x" -o "$_dfca_o.tmp.o" >/dev/null 2>&1 \
         && nm "$_dfca_o.tmp.o" 2>/dev/null | grep -q " T ${_dfca_s}\$"; then
+        if _dfca_is_shallow "$_dfca_o.tmp.o"; then
+          echo "g05_relink_env: WARNING $_dfca_bin call-arg packer pad aliases elf_ctx; reject" >&2
+          rm -f "$_dfca_o.tmp.o"
+          continue
+        fi
         _dfca_ok=1
         break
       fi
       rm -f "$_dfca_o.tmp.o"
     done
   fi
-  if [ "$_dfca_ok" != "1" ]; then
+  if [ "$_dfca_ok" != "1" ] && [ "$_dfca_kept" != "1" ]; then
     if [ -s "$_dfca_o" ] && nm "$_dfca_o" 2>/dev/null | grep -q " T ${_dfca_s}\$"; then
       echo "g05_relink_env: note743y.6.23 keep prior for_call_args_a64.o (tip miss)" >&2
     else
@@ -9275,17 +9537,21 @@ if [ "$UNAME_S" = "Darwin" ]; then
       break
     fi
   done
-  if ! nm "$_dfca_o.tmp.o" 2>/dev/null | grep -q " T ${_dfca_s}\$"; then
+  if [ -s "$_dfca_o.tmp.o" ] && ! nm "$_dfca_o.tmp.o" 2>/dev/null | grep -q " T ${_dfca_s}\$"; then
     rm -f "$_dfca_o.tmp.o"
     echo "g05_relink_env: WARNING $_dfca_x lacks strong $_dfca_s (Darwin call-arg packer; keep egg)" >&2
   fi
+  # Fixed-array index checks in this thin call xlang_panic_. The
+  # compiler image defines that symbol. Dropping the object here kept
+  # the egg packer and its short frame. Keep the object.
+  # PLATFORM: MACOS.
   if nm "$_dfca_o.tmp.o" 2>/dev/null | awk '{s=$NF; sub(/^_/,"",s); if (s=="xlang_panic_") e=1} END{exit e?0:1}'; then
-    rm -f "$_dfca_o.tmp.o"
-    echo "g05_relink_env: WARNING Darwin call-arg packer references xlang_panic_" >&2
+    echo "g05_relink_env: Darwin call-arg packer references xlang_panic_ (kept; image defines it)" >&2
   fi
   if [ "$_dfca_ok" = "1" ] && [ -s "$_dfca_o.tmp.o" ]; then
     mv -f "$_dfca_o.tmp.o" "$_dfca_o"
   fi
+  _dfca_widen_short_frame "$_dfca_o"
 fi
 # note743y.6.23: Cap tip macho_write + undef_cap PREFER — OUTSIDE the
 # lea_cold/pabi_weak Darwin gate. That gate is skipped when pabi_weak.o
@@ -9357,7 +9623,45 @@ if [ "$UNAME_S" = "Darwin" ]; then
       echo "g05_relink_env: note743y.6.23 keep prior macho_undef_cap_a64.o (Cap tip miss)" >&2
       _dmc_ok=1
     else
-      echo "g05_relink_env: WARNING macho_undef_cap Cap tip miss (Darwin; gate sidecar may rebuild)" >&2
+      # PLATFORM: MACOS|DARWIN — cap-tip cache and the prior .o are both
+      # absent. The phase1 hollow returns 0, so the Mach-O writer rejects
+      # the first undefined reloc (CG002). Compile the one authority
+      # runtime_pipeline_abi_macho_undef_cap_thin.x (returns 2048). Do not
+      # host-cc a second body and do not change that return.
+      _dmc_src=src/runtime_pipeline_abi_macho_undef_cap_thin.x
+      _dmc_log=build_asm/g05_macho_undef_cap_cold.log
+      mkdir -p build_asm
+      if [ -f "$_dmc_src" ] && (
+        export XLANG_PREFER_ASM_O=1
+        unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
+        . scripts/pure_ld_shared.sh
+        pure_asm_x_to_o "$_dmc_o" "$_dmc_src"
+      ) >"$_dmc_log" 2>&1 \
+        && [ -s "$_dmc_o" ] \
+        && nm "$_dmc_o" 2>/dev/null | grep -q " T _pipe_elf_macho_undef_cap\$"; then
+        echo "g05_relink_env: cold compile macho_undef_cap_a64.o from thin.x" >&2
+        _dmc_ok=1
+      else
+        rm -f "$_dmc_o"
+        _dmc_xl=""
+        if [ -x ./xlang_asm ]; then
+          _dmc_xl=./xlang_asm
+        elif [ -x ./xlang ]; then
+          _dmc_xl=./xlang
+        elif [ -x ./xlang-c ]; then
+          _dmc_xl=./xlang-c
+        fi
+        if [ -n "$_dmc_xl" ] \
+          && "$_dmc_xl" -backend asm -c -o "$_dmc_o" "$_dmc_src" >"$_dmc_log" 2>&1 \
+          && [ -s "$_dmc_o" ] \
+          && nm "$_dmc_o" 2>/dev/null | grep -q " T _pipe_elf_macho_undef_cap\$"; then
+          echo "g05_relink_env: cold compile macho_undef_cap_a64.o via $_dmc_xl" >&2
+          _dmc_ok=1
+        else
+          rm -f "$_dmc_o"
+          echo "g05_relink_env: WARNING macho_undef_cap Cap tip miss (Darwin; thin.x compile failed; hollow remains)" >&2
+        fi
+      fi
     fi
   fi
   if [ "$_dmc_ok" = "1" ]; then
@@ -9371,6 +9675,1072 @@ if [ "$UNAME_S" = "Darwin" ]; then
     _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipe_elf_macho_undef_cap=$_dmc_o"
     _PABI_SELFHOST="$_dmc_o $_PABI_SELFHOST"
   fi
+fi
+# s402 cold: the Darwin lea_cold/pabi_weak gate below is skipped when
+# pabi_weak.o is absent. True-cold deletes that object. The strong body
+# then stays src/runtime_pipeline_abi.o, whose
+# glue_local_var_slot_needs_ptr_load_elf_c is sub sp,#0xab0 and stores
+# [x29,#0xab0] (the caller's saved x29). Field reads return -1 (CG002).
+# Host-cc the existing C here, outside that gate, and record it as the
+# s295 keeper. Do not edit the .x. Do not add a second C file.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_np_c=src/runtime_pipeline_abi_needs_ptr_load_thin.c
+  _g05_np_o=""
+  _g05_np_ok=0
+  if [ -f "$_g05_np_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    _g05_np_out=build_asm/selfhost_pabi/needs_ptr_load_hostcc.o
+    if gcc -c -O2 -o "${_g05_np_out}.tmp.o" "$_g05_np_c" \
+        2>"${_g05_np_out}.err"; then
+      if nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+          | grep -qE ' T _glue_local_var_slot_needs_ptr_load_elf_c$' \
+        && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+          | grep -qE ' T _w189_param_at_is_type_ptr$' \
+        && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+          | grep -qE ' T _w189_stack_off_is_emit_param_ptr_slot$' \
+        && ! nm "${_g05_np_out}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_np_out}.tmp.o" "$_g05_np_out"
+        _g05_np_o="$_g05_np_out"
+        _g05_np_ok=1
+      else
+        rm -f "${_g05_np_out}.tmp.o"
+        echo "g05_relink_env: WARNING s402 needs_ptr_load nm gate failed (outside gate)" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s402 needs_ptr_load gcc failed (outside gate)" >&2
+    fi
+  fi
+  if [ "$_g05_np_ok" -eq 1 ]; then
+    case " $_PABI_SELFHOST " in
+      *"needs_ptr_load_hostcc.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_np_o $_PABI_SELFHOST" ;;
+    esac
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_local_var_slot_needs_ptr_load_elf_c=$_g05_np_o _w189_param_at_is_type_ptr=$_g05_np_o _w189_stack_off_is_emit_param_ptr_slot=$_g05_np_o"
+    echo "g05_relink_env: s402 host-cc needs_ptr_load (.c; outside pabi_weak gate)" >&2
+  else
+    echo "g05_relink_env: WARNING s402 needs_ptr_load absent (outside pabi_weak gate)" >&2
+  fi
+  unset _g05_np_c _g05_np_o _g05_np_ok _g05_np_out
+fi
+# s340 cold: the host-cc below is inside `if [ -x ./xlang_asm ]`, which
+# true-cold skips. pabi_weak's pipeline_asm_emit_block_if_stmt_elf then
+# stays linked, and s295 rewrote its call to
+# pipeline_asm_emit_expr_elf_c__s295_loser_* (returns -1). if (opt.is_some)
+# is CG002. The existing C calls the winner short name. Same s340 setcc
+# twin: the product cmp_setcc body returns -1. Do not add a second C file.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S340_IFSTMT:-}" ]; then
+  _g05_ifs_c=src/runtime_pipeline_abi_block_if_stmt_thin.c
+  _g05_ifs_o=build_asm/selfhost_pabi/block_if_stmt_hostcc.o
+  if [ -f "$_g05_ifs_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ifs_o}.tmp.o" "$_g05_ifs_c" 2>/tmp/g05_s340_ifstmt_cold.err; then
+      if nm "${_g05_ifs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_block_if_stmt_elf$" \
+        && nm "${_g05_ifs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && ! nm "${_g05_ifs_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ifs_o}.tmp.o" "$_g05_ifs_o"
+        _G05_S340_IFSTMT="$_g05_ifs_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_block_if_stmt_elf=$_G05_S340_IFSTMT"
+        echo "g05_relink_env: s340 host-cc block_if_stmt (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ifs_o}.tmp.o"
+        echo "g05_relink_env: WARNING s340 cold block_if_stmt nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s340 cold block_if_stmt gcc failed" >&2
+    fi
+  fi
+  _g05_scc_c=src/runtime_pipeline_abi_cmp_setcc_movzbl_arch_thin.c
+  _g05_scc_o=build_asm/selfhost_pabi/cmp_setcc_movzbl_arch_hostcc.o
+  _G05_S340_SETCC=""
+  if [ -f "$_g05_scc_c" ]; then
+    if gcc -c -O2 -o "${_g05_scc_o}.tmp.o" "$_g05_scc_c" 2>/tmp/g05_s340_setcc_cold.err; then
+      if nm "${_g05_scc_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _backend_enc_cmp_setcc_movzbl_arch$"; then
+        mv -f "${_g05_scc_o}.tmp.o" "$_g05_scc_o"
+        _G05_S340_SETCC="$_g05_scc_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _backend_enc_cmp_setcc_movzbl_arch=$_G05_S340_SETCC"
+        _G05_S340_IFSTMT="${_G05_S340_IFSTMT:-} $_G05_S340_SETCC"
+        echo "g05_relink_env: s340 host-cc cmp_setcc_movzbl_arch (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_scc_o}.tmp.o"
+        echo "g05_relink_env: WARNING s340 cold cmp_setcc nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s340 cold cmp_setcc gcc failed" >&2
+    fi
+  fi
+  unset _g05_ifs_c _g05_ifs_o _g05_scc_c _g05_scc_o
+fi
+# lognot cold: product pipeline_asm_emit_lognot_elf_c lives in the same
+# pabi object as pipeline_asm_emit_expr_elf_c. s295 rewrote that call
+# onto the loser, which returns -1 for a bool field (`return !opt.is_some`
+# is CG002; `return !b` still compiles). The C above calls the winner
+# short name. Same outside-gate placement as s340: true-cold has no
+# ./xlang_asm. Do not add a second lognot body in another file.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_LOGNOT_HOSTCC:-}" ]; then
+  _g05_ln_c=src/runtime_pipeline_abi_emit_lognot_elf_thin.c
+  _g05_ln_o=build_asm/selfhost_pabi/lognot_elf_hostcc.o
+  if [ -f "$_g05_ln_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ln_o}.tmp.o" "$_g05_ln_c" 2>"${_g05_ln_o}.err"; then
+      if nm "${_g05_ln_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_lognot_elf_c$" \
+        && nm "${_g05_ln_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && ! nm "${_g05_ln_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ln_o}.tmp.o" "$_g05_ln_o"
+        _G05_LOGNOT_HOSTCC="$_g05_ln_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_lognot_elf_c=$_G05_LOGNOT_HOSTCC"
+        echo "g05_relink_env: lognot host-cc (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ln_o}.tmp.o"
+        echo "g05_relink_env: WARNING lognot cold nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING lognot cold gcc failed" >&2
+    fi
+  fi
+  unset _g05_ln_c _g05_ln_o
+fi
+# logor/logand cold: the product bodies call emit_expr through an s295
+# stub, so `call() || call()` and `call() && call()` jump to address 0x8.
+# Bool locals still take a path that returns. The C above calls the
+# winner short name. Same outside-gate placement as lognot. Do not add
+# a second symbol. Do not edit the .x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_LOGOR_HOSTCC:-}" ]; then
+  _g05_lor_c=src/runtime_pipeline_abi_emit_logor_elf_thin.c
+  _g05_lor_o=build_asm/selfhost_pabi/logor_elf_hostcc.o
+  if [ -f "$_g05_lor_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_lor_o}.tmp.o" "$_g05_lor_c" 2>"${_g05_lor_o}.err"; then
+      if nm "${_g05_lor_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_logor_elf_impl$" \
+        && nm "${_g05_lor_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_logand_elf_impl$" \
+        && nm "${_g05_lor_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && ! nm "${_g05_lor_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_lor_o}.tmp.o" "$_g05_lor_o"
+        _G05_LOGOR_HOSTCC="$_g05_lor_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_logor_elf_impl=$_G05_LOGOR_HOSTCC _pipeline_asm_emit_logand_elf_impl=$_G05_LOGOR_HOSTCC"
+        echo "g05_relink_env: logor host-cc (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_lor_o}.tmp.o"
+        echo "g05_relink_env: WARNING logor cold nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING logor cold gcc failed" >&2
+    fi
+  fi
+  unset _g05_lor_c _g05_lor_o
+fi
+# s339 cold: the host-cc above is inside `if [ -x ./xlang_asm ]`, which
+# true-cold skips. The product suffix loop has no LBRACKET compare, so
+# `buf[0]` never becomes EXPR_INDEX and the function is dropped
+# (P001 no functions). The existing C hosts LBRACKET. Do not add a
+# second C file.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S339_SFXLOOP:-}" ]; then
+  _g05_sfx_c=src/runtime_pipeline_abi_primary_suffix_loop_thin.c
+  _g05_sfx_o=build_asm/selfhost_pabi/primary_suffix_loop_hostcc.o
+  if [ -f "$_g05_sfx_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_sfx_o}.tmp.o" "$_g05_sfx_c" 2>"${_g05_sfx_o}.err"; then
+      if nm "${_g05_sfx_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _parser_asm_primary_suffix_loop_x_into_c$"; then
+        mv -f "${_g05_sfx_o}.tmp.o" "$_g05_sfx_o"
+        _G05_S339_SFXLOOP="$_g05_sfx_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _parser_asm_primary_suffix_loop_x_into_c=$_G05_S339_SFXLOOP"
+        echo "g05_relink_env: s339 host-cc primary_suffix_loop (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_sfx_o}.tmp.o"
+        echo "g05_relink_env: WARNING s339 cold primary_suffix_loop nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s339 cold primary_suffix_loop gcc failed" >&2
+    fi
+  fi
+  unset _g05_sfx_c _g05_sfx_o
+fi
+# assign cold: the linked pipeline_asm_emit_assign_elf_c is
+# `mov w0, #0; ret`. Scalar `x = 42` stays at the let-init value, and
+# `out.is_some = true` in some_i32 stores nothing, so tests/option/main.x
+# reaches expect_i32 on a still-none option and exits 1. The existing C
+# is the assign body. Do not add a second C file. Do not edit
+# core/option/mod.x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_ASSIGN_HOSTCC:-}" ]; then
+  _g05_asg_c=src/runtime_pipeline_abi_emit_assign_thin.c
+  _g05_asg_o=build_asm/selfhost_pabi/emit_assign_hostcc.o
+  if [ -f "$_g05_asg_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_asg_o}.tmp.o" "$_g05_asg_c" 2>"${_g05_asg_o}.err"; then
+      if nm "${_g05_asg_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_assign_elf_c$" \
+        && ! nm "${_g05_asg_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_asg_o}.tmp.o" "$_g05_asg_o"
+        _G05_ASSIGN_HOSTCC="$_g05_asg_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_assign_elf_c=$_G05_ASSIGN_HOSTCC"
+        echo "g05_relink_env: assign host-cc (.c; outside xlang_asm gate)" >&2
+        # The assign body calls asg_thin_* . Those four helpers are
+        # host-cc'd inside the xlang_asm gate (s223), which true-cold
+        # skips, so pure-ld reports them undefined. Reuse that C.
+        # PLATFORM: MACOS|DARWIN.
+        _g05_ath_c=src/runtime_pipeline_abi_asg_thin_hostcc_thin.c
+        _g05_ath_o=build_asm/selfhost_pabi/asg_thin_hostcc.o
+        if [ -f "$_g05_ath_c" ]; then
+          if gcc -c -O2 -o "${_g05_ath_o}.tmp.o" "$_g05_ath_c" 2>"${_g05_ath_o}.err"; then
+            if nm "${_g05_ath_o}.tmp.o" 2>/dev/null | grep -qE ' T _asg_thin_load_i32_le$' \
+              && nm "${_g05_ath_o}.tmp.o" 2>/dev/null | grep -qE ' T _asg_thin_store_i32_le$' \
+              && nm "${_g05_ath_o}.tmp.o" 2>/dev/null | grep -qE ' T _asg_thin_ctx_off_next_offset$' \
+              && nm "${_g05_ath_o}.tmp.o" 2>/dev/null | grep -qE ' T _asg_thin_align_next_offset$'; then
+              mv -f "${_g05_ath_o}.tmp.o" "$_g05_ath_o"
+              _G05_ASSIGN_HOSTCC="$_G05_ASSIGN_HOSTCC $_g05_ath_o"
+              _G05_LINK_WINNERS="$_G05_LINK_WINNERS _asg_thin_load_i32_le=$_g05_ath_o _asg_thin_store_i32_le=$_g05_ath_o _asg_thin_ctx_off_next_offset=$_g05_ath_o _asg_thin_align_next_offset=$_g05_ath_o"
+              echo "g05_relink_env: asg_thin helpers host-cc (.c; outside xlang_asm gate)" >&2
+            else
+              rm -f "${_g05_ath_o}.tmp.o"
+              echo "g05_relink_env: WARNING asg_thin cold nm gate failed" >&2
+            fi
+          else
+            echo "g05_relink_env: WARNING asg_thin cold gcc failed" >&2
+          fi
+        fi
+        unset _g05_ath_c _g05_ath_o
+      else
+        rm -f "${_g05_asg_o}.tmp.o"
+        echo "g05_relink_env: WARNING assign cold nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING assign cold gcc failed" >&2
+    fi
+  fi
+  unset _g05_asg_c _g05_asg_o
+fi
+# s213 cold: the host-cc above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold has no ./xlang_asm, so glue_emit_assign_rhs_elf_c stays the
+# mega body. That body only special-cases a FIELD when the lhs is a
+# slice of an array, then calls pipeline_asm_emit_expr_elf_c. A scalar
+# `c = p.a` / `c = res.value` therefore returns CG002. The same C calls
+# pipeline_asm_emit_var_field_access_elf_c for kind 44 unless the lhs
+# is a slice, then calls the egg renamed to _mega. Do not add a second
+# function. Do not idx8 the .x. load_lr and rhs_mod stay on the egg.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_W213_ASSIGN_RHS:-}" ]; then
+  _g05_arh_c=src/runtime_pipeline_abi_assign_rhs_elf_hostcc_thin.c
+  _g05_arh_o=build_asm/selfhost_pabi/assign_rhs_elf_hostcc.o
+  if [ -f "$_g05_arh_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_arh_o}.tmp.o" "$_g05_arh_c" 2>"${_g05_arh_o}.err"; then
+      if nm "${_g05_arh_o}.tmp.o" 2>/dev/null \
+          | grep -qE ' T _glue_emit_assign_rhs_elf_c$' \
+        && nm "${_g05_arh_o}.tmp.o" 2>/dev/null \
+          | grep -qE ' U _pipeline_asm_emit_var_field_access_elf_c$' \
+        && nm "${_g05_arh_o}.tmp.o" 2>/dev/null \
+          | grep -qE ' U _glue_emit_assign_rhs_elf_c_mega$' \
+        && ! nm "${_g05_arh_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        _g05_arh_oc=""
+        if command -v llvm-objcopy >/dev/null 2>&1; then _g05_arh_oc=llvm-objcopy
+        elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+          _g05_arh_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+        elif command -v objcopy >/dev/null 2>&1; then _g05_arh_oc=objcopy
+        fi
+        if [ -n "$_g05_arh_oc" ]; then
+          "$_g05_arh_oc" \
+            --localize-symbol=_glue_emit_assign_load_lr_elf_c \
+            --localize-symbol=_glue_emit_assign_rhs_mod_elf_c \
+            "${_g05_arh_o}.tmp.o" 2>/dev/null || true
+        fi
+        if nm -gU "${_g05_arh_o}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _glue_emit_assign_rhs_elf_c$' \
+          && ! nm -gU "${_g05_arh_o}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _glue_emit_assign_load_lr_elf_c$' \
+          && ! nm -gU "${_g05_arh_o}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _glue_emit_assign_rhs_mod_elf_c$'; then
+          mv -f "${_g05_arh_o}.tmp.o" "$_g05_arh_o"
+          _G05_W213_ASSIGN_RHS="$_g05_arh_o"
+          _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_assign_rhs_elf_c=$_G05_W213_ASSIGN_RHS"
+          echo "g05_relink_env: s213 host-cc assign_rhs_elf (.c; outside xlang_asm gate)" >&2
+        else
+          rm -f "${_g05_arh_o}.tmp.o"
+          echo "g05_relink_env: WARNING s213 cold assign_rhs localize failed" >&2
+        fi
+        unset _g05_arh_oc
+      else
+        rm -f "${_g05_arh_o}.tmp.o"
+        echo "g05_relink_env: WARNING s213 cold assign_rhs nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s213 cold assign_rhs gcc failed" >&2
+    fi
+  fi
+  unset _g05_arh_c _g05_arh_o
+fi
+# s399 cold: the host-cc above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold wipes that binary, so the phase1 weak
+# glue_emit_index_eff_addr_scaled_elf_c stays `mov w0, #0; ret`.
+# emit_index treats 0 as "address already in x0" and emits nothing.
+# Reuse the existing Darwin C. Do not add a second body. Do not edit
+# the .x. The full object also defines s476_index_expr_hole_units_c;
+# the later s476 block must not link the phase1-only twin beside it.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S399_IDXSCALE:-}" ]; then
+  _g05_ix_c=src/runtime_pipeline_abi_index_eff_addr_scaled_darwin_thin.c
+  _g05_ix_o=build_asm/selfhost_pabi/index_eff_addr_scaled_darwin_hostcc.o
+  if [ -f "$_g05_ix_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ix_o}.tmp.o" "$_g05_ix_c" 2>"${_g05_ix_o}.err"; then
+      if nm "${_g05_ix_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _glue_emit_index_eff_addr_scaled_elf_c$" \
+        && nm "${_g05_ix_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_ix_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_emit_index_eff_addr_base_elf_c$" \
+        && nm "${_g05_ix_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_emit_index_bounds_guard_elf_c$" \
+        && nm "${_g05_ix_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _s476_index_expr_hole_units_c$" \
+        && ! nm "${_g05_ix_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ix_o}.tmp.o" "$_g05_ix_o"
+        _G05_S399_IDXSCALE="$_g05_ix_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_index_eff_addr_scaled_elf_c=$_G05_S399_IDXSCALE"
+        echo "g05_relink_env: s399 host-cc index eff addr scaled (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ix_o}.tmp.o"
+        echo "g05_relink_env: WARNING s399 cold index eff addr scaled nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s399 cold index eff addr scaled gcc failed" >&2
+    fi
+  fi
+  unset _g05_ix_c _g05_ix_o
+fi
+# s411 cold: the scaled body calls glue_emit_index_bounds_guard_elf_c.
+# That host-cc is inside the same xlang_asm gate, and the cold image
+# has no such symbol, so pure-ld fails. Reuse the existing C.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S411_BOUNDS:-}" ]; then
+  _g05_bg_c=src/runtime_pipeline_abi_index_bounds_guard_darwin_thin.c
+  _g05_bg_o=build_asm/selfhost_pabi/index_bounds_guard_darwin_hostcc.o
+  if [ -f "$_g05_bg_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bg_o}.tmp.o" "$_g05_bg_c" 2>"${_g05_bg_o}.err"; then
+      if nm "${_g05_bg_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _glue_emit_index_bounds_guard_elf_c$" \
+        && nm "${_g05_bg_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_panic_int_div_zero_elf_c$" \
+        && ! nm "${_g05_bg_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bg_o}.tmp.o" "$_g05_bg_o"
+        _G05_S411_BOUNDS="$_g05_bg_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_index_bounds_guard_elf_c=$_G05_S411_BOUNDS"
+        echo "g05_relink_env: s411 host-cc index bounds guard (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bg_o}.tmp.o"
+        echo "g05_relink_env: WARNING s411 cold index bounds guard nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s411 cold index bounds guard gcc failed" >&2
+    fi
+  fi
+  unset _g05_bg_c _g05_bg_o
+fi
+# s386 cold: the host-cc above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold skips it, so the product pipeline_asm_emit_binop_add_elf_c
+# stays linked. s295 rewrote its left-assoc call onto
+# pipeline_asm_emit_expr_elf_c__s295_loser_*, which emits no nested
+# binop. (a + b) + c then adds only the right addend. The existing
+# Darwin C calls the winner short name. Do not add a second body.
+# Do not edit the .x. Do not unwind s295.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S386_BINOPADD:-}" ]; then
+  _g05_ba_c=src/runtime_pipeline_abi_binop_add_elf_darwin_thin.c
+  _g05_ba_o=build_asm/selfhost_pabi/binop_add_elf_darwin_hostcc.o
+  if [ -f "$_g05_ba_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ba_o}.tmp.o" "$_g05_ba_c" 2>"${_g05_ba_o}.err"; then
+      if nm "${_g05_ba_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_add_elf_c$" \
+        && nm "${_g05_ba_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_ba_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_emit_binop_add_rax_rbx_elf_c$" \
+        && nm "${_g05_ba_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_expr_emit_may_clobber_rbx_elf_c$" \
+        && ! nm "${_g05_ba_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ba_o}.tmp.o" "$_g05_ba_o"
+        _G05_S386_BINOPADD="$_g05_ba_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_add_elf_c=$_G05_S386_BINOPADD"
+        echo "g05_relink_env: s386 host-cc binop add elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ba_o}.tmp.o"
+        echo "g05_relink_env: WARNING s386 cold binop add nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s386 cold binop add gcc failed" >&2
+    fi
+  fi
+  unset _g05_ba_c _g05_ba_o
+fi
+# s387 cold: same gate as s386. True-cold has no ./xlang_asm, so
+# pipeline_asm_emit_binop_sub_elf_c stays the egg. That body calls the
+# s295 loser, and `let n = v.length - off` returns -1 (CG002). Field
+# plus already takes the outside-gate add twin. Reuse the existing
+# Darwin C. Do not add a second body. Do not edit the .x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S387_BINOPSUB:-}" ]; then
+  _g05_bs_c=src/runtime_pipeline_abi_binop_sub_elf_darwin_thin.c
+  _g05_bs_o=build_asm/selfhost_pabi/binop_sub_elf_darwin_hostcc.o
+  if [ -f "$_g05_bs_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bs_o}.tmp.o" "$_g05_bs_c" 2>"${_g05_bs_o}.err"; then
+      if nm "${_g05_bs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_sub_elf_c$" \
+        && nm "${_g05_bs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_bs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_emit_binop_sub_rbx_minus_rax_elf_c$" \
+        && nm "${_g05_bs_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_var_expr_stack_off_elf_c$" \
+        && ! nm "${_g05_bs_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bs_o}.tmp.o" "$_g05_bs_o"
+        _G05_S387_BINOPSUB="$_g05_bs_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_sub_elf_c=$_G05_S387_BINOPSUB"
+        echo "g05_relink_env: s387 host-cc binop sub elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bs_o}.tmp.o"
+        echo "g05_relink_env: WARNING s387 cold binop sub nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s387 cold binop sub gcc failed" >&2
+    fi
+  fi
+  unset _g05_bs_c _g05_bs_o
+fi
+# s388 cold: same gate as s386. `let n = v.length * 2` is CG002 on the
+# egg for the same s295 reason. Reuse the existing Darwin C.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S388_BINOPMUL:-}" ]; then
+  _g05_bm_c=src/runtime_pipeline_abi_binop_mul_elf_darwin_thin.c
+  _g05_bm_o=build_asm/selfhost_pabi/binop_mul_elf_darwin_hostcc.o
+  if [ -f "$_g05_bm_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bm_o}.tmp.o" "$_g05_bm_c" 2>"${_g05_bm_o}.err"; then
+      if nm "${_g05_bm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_mul_elf_c$" \
+        && nm "${_g05_bm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_bm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_emit_binop_mul_rax_rbx_elf_c$" \
+        && nm "${_g05_bm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_expr_emit_may_clobber_rbx_elf_c$" \
+        && ! nm "${_g05_bm_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bm_o}.tmp.o" "$_g05_bm_o"
+        _G05_S388_BINOPMUL="$_g05_bm_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_mul_elf_c=$_G05_S388_BINOPMUL"
+        echo "g05_relink_env: s388 host-cc binop mul elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bm_o}.tmp.o"
+        echo "g05_relink_env: WARNING s388 cold binop mul nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s388 cold binop mul gcc failed" >&2
+    fi
+  fi
+  unset _g05_bm_c _g05_bm_o
+fi
+# s393 cold: same gate as s386. True-cold has no ./xlang_asm, so
+# pipeline_asm_emit_binop_div_elf_c stays the egg. That body emits the
+# left operand through the s295 loser, and `(addr + alignment - 1) /
+# alignment` divides the divisor by itself. align_up(13, 8) then
+# returns 5. Reuse the existing Darwin C. Do not add a second body.
+# Do not edit the .x. Do not unwind s295.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S393_BINOPDIV:-}" ]; then
+  _g05_bd_c=src/runtime_pipeline_abi_binop_div_elf_darwin_thin.c
+  _g05_bd_o=build_asm/selfhost_pabi/binop_div_elf_darwin_hostcc.o
+  if [ -f "$_g05_bd_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bd_o}.tmp.o" "$_g05_bd_c" 2>"${_g05_bd_o}.err"; then
+      if nm "${_g05_bd_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_div_elf_c$" \
+        && nm "${_g05_bd_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_bd_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_try_binop_left_rax_right_rbx_elf_c$" \
+        && nm "${_g05_bd_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_idiv_rbx_arch$" \
+        && ! nm "${_g05_bd_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bd_o}.tmp.o" "$_g05_bd_o"
+        _G05_S393_BINOPDIV="$_g05_bd_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_div_elf_c=$_G05_S393_BINOPDIV"
+        echo "g05_relink_env: s393 host-cc binop div elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bd_o}.tmp.o"
+        echo "g05_relink_env: WARNING s393 cold binop div nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s393 cold binop div gcc failed" >&2
+    fi
+  fi
+  unset _g05_bd_c _g05_bd_o
+fi
+# s389 cold: same gate as s386. True-cold has no ./xlang_asm, so
+# glue_try_binop_left_rax_right_rbx_elf_c stays the egg. It loads the
+# right operand, then emits the left binop through the s295 loser.
+# `(addr + alignment - 1) / alignment` becomes sdiv of the divisor by
+# itself, and align_up(13, 8) returns 5. The s393 div twin calls this
+# try and trusts a 0 result. Reuse the existing Darwin C. Do not add a
+# second body. Do not edit the .x. Do not unwind s295.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S389_LEFTRAX:-}" ]; then
+  _g05_lr_c=src/runtime_pipeline_abi_binop_left_rax_rbx_darwin_thin.c
+  _g05_lr_o=build_asm/selfhost_pabi/binop_left_rax_rbx_darwin_hostcc.o
+  if [ -f "$_g05_lr_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_lr_o}.tmp.o" "$_g05_lr_c" 2>"${_g05_lr_o}.err"; then
+      if nm "${_g05_lr_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _glue_try_binop_left_rax_right_rbx_elf_c$" \
+        && nm "${_g05_lr_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_lr_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_try_binop_load_operand_elf_c$" \
+        && nm "${_g05_lr_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_expr_emit_may_clobber_rbx_elf_c$" \
+        && ! nm "${_g05_lr_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_lr_o}.tmp.o" "$_g05_lr_o"
+        _G05_S389_LEFTRAX="$_g05_lr_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_try_binop_left_rax_right_rbx_elf_c=$_G05_S389_LEFTRAX"
+        echo "g05_relink_env: s389 host-cc binop left-rax Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_lr_o}.tmp.o"
+        echo "g05_relink_env: WARNING s389 cold binop left-rax nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s389 cold binop left-rax gcc failed" >&2
+    fi
+  fi
+  unset _g05_lr_c _g05_lr_o
+fi
+# s390 cold: the block above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold deletes that binary before this env is sourced, so
+# pipeline_asm_emit_binop_and_elf_c stays the egg. The egg try returns
+# 0 and ANDs without emitting a shift child, so `(v >> 18) & 63` is
+# `v & 63`. The existing Darwin C emits that child before the and.
+# Reuse that C. Do not add a second body. Do not edit the .x.
+# Do not unwind s295. Do not re-fold s386-s389.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S390_BINOPAND:-}" ]; then
+  _g05_bn_c=src/runtime_pipeline_abi_binop_and_elf_darwin_thin.c
+  _g05_bn_o=build_asm/selfhost_pabi/binop_and_elf_darwin_hostcc.o
+  if [ -f "$_g05_bn_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bn_o}.tmp.o" "$_g05_bn_c" 2>"${_g05_bn_o}.err"; then
+      if nm "${_g05_bn_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_and_elf_c$" \
+        && nm "${_g05_bn_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_bn_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_and_rbx_rax_arch$" \
+        && nm "${_g05_bn_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_expr_emit_may_clobber_rbx_elf_c$" \
+        && ! nm "${_g05_bn_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bn_o}.tmp.o" "$_g05_bn_o"
+        _G05_S390_BINOPAND="$_g05_bn_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_and_elf_c=$_G05_S390_BINOPAND"
+        echo "g05_relink_env: s390 host-cc binop and elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bn_o}.tmp.o"
+        echo "g05_relink_env: WARNING s390 cold binop and nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s390 cold binop and gcc failed" >&2
+    fi
+  fi
+  unset _g05_bn_c _g05_bn_o
+fi
+# s416 cold: the block above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold deletes that binary before this env is sourced, so
+# pipeline_elf_ctx_add_common_sym stays the hollow mov w0,#0; ret.
+# A module let then relocates to Lxml_* and the symbol is never added,
+# so ld reports undefined _Lxml_*. The existing Darwin C adds the
+# SHN_COMMON symbol. Reuse that C. Do not add a second body.
+# Do not edit the .x. PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S416_COMMON:-}" ]; then
+  _g05_cm_c=src/runtime_pipeline_abi_add_common_sym_darwin_thin.c
+  _g05_cm_o=build_asm/selfhost_pabi/add_common_sym_darwin_hostcc.o
+  if [ -f "$_g05_cm_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_cm_o}.tmp.o" "$_g05_cm_c" 2>"${_g05_cm_o}.err"; then
+      if nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_elf_ctx_add_common_sym$" \
+        && nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_elf_ctx_add_sym$" \
+        && nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipe_store_i32_le$" \
+        && nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipe_elf_sym_at$" \
+        && nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipe_elf_sym_off_shndx$" \
+        && nm "${_g05_cm_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipe_elf_common_sidecar_reset$" \
+        && ! nm "${_g05_cm_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_cm_o}.tmp.o" "$_g05_cm_o"
+        _G05_S416_COMMON="$_g05_cm_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_elf_ctx_add_common_sym=$_G05_S416_COMMON"
+        echo "g05_relink_env: s416 host-cc add common sym Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_cm_o}.tmp.o"
+        echo "g05_relink_env: WARNING s416 cold add common sym nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s416 cold add common sym gcc failed" >&2
+    fi
+  fi
+  unset _g05_cm_c _g05_cm_o
+fi
+# s391 cold: the block above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold deletes that binary before this env is sourced, so
+# pipeline_asm_emit_binop_bitwise_elf_c stays the egg. That body calls
+# pipeline_asm_emit_expr_elf_c__s295_loser_*, which emits no nested
+# binop, and `(a | b) | c | d` is `d | d`. The same body emits xor.
+# Reuse the existing Darwin C. Do not add a second body. Do not edit
+# the .x. Do not unwind s295. Do not re-fold s386-s390.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S391_BITWISE:-}" ]; then
+  _g05_bw_c=src/runtime_pipeline_abi_binop_bitwise_elf_darwin_thin.c
+  _g05_bw_o=build_asm/selfhost_pabi/binop_bitwise_elf_darwin_hostcc.o
+  if [ -f "$_g05_bw_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_bw_o}.tmp.o" "$_g05_bw_c" 2>"${_g05_bw_o}.err"; then
+      if nm "${_g05_bw_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_binop_bitwise_elf_c$" \
+        && nm "${_g05_bw_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_bw_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_or_rbx_rax_arch$" \
+        && nm "${_g05_bw_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_xor_rbx_rax_arch$" \
+        && ! nm "${_g05_bw_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_bw_o}.tmp.o" "$_g05_bw_o"
+        _G05_S391_BITWISE="$_g05_bw_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_binop_bitwise_elf_c=$_G05_S391_BITWISE"
+        echo "g05_relink_env: s391 host-cc binop bitwise elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_bw_o}.tmp.o"
+        echo "g05_relink_env: WARNING s391 cold binop bitwise nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s391 cold binop bitwise gcc failed" >&2
+    fi
+  fi
+  unset _g05_bw_c _g05_bw_o
+fi
+# s493 cold: same gate as s386. True-cold has no ./xlang_asm, so
+# pipeline_asm_emit_struct_lit_elf_c stays the egg. That body emits a
+# FIELD init through the s295 loser, and `return { c1: chain.c0 }`
+# returns -1 (CG002). A struct lit of only literals or VARs stays on
+# the egg. Reuse the existing Darwin C. Do not add a second body.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S493_SLIT:-}" ]; then
+  _g05_s493_c=src/runtime_pipeline_abi_struct_lit_hole_darwin_thin.c
+  _g05_s493_o=build_asm/selfhost_pabi/struct_lit_hole_darwin_hostcc.o
+  if [ -f "$_g05_s493_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_s493_o}.tmp.o" "$_g05_s493_c" 2>"${_g05_s493_o}.err"; then
+      if nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_struct_lit_elf_c$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_struct_let_init_elf_c$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_struct_lit_fields_elf_c$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_rec$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _s476_index_expr_hole_units_c$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_call_stack_cleanup_arch$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_pop_rbx_arch$" \
+        && nm "${_g05_s493_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_store_rax_to_rbx_offset_arch$" \
+        && ! nm "${_g05_s493_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_s493_o}.tmp.o" "$_g05_s493_o"
+        _G05_S493_SLIT="$_g05_s493_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_struct_lit_elf_c=$_G05_S493_SLIT"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_struct_let_init_elf_c=$_G05_S493_SLIT"
+        echo "g05_relink_env: s493 host-cc struct-lit hole Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_s493_o}.tmp.o"
+        echo "g05_relink_env: WARNING s493 cold struct-lit nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s493 cold struct-lit gcc failed" >&2
+    fi
+  fi
+  unset _g05_s493_c _g05_s493_o
+fi
+# s398 cold: same gate as s493. True-cold has no ./xlang_asm, so
+# pipeline_asm_emit_as_elf_impl stays the egg. That body emits the
+# operand through the s295 loser, and `s.memsize as usize` returns -1
+# (CG002). A cast of a local stays green once this twin calls the
+# winner. Reuse the existing Darwin C. Do not add a second body.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S398_EMITAS:-}" ]; then
+  _g05_ea_c=src/runtime_pipeline_abi_emit_as_elf_darwin_thin.c
+  _g05_ea_o=build_asm/selfhost_pabi/emit_as_elf_darwin_hostcc.o
+  if [ -f "$_g05_ea_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ea_o}.tmp.o" "$_g05_ea_c" 2>"${_g05_ea_o}.err"; then
+      if nm "${_g05_ea_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_as_elf_impl$" \
+        && nm "${_g05_ea_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_ea_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_expr_as_operand_ref_at$" \
+        && nm "${_g05_ea_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipe_modlet_lea_fn_sym_to_rax$" \
+        && ! nm "${_g05_ea_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ea_o}.tmp.o" "$_g05_ea_o"
+        _G05_S398_EMITAS="$_g05_ea_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_as_elf_impl=$_G05_S398_EMITAS"
+        echo "g05_relink_env: s398 host-cc emit as elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ea_o}.tmp.o"
+        echo "g05_relink_env: WARNING s398 cold emit as nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s398 cold emit as gcc failed" >&2
+    fi
+  fi
+  unset _g05_ea_c _g05_ea_o
+fi
+# s395 cold: the host-cc above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold deletes xlang_asm before g05, so pipeline_asm_emit_cmp_elf
+# stays the weak mega. Its lit-right arm calls the s295 loser, and
+# `if (p.a != 0)` returns -1 (CG002). Field-vs-field never takes that
+# arm. The existing Darwin C calls the winner short name. Do not add a
+# second body. Do not edit the .c. Do not edit the .x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S395_EMITCMP:-}" ]; then
+  _g05_ec_c=src/runtime_pipeline_abi_emit_cmp_elf_darwin_thin.c
+  _g05_ec_o=build_asm/selfhost_pabi/emit_cmp_elf_darwin_hostcc.o
+  if [ -f "$_g05_ec_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ec_o}.tmp.o" "$_g05_ec_c" 2>"${_g05_ec_o}.err"; then
+      if nm "${_g05_ec_o}.tmp.o" 2>/dev/null \
+          | grep -qE " T _pipeline_asm_emit_cmp_elf$" \
+        && nm "${_g05_ec_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+        && nm "${_g05_ec_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _glue_try_binop_cmp_rbx_rax_elf_c$" \
+        && nm "${_g05_ec_o}.tmp.o" 2>/dev/null \
+          | grep -qE " U _backend_enc_push_rax_arch$" \
+        && ! nm "${_g05_ec_o}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+        mv -f "${_g05_ec_o}.tmp.o" "$_g05_ec_o"
+        _G05_S395_EMITCMP="$_g05_ec_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_emit_cmp_elf=$_G05_S395_EMITCMP"
+        echo "g05_relink_env: s395 host-cc emit cmp elf Darwin (.c; outside xlang_asm gate)" >&2
+      else
+        rm -f "${_g05_ec_o}.tmp.o"
+        echo "g05_relink_env: WARNING s395 cold emit cmp nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s395 cold emit cmp gcc failed" >&2
+    fi
+  fi
+  unset _g05_ec_c _g05_ec_o
+fi
+# Let-init cold: the product glue_block_body_emit_let_init in the s295
+# mega calls pipeline_asm_emit_expr_elf_rec__s295_loser_*. That loser
+# emits no binop, so `let extra = m1 + at` stores the previous x0 and
+# the add never runs. The thin already calls the real rec, which calls
+# pipeline_asm_emit_binop_add_elf_c. It is built above and was not on
+# the cold link. Do not add a second body. Do not edit the .x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_el_o=build_asm/selfhost_pabi/emit_let_init.o
+  if [ -s "$_g05_el_o" ] \
+    && nm "$_g05_el_o" 2>/dev/null | grep -qE ' T _glue_block_body_emit_let_init$' \
+    && nm -u "$_g05_el_o" 2>/dev/null | awk '{s=$NF; sub(/^_/,"",s); if (s=="pipeline_asm_emit_expr_elf_rec") f=1} END{exit f?0:1}' \
+    && ! nm "$_g05_el_o" 2>/dev/null | grep -q s295_loser; then
+    case " $_PABI_SELFHOST " in
+      *"emit_let_init.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_el_o $_PABI_SELFHOST" ;;
+    esac
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_block_body_emit_let_init=$_g05_el_o"
+    echo "g05_relink_env: let-init thin (.x; outside s295 mega)" >&2
+  else
+    echo "g05_relink_env: WARNING let-init thin missing or calls s295 loser; not linked" >&2
+  fi
+  unset _g05_el_o
+fi
+# elem-size cold: w2075 pure-overlays pabi_index_elem_byte_sz_one.x only
+# while pabi_weak.o exists. True-cold has no pabi_weak.o, so the phase1
+# weak pipeline_asm_index_elem_byte_sz_c stays `mov w0, #0; ret`. esz 0
+# makes emit_index return before ldrb, and buf[0] compares leftover x0.
+# Same .x, through _g05_pure_overlay (pin egg when product asm is absent).
+# Do not add a C body. Do not edit the .x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ ! -s build_asm/selfhost_pabi/pabi_weak.o ]; then
+  _g05_ie_o=build_asm/selfhost_pabi/index_elem_true_i8.o
+  _g05_ie_ok=0
+  if [ -s "$_g05_ie_o" ] \
+    && nm "$_g05_ie_o" 2>/dev/null | grep -qE " T _pipeline_asm_index_elem_byte_sz_c$"; then
+    _g05_ie_ok=1
+  else
+    _g05_pure_overlay src/pabi_index_elem_byte_sz_one.x \
+      "$_g05_ie_o" \
+      pipeline_asm_index_elem_byte_sz_c
+    if [ -s "$_g05_ie_o" ] \
+      && nm "$_g05_ie_o" 2>/dev/null | grep -qE " T _pipeline_asm_index_elem_byte_sz_c$"; then
+      _g05_ie_ok=1
+    fi
+  fi
+  if [ "$_g05_ie_ok" = "1" ]; then
+    _g05_ie_od=llvm-objdump
+    if [ -x /opt/homebrew/opt/llvm/bin/llvm-objdump ]; then
+      _g05_ie_od=/opt/homebrew/opt/llvm/bin/llvm-objdump
+    fi
+    _g05_ie_head=""
+    if command -v "$_g05_ie_od" >/dev/null 2>&1; then
+      _g05_ie_head=$("$_g05_ie_od" -d --macho "$_g05_ie_o" 2>/dev/null | awk '
+        index($0, "_pipeline_asm_index_elem_byte_sz_c:") { grab = 1; next }
+        grab && $0 ~ /:[ \t]/ {
+          n++
+          line[n] = $0
+          if (n == 2) exit
+        }
+        END {
+          if (n >= 1) print line[1]
+          if (n >= 2) print line[2]
+        }
+      ') || true
+    fi
+    case "$_g05_ie_head" in
+      *"mov"*"w0, #0x0"*"ret"*)
+        echo "g05_relink_env: WARNING elem-size overlay is the phase1 hollow; not linked" >&2
+        _g05_ie_ok=0
+        ;;
+    esac
+  fi
+  if [ "$_g05_ie_ok" = "1" ]; then
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_index_elem_byte_sz_c=$_g05_ie_o"
+    case " $_PABI_SELFHOST " in
+      *"index_elem_true_i8.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_ie_o $_PABI_SELFHOST" ;;
+    esac
+    echo "g05_relink_env: elem-size overlay (.x; outside pabi_weak gate)" >&2
+  else
+    echo "g05_relink_env: WARNING elem-size cold overlay did not build" >&2
+  fi
+  unset _g05_ie_o _g05_ie_ok _g05_ie_od _g05_ie_head
+fi
+# vector-let cold: glue_struct_lit_store_fixed_array_field_elf_c calls the
+# mangled name. Phase1 leaves that name a weak mov w0,#0; ret, so
+# `let buf: i32[2] = [9, 2]` returns 0 and stores nothing. The short name
+# already calls vlet_nested_body. This .x only forwards. The same overlay
+# is inside the pabi_weak gate; true-cold has no pabi_weak.o.
+# Do not add a C body. Do not edit the .x. Do not overlay copy_thin.x.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ ! -s build_asm/selfhost_pabi/pabi_weak.o ]; then
+  _g05_vm_o=build_asm/selfhost_pabi/vector_let_init_mangled.o
+  _g05_vm_ok=0
+  _g05_pure_overlay src/pabi_vector_let_init_mangled_one.x \
+    "$_g05_vm_o" \
+    pipeline_asm_emit_vector_let_init_elf_c_u8_ptr_u8_ptr_i32_u8_ptr_i32_i32_reti32
+  if [ -s "$_g05_vm_o" ] \
+    && nm "$_g05_vm_o" 2>/dev/null \
+      | grep -qE " T _pipeline_asm_emit_vector_let_init_elf_c_u8_ptr_u8_ptr_i32_u8_ptr_i32_i32_reti32$" \
+    && nm "$_g05_vm_o" 2>/dev/null \
+      | grep -qE " U _pipeline_asm_emit_vector_let_init_elf_c$"; then
+    _g05_vm_ok=1
+  fi
+  if [ "$_g05_vm_ok" = "1" ]; then
+    _g05_vm_od=llvm-objdump
+    if [ -x /opt/homebrew/opt/llvm/bin/llvm-objdump ]; then
+      _g05_vm_od=/opt/homebrew/opt/llvm/bin/llvm-objdump
+    fi
+    _g05_vm_head=""
+    if command -v "$_g05_vm_od" >/dev/null 2>&1; then
+      _g05_vm_head=$("$_g05_vm_od" -d --macho "$_g05_vm_o" 2>/dev/null | awk '
+        index($0, "_pipeline_asm_emit_vector_let_init_elf_c_u8_ptr_u8_ptr_i32_u8_ptr_i32_i32_reti32:") { grab = 1; next }
+        grab && $0 ~ /:[ \t]/ {
+          n++
+          line[n] = $0
+          if (n == 2) exit
+        }
+        END {
+          if (n >= 1) print line[1]
+          if (n >= 2) print line[2]
+        }
+      ') || true
+    fi
+    case "$_g05_vm_head" in
+      *"mov"*"w0, #0x0"*"ret"*)
+        echo "g05_relink_env: WARNING vector-let mangled overlay is the phase1 hollow; not linked" >&2
+        _g05_vm_ok=0
+        ;;
+    esac
+  fi
+  if [ "$_g05_vm_ok" = "1" ]; then
+    case " $_PABI_SELFHOST " in
+      *"vector_let_init_mangled.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_vm_o $_PABI_SELFHOST" ;;
+    esac
+    echo "g05_relink_env: vector-let mangled forwarder (.x; outside pabi_weak gate)" >&2
+  else
+    echo "g05_relink_env: WARNING vector-let mangled cold overlay did not build" >&2
+  fi
+  unset _g05_vm_o _g05_vm_ok _g05_vm_od _g05_vm_head
+fi
+# call-arg packer cold: phase1 m8_reloc_stubs defines
+# pipeline_asm_emit_expr_elf_for_call_args as a weak branch to
+# pipeline_asm_emit_expr_elf_c. That load of a fixed array (u8[4])
+# passes the payload bytes to some_ptr_u8. The Darwin rebuild above
+# already wrote for_call_args_a64.o (strong T, calls
+# glue_call_arg_var_use_lea_not_load_elf_c). Its prepend lived only
+# inside the pabi_weak gate. True-cold has no pabi_weak.o. The phase1
+# stub is already weak, so the strong object wins. Do not add a C body.
+# Do not edit the .x. Do not inject into runtime_pipeline_abi.o.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ ! -s build_asm/selfhost_pabi/pabi_weak.o ]; then
+  _g05_fca_o=build_asm/selfhost_pabi/for_call_args_a64.o
+  _g05_fca_s=_pipeline_asm_emit_expr_elf_for_call_args
+  _g05_fca_ok=0
+  if [ -s "$_g05_fca_o" ] \
+    && nm "$_g05_fca_o" 2>/dev/null | grep -q " T ${_g05_fca_s}\$" \
+    && nm -u "$_g05_fca_o" 2>/dev/null | awk '{s=$NF; sub(/^_/,"",s); if (s=="glue_call_arg_var_use_lea_not_load_elf_c") f=1} END{exit f?0:1}'; then
+    _g05_fca_ok=1
+  fi
+  if [ "$_g05_fca_ok" = "1" ]; then
+    _g05_fca_od=llvm-objdump
+    if [ -x /opt/homebrew/opt/llvm/bin/llvm-objdump ]; then
+      _g05_fca_od=/opt/homebrew/opt/llvm/bin/llvm-objdump
+    fi
+    _g05_fca_head=""
+    if command -v "$_g05_fca_od" >/dev/null 2>&1; then
+      _g05_fca_head=$("$_g05_fca_od" -d --macho "$_g05_fca_o" 2>/dev/null | awk '
+        index($0, "_pipeline_asm_emit_expr_elf_for_call_args:") { grab = 1; next }
+        grab && $0 ~ /:[ \t]/ {
+          n++
+          line[n] = $0
+          if (n == 2) exit
+        }
+        END {
+          if (n >= 1) print line[1]
+          if (n >= 2) print line[2]
+        }
+      ') || true
+    fi
+    _g05_fca_1=$(printf '%s\n' "$_g05_fca_head" | sed -n '1p')
+    case "$_g05_fca_1" in
+      *sub*sp,*) ;;
+      *mov*x16,*) ;;
+      *)
+        echo "g05_relink_env: WARNING call-arg packer head is not sub sp or mov x16; not linked" >&2
+        _g05_fca_ok=0
+        ;;
+    esac
+    case "$_g05_fca_head" in
+      *"b"*"_pipeline_asm_emit_expr_elf_c"*)
+        echo "g05_relink_env: WARNING call-arg packer head is the emit_expr trampoline; not linked" >&2
+        _g05_fca_ok=0
+        ;;
+      *"mov"*"w0, #0x0"*"ret"*)
+        echo "g05_relink_env: WARNING call-arg packer head is the phase1 hollow; not linked" >&2
+        _g05_fca_ok=0
+        ;;
+    esac
+    if [ "$_g05_fca_ok" = "1" ] && _dfca_is_shallow "$_g05_fca_o"; then
+      echo "g05_relink_env: WARNING call-arg packer pad aliases elf_ctx; not linked" >&2
+      _g05_fca_ok=0
+    fi
+  fi
+  if [ "$_g05_fca_ok" = "1" ]; then
+    _g05_fca_oc=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then
+      _g05_fca_oc=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+      _g05_fca_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+      _g05_fca_oc=/usr/local/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then
+      _g05_fca_oc=objcopy
+    fi
+    for _g05_fca_stub in \
+      build_asm/selfhost_pabi/m8_reloc_stubs.o \
+      build_asm/selfhost_pabi/m8_reloc_stubs_g05.o \
+      build_asm/g05_s295_g7/e1c824730262_m8_reloc_stubs_g05.o
+    do
+      if [ -s "$_g05_fca_stub" ] \
+        && nm -m "$_g05_fca_stub" 2>/dev/null \
+          | grep "external.* ${_g05_fca_s}\$" | grep -qv weak; then
+        if [ -z "$_g05_fca_oc" ] || ! "$_g05_fca_oc" --weaken-symbol="${_g05_fca_s}" "$_g05_fca_stub"; then
+          echo "g05_relink_env: WARNING weaken ${_g05_fca_s} in $_g05_fca_stub failed; not linked" >&2
+          _g05_fca_ok=0
+        fi
+      fi
+    done
+  fi
+  if [ "$_g05_fca_ok" = "1" ]; then
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS ${_g05_fca_s}=${_g05_fca_o}"
+    case " $_PABI_SELFHOST " in
+      *"for_call_args_a64.o"*) ;;
+      *) _PABI_SELFHOST="${_g05_fca_o} $_PABI_SELFHOST" ;;
+    esac
+    echo "g05_relink_env: call-arg packer (.x; outside pabi_weak gate)" >&2
+  else
+    echo "g05_relink_env: WARNING call-arg packer cold object not linked" >&2
+  fi
+  unset _g05_fca_o _g05_fca_s _g05_fca_ok _g05_fca_od _g05_fca_head _g05_fca_1 _g05_fca_oc _g05_fca_stub
+  # INDEX base cold: m8_reloc_stubs defines
+  # glue_try_index_var_or_field_base_to_rbx_elf_c as weak
+  # `mov w0, #0; ret`. try_lit treats 0 as "rbx already holds the
+  # address". A literal index of 0 then emits no lea and
+  # finish_store does `str w0, [x1]` through whatever x1 the previous
+  # compare left behind. The thin is the authority; the pabi_weak
+  # gate above is skipped when that object is absent. Locals still
+  # go to _rest (`mov w0, #-2; ret`) so the scaled address path runs.
+  # Do not add a second body. PLATFORM: MACOS|DARWIN.
+  _g05_idx_o=build_asm/selfhost_pabi/index_base_rbx_a64.o
+  _g05_idx_rest_s=build_asm/selfhost_pabi/index_base_rbx_rest_a64.s
+  _g05_idx_rest_o=build_asm/selfhost_pabi/index_base_rbx_rest_a64.o
+  _g05_idx_ok=0
+  if [ -s "$_g05_idx_o" ] \
+    && nm "$_g05_idx_o" 2>/dev/null | grep -q ' T _glue_try_index_var_or_field_base_to_rbx_elf_c$' \
+    && nm -u "$_g05_idx_o" 2>/dev/null | awk '{s=$NF; sub(/^_/,"",s); if (s=="glue_try_index_var_or_field_base_to_rbx_elf_rest") f=1} END{exit f?0:1}'; then
+    mkdir -p build_asm/selfhost_pabi
+    cat > "$_g05_idx_rest_s" <<'EOF'
+.globl _glue_try_index_var_or_field_base_to_rbx_elf_rest
+.p2align 2
+_glue_try_index_var_or_field_base_to_rbx_elf_rest:
+    mov w0, #-2
+    ret
+EOF
+    if as -arch arm64 -o "$_g05_idx_rest_o" "$_g05_idx_rest_s" \
+      && nm "$_g05_idx_rest_o" 2>/dev/null | grep -q '_glue_try_index_var_or_field_base_to_rbx_elf_rest$'; then
+      _g05_idx_ok=1
+    else
+      echo "g05_relink_env: WARNING Darwin index base _rest assemble failed; not linked" >&2
+    fi
+  else
+    echo "g05_relink_env: WARNING Darwin index base thin missing; not linked" >&2
+  fi
+  if [ "$_g05_idx_ok" = "1" ]; then
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_try_index_var_or_field_base_to_rbx_elf_c=$_g05_idx_o"
+    case " $_PABI_SELFHOST " in
+      *"index_base_rbx_a64.o"*) ;;
+      *) _PABI_SELFHOST="${_g05_idx_o} ${_g05_idx_rest_o} $_PABI_SELFHOST" ;;
+    esac
+    echo "g05_relink_env: index base (.x; outside pabi_weak gate)" >&2
+  fi
+  unset _g05_idx_o _g05_idx_rest_s _g05_idx_rest_o _g05_idx_ok
 fi
 # note743y.6.23: do NOT Cap tip prefer pabi_weak alone to force-open the
 # Darwin lea_cold gate — that pulls ~67 overlays that need Cap tip fill
@@ -9923,11 +11293,102 @@ EOF
           exit 1
         fi
       done
-      _PABI_SELFHOST="$_g05_np_o $_pps_o $_PABI_SELFHOST"
+      case " $_PABI_SELFHOST " in
+        *"needs_ptr_load_hostcc.o"*)
+          _PABI_SELFHOST="$_pps_o $_PABI_SELFHOST"
+          ;;
+        *)
+          _PABI_SELFHOST="$_g05_np_o $_pps_o $_PABI_SELFHOST"
+          ;;
+      esac
       _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_local_var_slot_needs_ptr_load_elf_c=$_g05_np_o _w189_param_at_is_type_ptr=$_g05_np_o _w189_stack_off_is_emit_param_ptr_slot=$_g05_np_o"
       echo "g05_relink_env: s402 host-cc needs_ptr_load (.c + weakened asm thin)" >&2
     else
       _PABI_SELFHOST="$_pps_o $_PABI_SELFHOST"
+    fi
+  else
+    # The asm thin did not compile, so the block above never ran.
+    # pabi keeps glue_local_var_slot_needs_ptr_load_elf_c at sub sp,#0xab0
+    # with stores at [x29,#0xab0], which is the caller's saved x29.
+    # The field emitter then reloads elf_ctx through that smashed fp
+    # and the scalar load returns -1 (CG002). Same s402 host-cc body.
+    # Do not edit the .x and do not add another C file.
+    # PLATFORM: MACOS|DARWIN.
+    _g05_np_c=src/runtime_pipeline_abi_needs_ptr_load_thin.c
+    _g05_np_o=""
+    _g05_np_ok=0
+    _oc=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then
+      _oc=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+      _oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+      _oc=/usr/local/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then
+      _oc=objcopy
+    fi
+    if [ -f "$_g05_np_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      _g05_np_out=build_asm/selfhost_pabi/needs_ptr_load_hostcc.o
+      if gcc -c -O2 -o "${_g05_np_out}.tmp.o" "$_g05_np_c" \
+          2>"${_g05_np_out}.err"; then
+        if nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _glue_local_var_slot_needs_ptr_load_elf_c$' \
+          && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _w189_param_at_is_type_ptr$' \
+          && nm "${_g05_np_out}.tmp.o" 2>/dev/null \
+            | grep -qE ' T _w189_stack_off_is_emit_param_ptr_slot$' \
+          && ! nm "${_g05_np_out}.tmp.o" 2>/dev/null | grep -q s295_loser; then
+          mv -f "${_g05_np_out}.tmp.o" "$_g05_np_out"
+          _g05_np_o="$_g05_np_out"
+          _g05_np_ok=1
+        else
+          rm -f "${_g05_np_out}.tmp.o"
+          echo "g05_relink_env: WARNING s402 needs_ptr_load nm gate failed (no asm thin)" >&2
+        fi
+      else
+        echo "g05_relink_env: WARNING s402 needs_ptr_load gcc failed (no asm thin)" >&2
+      fi
+    fi
+    if [ "$_g05_np_ok" -eq 1 ]; then
+      if [ -z "$_oc" ]; then
+        echo "g05_relink_env: ERROR s402 objcopy missing; refuse two strong needs_ptr defs" >&2
+        exit 1
+      fi
+      _pw=build_asm/selfhost_pabi/pabi_weak.o
+      if [ -s "$_pw" ]; then
+        for _psym in _w189_param_at_is_type_ptr _w189_stack_off_is_emit_param_ptr_slot \
+          _glue_local_var_slot_needs_ptr_load_elf_c; do
+          if nm -m "$_pw" 2>/dev/null | grep -F "$_psym" | grep -qv weak; then
+            "$_oc" --weaken-symbol="$_psym" "$_pw" || { echo "g05_relink_env: ERROR objcopy failed at s402 no-thin" >&2; exit 1; }
+          fi
+        done
+        if nm -nm "$_pw" 2>/dev/null \
+          | awk '$1=="0000000000000000" && /__TEXT,__text/ {print $NF; exit}' \
+          | grep -qx '_w189_param_at_is_type_ptr'; then
+          printf '.text\n.globl _pabi_weak_text_base\n.p2align 2\n_pabi_weak_text_base:\n  brk #0x1484\n' \
+            > build_asm/selfhost_pabi/pabi_weak_base.s
+          if as -arch arm64 -o build_asm/selfhost_pabi/pabi_weak_base.o \
+              build_asm/selfhost_pabi/pabi_weak_base.s 2>/dev/null \
+            && ld -r -keep_private_externs -o "$_pw.tmp.o" \
+              build_asm/selfhost_pabi/pabi_weak_base.o "$_pw" 2>/dev/null; then
+            for _psym in _w189_param_at_is_type_ptr _w189_stack_off_is_emit_param_ptr_slot \
+              _glue_local_var_slot_needs_ptr_load_elf_c; do
+              "$_oc" --weaken-symbol="$_psym" "$_pw.tmp.o" || { echo "g05_relink_env: ERROR objcopy failed at s402 no-thin stub" >&2; exit 1; }
+            done
+            mv -f "$_pw.tmp.o" "$_pw"
+          fi
+          rm -f "$_pw.tmp.o"
+        fi
+      fi
+      case " $_PABI_SELFHOST " in
+        *"needs_ptr_load_hostcc.o"*) ;;
+        *) _PABI_SELFHOST="$_g05_np_o $_PABI_SELFHOST" ;;
+      esac
+      _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_local_var_slot_needs_ptr_load_elf_c=$_g05_np_o _w189_param_at_is_type_ptr=$_g05_np_o _w189_stack_off_is_emit_param_ptr_slot=$_g05_np_o"
+      echo "g05_relink_env: s402 host-cc needs_ptr_load (.c; asm thin absent)" >&2
+    else
+      echo "g05_relink_env: WARNING s402 needs_ptr_load absent and asm thin missing" >&2
     fi
   fi
   # w2055 (Darwin twin of the Linux cimp.o): collect-deps import scan.
@@ -11195,6 +12656,307 @@ g05_darwin_pabi_thin_sidecar src/runtime_pipeline_abi_dual_gp_byte_size_thin.x \
   fi
   _PABI_LINK_O="build_asm/selfhost_pabi/pabi_weak.o"
 fi
+# assign-index cold: w2072 sits inside the lea_cold + pabi_weak gate.
+# True-cold deletes pabi_weak.o, so glue_emit_assign_index_elf_c stays
+# the egg. That body emits the RHS through the s295 loser, and
+# `arr[i] = a + b` stores b. The existing .x calls
+# pipeline_asm_emit_expr_elf_c. Do not add a second body. Do not edit
+# the .x. Do not unwind s295.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ] && [ ! -s build_asm/selfhost_pabi/assign_index_true_i8.o ]; then
+  _g05_ai_o=build_asm/selfhost_pabi/assign_index_true_i8.o
+  _g05_pure_overlay src/pabi_assign_index_one.x \
+    "$_g05_ai_o" \
+    glue_emit_assign_index_elf_c
+  if [ -s "$_g05_ai_o" ] \
+    && nm "$_g05_ai_o" 2>/dev/null \
+      | grep -qE " T _glue_emit_assign_index_elf_c$" \
+    && nm "$_g05_ai_o" 2>/dev/null \
+      | grep -qE " U _pipeline_asm_emit_expr_elf_c$" \
+    && ! nm "$_g05_ai_o" 2>/dev/null | grep -q s295_loser; then
+    case " $_PABI_SELFHOST " in
+      *"assign_index_true_i8.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_ai_o $_PABI_SELFHOST" ;;
+    esac
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_assign_index_elf_c=$_g05_ai_o"
+    echo "g05_relink_env: assign-index overlay (.x; outside pabi_weak gate)" >&2
+  else
+    rm -f "$_g05_ai_o"
+    echo "g05_relink_env: WARNING assign-index cold overlay did not build" >&2
+  fi
+  unset _g05_ai_o
+fi
+# struct let-init cold: the sidecar call above lives inside the
+# lea_cold+pabi_weak block, and g05_darwin_pabi_thin_sidecar returns
+# immediately when pabi_weak.o is absent. True-cold therefore never
+# builds struct_let_init_a64.o. The linked
+# glue_emit_struct_type_let_init_elf_c is the m8 reloc stub (kind 45
+# only, else -2). glue_block_body_emit_let_init treats -2 as not-mine
+# and falls through to pipeline_asm_emit_expr_elf_rec, which CG002s
+# `let b = option.unwrap_or_i32(...)`. The thin is the authority.
+# Compile it with ./xlang_asm then ./xlang. Do not use the pin egg.
+# Do not add a second body. Do not edit the .x. Do not open the other
+# sidecars. A failed compile warns and continues so a phase1 compiler
+# that cannot build the thin does not kill g05.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_sli_x=src/runtime_pipeline_abi_struct_let_init_thin.x
+  _g05_sli_o=build_asm/selfhost_pabi/struct_let_init_a64.o
+  _g05_sli_ok=0
+  if [ -s "$_g05_sli_o" ] \
+    && nm -m "$_g05_sli_o" 2>/dev/null | grep -v weak | grep -q 'external _glue_emit_struct_type_let_init_elf_c$' \
+    && nm "$_g05_sli_o" 2>/dev/null | grep -qE ' T _glue_emit_struct_type_let_init_elf_c$'; then
+    _g05_sli_ok=1
+    for _g05_sli_ban in \
+      pipeline_asm_emit_struct_let_init_elf_c \
+      pipeline_asm_emit_struct_lit_fields_elf_c \
+      pipeline_asm_emit_struct_lit_elf_c
+    do
+      if nm "$_g05_sli_o" 2>/dev/null | grep -qE " T _${_g05_sli_ban}\$"; then
+        _g05_sli_ok=0
+      fi
+    done
+  fi
+  if [ "$_g05_sli_ok" != "1" ] && [ -f "$_g05_sli_x" ] && { [ -x ./xlang_asm ] || [ -x ./xlang ]; }; then
+    mkdir -p build_asm/selfhost_pabi
+    rm -f "$_g05_sli_o.tmp.o"
+    if [ -x ./xlang_asm ] \
+      && perl -e 'alarm 180; exec @ARGV' ./xlang_asm -backend asm -c "$_g05_sli_x" -o "$_g05_sli_o.tmp.o" >/dev/null 2>&1 \
+      && [ -s "$_g05_sli_o.tmp.o" ]; then
+      _g05_sli_ok=1
+    elif [ -x ./xlang ] \
+      && perl -e 'alarm 180; exec @ARGV' ./xlang -backend asm -c "$_g05_sli_x" -o "$_g05_sli_o.tmp.o" >/dev/null 2>&1 \
+      && [ -s "$_g05_sli_o.tmp.o" ]; then
+      _g05_sli_ok=1
+    fi
+    if [ "$_g05_sli_ok" = "1" ]; then
+      if ! nm -m "$_g05_sli_o.tmp.o" 2>/dev/null | grep -v weak | grep -q 'external _glue_emit_struct_type_let_init_elf_c$' \
+        || ! nm "$_g05_sli_o.tmp.o" 2>/dev/null | grep -qE ' T _glue_emit_struct_type_let_init_elf_c$'; then
+        _g05_sli_ok=0
+      fi
+    fi
+    if [ "$_g05_sli_ok" = "1" ]; then
+      for _g05_sli_ban in \
+        pipeline_asm_emit_struct_let_init_elf_c \
+        pipeline_asm_emit_struct_lit_fields_elf_c \
+        pipeline_asm_emit_struct_lit_elf_c
+      do
+        if nm "$_g05_sli_o.tmp.o" 2>/dev/null | grep -qE " T _${_g05_sli_ban}\$"; then
+          echo "g05_relink_env: WARNING struct let-init thin defines banned ${_g05_sli_ban}; not linked" >&2
+          _g05_sli_ok=0
+          break
+        fi
+      done
+    fi
+  fi
+  # The thin's helper calls fa_array_lit_into_rbx and the two simd
+  # inline faces. Those builders sit inside the pabi_weak gate, so
+  # true-cold pure-ld stops on the three undefs. Build the existing
+  # simd .x with ./xlang_asm then ./xlang. The fa symbol lives in
+  # runtime_pipeline_abi_fixed_array_copy_thin.x next to four other T,
+  # including glue_call_arg at offset 0 (Apple ld keeps that atom
+  # strong) and pipeline_asm_emit_return_elf_impl (already in the
+  # mega). Do not link the whole thin. Keep only the one function.
+  # Do not add a second body. A failed dep does not prepend the thin.
+  # PLATFORM: MACOS|DARWIN.
+  _g05_simd_ok=0
+  _g05_fa_ok=0
+  if [ "$_g05_sli_ok" = "1" ]; then
+    if [ -s "$_g05_sli_o.tmp.o" ]; then
+      mv -f "$_g05_sli_o.tmp.o" "$_g05_sli_o"
+    fi
+    _g05_simd_x=src/asm/simd_at_call_inline_a64.x
+    _g05_simd_o=build_asm/selfhost_pabi/simd_at_call_inline.o
+    if [ -s "$_g05_simd_o" ] \
+      && nm -m "$_g05_simd_o" 2>/dev/null | grep -v weak | grep -q 'external _pipeline_asm_simd_try_inline_shuffle_call_elf_c$' \
+      && nm -m "$_g05_simd_o" 2>/dev/null | grep -v weak | grep -q 'external _pipeline_asm_simd_try_inline_select_call_elf_c$' \
+      && nm "$_g05_simd_o" 2>/dev/null | grep -qE ' T _pipeline_asm_simd_try_inline_shuffle_call_elf_c$' \
+      && nm "$_g05_simd_o" 2>/dev/null | grep -qE ' T _pipeline_asm_simd_try_inline_select_call_elf_c$' \
+      && otool -tV -p _pipeline_asm_simd_try_inline_shuffle_call_elf_c "$_g05_simd_o" 2>/dev/null | grep -q 'sub	sp'; then
+      _g05_simd_ok=1
+    elif [ -f "$_g05_simd_x" ] && { [ -x ./xlang_asm ] || [ -x ./xlang ]; }; then
+      mkdir -p build_asm/selfhost_pabi
+      rm -f "$_g05_simd_o.tmp.o"
+      if [ -x ./xlang_asm ] \
+        && perl -e 'alarm 180; exec @ARGV' ./xlang_asm -backend asm -c "$_g05_simd_x" -o "$_g05_simd_o.tmp.o" >/dev/null 2>&1 \
+        && [ -s "$_g05_simd_o.tmp.o" ]; then
+        _g05_simd_ok=1
+      elif [ -x ./xlang ] \
+        && perl -e 'alarm 180; exec @ARGV' ./xlang -backend asm -c "$_g05_simd_x" -o "$_g05_simd_o.tmp.o" >/dev/null 2>&1 \
+        && [ -s "$_g05_simd_o.tmp.o" ]; then
+        _g05_simd_ok=1
+      fi
+      if [ "$_g05_simd_ok" = "1" ]; then
+        if ! nm -m "$_g05_simd_o.tmp.o" 2>/dev/null | grep -v weak | grep -q 'external _pipeline_asm_simd_try_inline_shuffle_call_elf_c$' \
+          || ! nm -m "$_g05_simd_o.tmp.o" 2>/dev/null | grep -v weak | grep -q 'external _pipeline_asm_simd_try_inline_select_call_elf_c$' \
+          || ! nm "$_g05_simd_o.tmp.o" 2>/dev/null | grep -qE ' T _pipeline_asm_simd_try_inline_shuffle_call_elf_c$' \
+          || ! nm "$_g05_simd_o.tmp.o" 2>/dev/null | grep -qE ' T _pipeline_asm_simd_try_inline_select_call_elf_c$' \
+          || ! otool -tV -p _pipeline_asm_simd_try_inline_shuffle_call_elf_c "$_g05_simd_o.tmp.o" 2>/dev/null | grep -q 'sub	sp'; then
+          _g05_simd_ok=0
+          rm -f "$_g05_simd_o.tmp.o"
+        else
+          mv -f "$_g05_simd_o.tmp.o" "$_g05_simd_o"
+        fi
+      fi
+    fi
+    _g05_fa_x=src/runtime_pipeline_abi_fixed_array_copy_thin.x
+    _g05_fa_o=build_asm/selfhost_pabi/fa_array_lit_a64.o
+    _g05_fa_whole=build_asm/selfhost_pabi/fa_array_lit_whole.tmp.o
+    _g05_fa_s=build_asm/selfhost_pabi/fa_array_lit_into_rbx.s
+    if [ -s "$_g05_fa_o" ] \
+      && nm "$_g05_fa_o" 2>/dev/null | grep -qE ' T _fa_array_lit_into_rbx$' \
+      && nm "$_g05_fa_o" 2>/dev/null | grep -qE ' U _pipeline_asm_emit_vector_let_init_elf_c$' \
+      && nm "$_g05_fa_o" 2>/dev/null | grep -qE ' U _glue_copy_large_struct_from_rax_ptr_elf_c$' \
+      && ! nm "$_g05_fa_o" 2>/dev/null | grep -qE ' T _pipeline_asm_emit_return_elf_impl$' \
+      && ! nm "$_g05_fa_o" 2>/dev/null | grep -qE ' T _glue_call_arg_var_use_lea_not_load_elf_c$' \
+      && ! nm "$_g05_fa_o" 2>/dev/null | grep -qE ' T _glue_struct_lit_store_fixed_array_field_elf_c$' \
+      && ! nm "$_g05_fa_o" 2>/dev/null | grep -qE ' T _pipeline_asm_emit_array_lit_flat_elf_c$' \
+      && otool -tV -p _fa_array_lit_into_rbx "$_g05_fa_o" 2>/dev/null | grep -q 'sub	sp'; then
+      _g05_fa_ok=1
+    elif [ -f "$_g05_fa_x" ] && { [ -x ./xlang_asm ] || [ -x ./xlang ]; }; then
+      mkdir -p build_asm/selfhost_pabi
+      rm -f "$_g05_fa_whole"
+      if [ -x ./xlang_asm ] \
+        && perl -e 'alarm 180; exec @ARGV' ./xlang_asm -backend asm -c "$_g05_fa_x" -o "$_g05_fa_whole" >/dev/null 2>&1 \
+        && [ -s "$_g05_fa_whole" ]; then
+        _g05_fa_ok=1
+      elif [ -x ./xlang ] \
+        && perl -e 'alarm 180; exec @ARGV' ./xlang -backend asm -c "$_g05_fa_x" -o "$_g05_fa_whole" >/dev/null 2>&1 \
+        && [ -s "$_g05_fa_whole" ]; then
+        _g05_fa_ok=1
+      fi
+      if [ "$_g05_fa_ok" = "1" ]; then
+        if ! XLANG_G05_FA_WHOLE="$_g05_fa_whole" XLANG_G05_FA_S="$_g05_fa_s" python3 - "$_g05_fa_whole" "$_g05_fa_s" <<'PY'
+import os, pathlib, struct, subprocess, sys
+src = pathlib.Path(os.environ["XLANG_G05_FA_WHOLE"])
+out_s = pathlib.Path(os.environ["XLANG_G05_FA_S"])
+data = src.read_bytes()
+if data[:4] != b"\xcf\xfa\xed\xfe":
+    sys.exit(1)
+ncmds = struct.unpack_from("<I", data, 16)[0]
+off = 32
+text_off = text_size = text_addr = None
+for _ in range(ncmds):
+    cmd, cmdsize = struct.unpack_from("<II", data, off)
+    if cmd == 0x19:
+        nsects = struct.unpack_from("<I", data, off + 64)[0]
+        so = off + 72
+        for _s in range(nsects):
+            sectname = data[so:so + 16].split(b"\0", 1)[0]
+            segname = data[so + 16:so + 32].split(b"\0", 1)[0]
+            addr, size, fileoff = struct.unpack_from("<QQI", data, so + 32)
+            if sectname == b"__text" and segname == b"__TEXT":
+                text_off, text_size, text_addr = fileoff, size, addr
+            so += 80
+    off += cmdsize
+if text_off is None:
+    sys.exit(1)
+nm = subprocess.check_output(["nm", str(src)], text=True)
+syms = []
+for line in nm.splitlines():
+    parts = line.split()
+    if len(parts) == 3 and parts[1] == "T":
+        syms.append((int(parts[0], 16), parts[2]))
+syms.sort()
+fa = [s for s in syms if s[1] == "_fa_array_lit_into_rbx"]
+if not fa:
+    sys.exit(1)
+fa_addr = fa[0][0]
+nxt = [s[0] for s in syms if s[0] > fa_addr]
+end = nxt[0] if nxt else text_addr + text_size
+blob = data[text_off + (fa_addr - text_addr): text_off + (end - text_addr)]
+if len(blob) < 16 or len(blob) % 4 != 0:
+    sys.exit(1)
+rel = subprocess.check_output(["otool", "-rv", str(src)], text=True)
+sites = {}
+for line in rel.splitlines():
+    parts = line.split()
+    if len(parts) < 7:
+        continue
+    try:
+        offv = int(parts[0], 16)
+    except ValueError:
+        continue
+    if fa_addr <= offv < end and parts[4] == "BR26":
+        sites[offv - fa_addr] = parts[-1]
+if len(sites) < 1:
+    sys.exit(1)
+lines = [
+    ".section __TEXT,__text,regular,pure_instructions",
+    ".globl _fa_array_lit_into_rbx",
+    ".p2align 2",
+    "_fa_array_lit_into_rbx:",
+]
+for i in range(0, len(blob), 4):
+    if i in sites:
+        lines.append("\tbl %s" % sites[i])
+    else:
+        word = struct.unpack_from("<I", blob, i)[0]
+        lines.append("\t.inst 0x%08x" % word)
+out_s.write_text("\n".join(lines) + "\n")
+PY
+        then
+          _g05_fa_ok=0
+        fi
+      fi
+      if [ "$_g05_fa_ok" = "1" ] && [ -s "$_g05_fa_s" ]; then
+        _g05_fa_cc=""
+        if command -v clang >/dev/null 2>&1; then
+          _g05_fa_cc=clang
+        elif command -v gcc >/dev/null 2>&1; then
+          _g05_fa_cc=gcc
+        fi
+        if [ -n "$_g05_fa_cc" ] \
+          && "$_g05_fa_cc" -c -arch arm64 -o "$_g05_fa_o.tmp.o" "$_g05_fa_s" >/dev/null 2>&1 \
+          && [ -s "$_g05_fa_o.tmp.o" ] \
+          && nm "$_g05_fa_o.tmp.o" 2>/dev/null | grep -qE ' T _fa_array_lit_into_rbx$' \
+          && nm "$_g05_fa_o.tmp.o" 2>/dev/null | grep -qE ' U _pipeline_asm_emit_vector_let_init_elf_c$' \
+          && ! nm "$_g05_fa_o.tmp.o" 2>/dev/null | grep -qE ' T _pipeline_asm_emit_return_elf_impl$' \
+          && ! nm "$_g05_fa_o.tmp.o" 2>/dev/null | grep -qE ' T _glue_call_arg_var_use_lea_not_load_elf_c$' \
+          && otool -tV -p _fa_array_lit_into_rbx "$_g05_fa_o.tmp.o" 2>/dev/null | grep -q 'sub	sp'; then
+          mv -f "$_g05_fa_o.tmp.o" "$_g05_fa_o"
+        else
+          rm -f "$_g05_fa_o.tmp.o"
+          _g05_fa_ok=0
+        fi
+      else
+        _g05_fa_ok=0
+      fi
+      rm -f "$_g05_fa_whole" "$_g05_fa_s" "$_g05_fa_o.tmp.o"
+    fi
+  fi
+  if [ "$_g05_sli_ok" = "1" ] && [ "$_g05_simd_ok" = "1" ] && [ "$_g05_fa_ok" = "1" ]; then
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _glue_emit_struct_type_let_init_elf_c=$_g05_sli_o"
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_simd_try_inline_shuffle_call_elf_c=$_g05_simd_o"
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_simd_try_inline_select_call_elf_c=$_g05_simd_o"
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS _fa_array_lit_into_rbx=$_g05_fa_o"
+    case " $_PABI_SELFHOST " in
+      *"struct_let_init_a64.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_sli_o $_PABI_SELFHOST" ;;
+    esac
+    case " $_PABI_SELFHOST " in
+      *"simd_at_call_inline.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_simd_o $_PABI_SELFHOST" ;;
+    esac
+    case " $_PABI_SELFHOST " in
+      *"fa_array_lit_a64.o"*) ;;
+      *) _PABI_SELFHOST="$_g05_fa_o $_PABI_SELFHOST" ;;
+    esac
+    echo "g05_relink_env: struct let-init thin (.x; outside pabi_weak gate)" >&2
+    echo "g05_relink_env: simd at-call inline (.x; outside pabi_weak gate)" >&2
+    echo "g05_relink_env: fa_array_lit_into_rbx only (.x extract; outside pabi_weak gate)" >&2
+  else
+    rm -f "$_g05_sli_o.tmp.o"
+    if [ "$_g05_sli_ok" != "1" ]; then
+      echo "g05_relink_env: WARNING struct let-init thin did not build; not linked" >&2
+    else
+      echo "g05_relink_env: WARNING struct let-init deps did not build; thin not linked" >&2
+    fi
+  fi
+  unset _g05_sli_x _g05_sli_o _g05_sli_ok _g05_sli_ban
+  unset _g05_simd_x _g05_simd_o _g05_simd_ok
+  unset _g05_fa_x _g05_fa_o _g05_fa_ok _g05_fa_whole _g05_fa_s _g05_fa_cc
+fi
 # s498 product pure-ld. The host-cc thin is built earlier in this file.
 # The Darwin selfhost block above prepends it only when lea_cold_fwd.o
 # and pabi_weak.o both exist. Tip-cold L4 has no pabi_weak.o, so the
@@ -11206,7 +12968,17 @@ fi
 if [ "$UNAME_S" = "Darwin" ]; then
   _g05_s476_o=build_asm/selfhost_pabi/s476_hole_units_phase1.o
   _g05_s476_c=src/runtime_pipeline_abi_index_eff_addr_scaled_darwin_thin.c
-  if [ -f "$_g05_s476_c" ]; then
+  # The full scaled host-cc (s399) already defines the hole counter.
+  # Linking this phase1 twin beside it is a second strong T.
+  # PLATFORM: MACOS|DARWIN.
+  _g05_s476_from_scaled=0
+  if [ -n "${_G05_S399_IDXSCALE:-}" ] \
+    && nm "${_G05_S399_IDXSCALE%% *}" 2>/dev/null \
+      | grep -qE ' T _s476_index_expr_hole_units_c$'; then
+    _g05_s476_from_scaled=1
+    echo "g05_relink_env: s476 hole counter kept in scaled host-cc object" >&2
+  fi
+  if [ -f "$_g05_s476_c" ] && [ "$_g05_s476_from_scaled" != "1" ]; then
     mkdir -p build_asm/selfhost_pabi
     if [ ! -s "$_g05_s476_o" ] || [ "$_g05_s476_c" -nt "$_g05_s476_o" ]; then
       if ! gcc -c -O2 -DXLANG_PHASE1_S476_ONLY -o "$_g05_s476_o" "$_g05_s476_c"; then
@@ -11241,6 +13013,206 @@ if [ "$UNAME_S" = "Darwin" ]; then
     *) _PABI_SELFHOST="$_g05_es_o $_PABI_SELFHOST" ;;
   esac
   unset _g05_s476_o _g05_s476_c _g05_es_o
+fi
+# const init: the let-order thin is compiled above, but the prepend that
+# puts body_sync_let_order.o on the link sits inside the lea_cold +
+# pabi_weak gate. True-cold deletes pabi_weak.o, so that gate does not
+# run and the egg w1009_body_sync_level stays the strong def. s295 then
+# rewrites the egg's same-TU call to pipeline_asm_emit_expr_elf_c onto
+# the loser, which emits nothing for a non-literal const init.
+# `const B = A + 2` stores the leftover A. The thin already calls the
+# short name. Link that thin and name its five strong defs the keepers.
+# Do not add a second body. Do not edit the .x. Do not unwind s295.
+# PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_bs_o=build_asm/selfhost_pabi/body_sync_let_order.o
+  if [ ! -s "$_g05_bs_o" ]; then
+    echo "g05_relink_env: ERROR Darwin body_sync let-order object missing" >&2
+    exit 1
+  fi
+  # pin-egg keeps w1009 at sub sp,#0x1020 while its slots reach 0x1418
+  # and smash the caller saved depth. Recompile with the product. Its
+  # file-private functions are prefixed pipeline_; keepers call the
+  # unprefixed names. Reject the object when a slot reaches the x19 save.
+  # Cold ./xlang is the bootstrap mega sizer. The thin is linked only
+  # after this -c, and splicing it into the bootstrap here yields a stub
+  # driver. After the rename, lift this function's x19 save above its
+  # highest slot. The thin remains the sizer for the final link. Do not
+  # add a second sizer. PLATFORM: MACOS|DARWIN.
+  if [ -x ./xlang ]; then
+    rm -f "$_g05_bs_o.product.o"
+    if ! ./xlang -backend asm -c src/runtime_pipeline_abi_block_body_sync_let_order_thin.x \
+        -o "$_g05_bs_o.product.o"; then
+      echo "g05_relink_env: ERROR Darwin body_sync product recompile failed" >&2
+      exit 1
+    fi
+    mv -f "$_g05_bs_o.product.o" "$_g05_bs_o"
+    echo "g05_relink_env: body_sync recompiled with product frame pad" >&2
+    _g05_bs_oc=""
+    if command -v llvm-objcopy >/dev/null 2>&1; then
+      _g05_bs_oc=llvm-objcopy
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+      _g05_bs_oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+    elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+      _g05_bs_oc=/usr/local/opt/llvm/bin/llvm-objcopy
+    elif command -v objcopy >/dev/null 2>&1; then
+      _g05_bs_oc=objcopy
+    else
+      echo "g05_relink_env: ERROR Darwin body_sync rename has no objcopy" >&2
+      exit 1
+    fi
+    if ! "$_g05_bs_oc" \
+        --redefine-sym _pipeline_w1009_body_sync_level=_w1009_body_sync_level \
+        --redefine-sym _pipeline_w1009_emit_let=_w1009_emit_let \
+        "$_g05_bs_o"; then
+      echo "g05_relink_env: ERROR Darwin body_sync symbol rename failed" >&2
+      exit 1
+    fi
+    _g05_bs_od=""
+    if command -v llvm-objdump >/dev/null 2>&1; then
+      _g05_bs_od=llvm-objdump
+    elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objdump ]; then
+      _g05_bs_od=/opt/homebrew/opt/llvm/bin/llvm-objdump
+    elif [ -x /usr/local/opt/llvm/bin/llvm-objdump ]; then
+      _g05_bs_od=/usr/local/opt/llvm/bin/llvm-objdump
+    else
+      echo "g05_relink_env: ERROR Darwin body_sync frame check has no llvm-objdump" >&2
+      exit 1
+    fi
+    # Cold bootstrap emits x19 at the 0x1010 request while slots reach
+    # past it. Lift that one save. The thin still wins the final link.
+    # PLATFORM: MACOS|DARWIN.
+    if ! python3 scripts/g05_darwin_body_sync_frame_patch.py "$_g05_bs_o" "$_g05_bs_od"; then
+      echo "g05_relink_env: ERROR Darwin body_sync frame patch failed" >&2
+      exit 1
+    fi
+    if ! "$_g05_bs_od" --disassemble-symbols=_w1009_body_sync_level "$_g05_bs_o" \
+        | python3 -c '
+import sys
+text = sys.stdin.read().splitlines()
+alloc = 0
+x19 = -1
+maxs = -1
+seen_fp = False
+for line in text:
+    if not seen_fp:
+        if "sub\tsp, sp, #" in line:
+            alloc += int(line.split("#")[-1].split()[0].rstrip(","), 0)
+        if "mov\tx29, sp" in line:
+            seen_fp = True
+    if "str\tx19, [sp, #" in line and x19 < 0:
+        x19 = int(line.split("#")[-1].split("]")[0], 0)
+    if "[x29, #" in line or "[x29,#" in line:
+        tok = line.split("#")[-1].split("]")[0]
+        try:
+            v = int(tok, 0)
+        except ValueError:
+            continue
+        if v > maxs:
+            maxs = v
+if x19 < 0 or maxs < 0 or (not seen_fp) or maxs >= x19 or alloc < x19 + 16:
+    sys.stderr.write("body_sync frame alloc=0x%x x19=0x%x max=0x%x\n" % (
+        alloc, x19 if x19 > 0 else 0, maxs if maxs > 0 else 0))
+    sys.exit(1)
+sys.stderr.write("body_sync frame ok alloc=0x%x x19=0x%x max=0x%x\n" % (alloc, x19, maxs))
+'; then
+      echo "g05_relink_env: ERROR Darwin body_sync frame still smashes" >&2
+      exit 1
+    fi
+    unset _g05_bs_oc _g05_bs_od
+  fi
+  if ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' T _w1009_body_sync_level$' \
+    || ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' T _w1009_emit_let$' \
+    || ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' T _pipeline_asm_emit_block_body_sync_elf$' \
+    || ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' T _backend_emit_block_body_sync_elf$' \
+    || ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' T _pipeline_asm_emit_block_prefix_elf$' \
+    || ! nm "$_g05_bs_o" 2>/dev/null | grep -qE ' U _pipeline_asm_emit_expr_elf_c$' \
+    || nm "$_g05_bs_o" 2>/dev/null | grep -q s295_loser; then
+    echo "g05_relink_env: ERROR Darwin body_sync let-order nm gate failed" >&2
+    exit 1
+  fi
+  case " $_PABI_SELFHOST " in
+    *"$_g05_bs_o"*) ;;
+    *) _PABI_SELFHOST="$_g05_bs_o $_PABI_SELFHOST" ;;
+  esac
+  for _g05_bs_sym in \
+    _w1009_body_sync_level \
+    _w1009_emit_let \
+    _pipeline_asm_emit_block_body_sync_elf \
+    _backend_emit_block_body_sync_elf \
+    _pipeline_asm_emit_block_prefix_elf
+  do
+    _G05_LINK_WINNERS="$_G05_LINK_WINNERS ${_g05_bs_sym}=$_g05_bs_o"
+  done
+  echo "g05_relink_env: body_sync let-order thin (.x; outside pabi_weak gate)" >&2
+  unset _g05_bs_o _g05_bs_sym
+fi
+# 10.22: mega compute_frame_size still pads 512. The thin pads
+# max(2048, size/2) so a large body's high slot stays under the arm64
+# x19 save. s295 keeps this object. PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _g05_fs_o=build_asm/selfhost_pabi/compute_frame_size.o
+  if [ ! -s "$_g05_fs_o" ]; then
+    echo "g05_relink_env: ERROR Darwin frame-size thin missing" >&2
+    exit 1
+  fi
+  if ! nm "$_g05_fs_o" 2>/dev/null | grep -qE ' T _pipeline_asm_compute_frame_size_c$'; then
+    echo "g05_relink_env: ERROR Darwin frame-size thin nm gate failed" >&2
+    exit 1
+  fi
+  case " $_PABI_SELFHOST " in
+    *"$_g05_fs_o"*) ;;
+    *) _PABI_SELFHOST="$_g05_fs_o $_PABI_SELFHOST" ;;
+  esac
+  _G05_LINK_WINNERS="$_G05_LINK_WINNERS _pipeline_asm_compute_frame_size_c=$_g05_fs_o"
+  echo "g05_relink_env: frame-size thin (.x; 10.22 pad; outside pabi_weak gate)" >&2
+  unset _g05_fs_o
+fi
+# w2060: the sidecar that builds arm64_param_home_a64.o returns before
+# pin-egg when ./xlang_asm is hidden (probe g05 and L4 step 2). The
+# leftover then copies a >16B formal from the caller's saved frame.
+# Set_i32 length and contains_key read that garbage. Pin-egg builds the
+# byref home and this block names it the keeper. PLATFORM: MACOS|DARWIN.
+if [ "$UNAME_S" = "Darwin" ]; then
+  _ph_o="build_asm/selfhost_pabi/arm64_param_home_a64.o"
+  _ph_sym="_pipeline_asm_emit_param_home_elf_c"
+  _ph_x="src/runtime_pipeline_abi_arm64_param_home_thin.x"
+  if [ ! -x ./xlang_asm ] || [ ! -s "$_ph_o" ]; then
+    _ph_egg="seeds/bootstrap_xlangc.darwin.arm64"
+    [ "$(uname -m 2>/dev/null)" = "x86_64" ] && _ph_egg="seeds/bootstrap_xlangc.darwin.x86_64"
+    if [ ! -x "$_ph_egg" ]; then
+      echo "g05_relink_env: arm64 param home pin-egg missing" >&2
+      exit 1
+    fi
+    mkdir -p build_asm/selfhost_pabi
+    rm -f "$_ph_o" "$_ph_o.tmp.o"
+    if ! XLANG_PREFER_ASM_O=1 "$_ph_egg" -backend asm -c "$_ph_x" \
+        -o "$_ph_o.tmp.o" >/dev/null 2>&1 || [ ! -s "$_ph_o.tmp.o" ]; then
+      rm -f "$_ph_o.tmp.o"
+      echo "g05_relink_env: arm64 param home pin-egg failed" >&2
+      exit 1
+    fi
+    if ! nm -m "$_ph_o.tmp.o" 2>/dev/null | grep -v weak | grep -q "external ${_ph_sym}\$"; then
+      rm -f "$_ph_o.tmp.o"
+      echo "g05_relink_env: arm64 param home lacks strong ${_ph_sym}" >&2
+      exit 1
+    fi
+    mv -f "$_ph_o.tmp.o" "$_ph_o"
+    echo "g05_relink_env: arm64 param home via pin-egg (xlang_asm hidden)" >&2
+  fi
+  if [ ! -s "$_ph_o" ]; then
+    echo "g05_relink_env: ERROR Darwin arm64 param home object missing" >&2
+    exit 1
+  fi
+  case " ${_G05_LINK_WINNERS} " in
+    *"$_ph_sym=$_ph_o"*) ;;
+    *)
+      _G05_LINK_WINNERS="${_G05_LINK_WINNERS} ${_ph_sym}=${_ph_o}"
+      _PABI_SELFHOST="${_ph_o} ${_PABI_SELFHOST}"
+      echo "g05_relink_env: arm64 param home registered (Darwin)" >&2
+      ;;
+  esac
+  unset _ph_o _ph_sym _ph_x _ph_egg
 fi
 # s290: 10.26 emptied overlay vars ("merged into mega") typool typool-assuming
 # the Darwin link object still has those T. typool typool-shown Cap tip
@@ -13324,7 +15296,7 @@ _X_FRONTEND="parser_x.o ${_G05_LEXER_X_O:-lexer_x.o} ${_G05_TYPECK_X_O:-typeck_x
 # s280: emit_eof thin AFTER commit (new T; PE-patch wires typool pos>=len arm).
 # First-wins still applies per-symbol. PLATFORM: WINDOWS Soft Cap order.
 : "${_G05_W280_EMITEOF:=}"
-_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S361_GENTARGS $_G05_S362_BRACKINIT $_G05_S363_LAYOUTX $_G05_S364_MERGE $_G05_S365_RESOLVE $_G05_S366_COLLECT $_G05_S368_CHECKARGS $_G05_S369_EMITFAIL $_G05_S370_FLOATLIT $_G05_S371_SRETWRAP $_G05_S372_METHODBODY $_G05_S373_IMPORTSCAN $_G05_S374_LOADPTR $_G05_S375_NAMEEQ $_G05_S376_PREFIX $_G05_S377_FILLPRE $_G05_S378_FMTLIT $_G05_S379_CALLSYM $_G05_S380_CALLEXP $_G05_S381_CALLARGS $_G05_S382_FOLDRET $_G05_S383_NSTACK $_G05_S384_SPILL $_G05_S385_JMPSKIP $_G05_S386_BINOPADD $_G05_S387_BINOPSUB $_G05_S388_BINOPMUL $_G05_S389_LEFTRAX $_G05_S390_BINOPAND $_G05_S391_BITWISE $_G05_S410_HEAPEQ $_G05_S392_RBXSPILL $_G05_S393_BINOPDIV $_G05_S485_BINOPMOD $_G05_S394_BINOPSHIFT $_G05_S395_EMITCMP $_G05_S396_EMITNEG $_G05_S397_EMITBITNOT $_G05_S398_EMITAS $_G05_S399_IDXSCALE $_G05_S492_IFARM $_G05_S493_SLIT $_G05_S496_FINAL $_G05_S497_STORE $_G05_S460_OVER16 $_G05_S448_METRICS $_G05_S448_LAYSIZE $_G05_S411_BOUNDS $_G05_S412_SLEN $_G05_S414_VARBLK $_G05_S414_ARRLIT $_G05_S415_SCALAR $_G05_S416_COMMON $_G05_S417_RET8 $_G05_S419_IDXCALL $_G05_S572_CONSUME $_G05_S573_MANGLE $_G05_S573_MID $_G05_S574_GENARGS $_G05_S576_NSUF $_G05_S577_GSMANGLE $_G05_S578_CGSUF $_G05_S580_PSUF $_G05_S581_CANON $_G05_S400_STROFF $_G05_S403_PARAMAT $_G05_S404_FIELDINLINE $_G05_S405_FIELDSUM $_G05_S406_VARSUM $_G05_S360_APPENDNAME $_G05_S359_PADDIAG $_G05_S358_GETDEP $_G05_S357_CPPRERUN $_G05_S356_SLINIT $_G05_S356_SLINIT_DEM $_G05_S355_COPYTEXT $_G05_S353_PRECISE $_G05_S350_LIBROOT $_G05_S349_IMPVAL $_G05_S348_CPDIAG $_G05_S347_CPPIPE $_G05_S346_CPOUT $_G05_S345_CPLD $_G05_S344_CPPARSE $_G05_S343_TRYC $_G05_S342_G02F $_G05_S341_AAPCS $_G05_S340_IFSTMT $_G05_S339_SFXLOOP $_G05_S338_LEXINIT $_G05_S337_CPREAD $_G05_S336_RCP $_G05_S335_SNAPLP $_G05_S334_EMITFROM $_G05_S333_FPUTS $_G05_S332_FINISH $_G05_S331_PRERUN $_G05_S330_LOADDEPS $_G05_S329_PARSE $_G05_S328_READPP $_G05_S327_EMITC $_G05_S326_ARGVSCAN $_G05_S325_STDSYS $_G05_S324_SYSMACOS $_G05_S323_SYSLINUX $_G05_S322_PAGEMMAP $_G05_S321_COREMEM $_G05_S320_ASYNCSCH $_G05_S319_STDMAP $_G05_S318_STDSET $_G05_S317_HEAPIMP $_G05_S316_LDISOBJ $_G05_S315_HEAPAPI $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
+_DRIVER_SEED_OBJS="$_G05_W264_HOLDS $_G05_W263_NEEDSPTR $_G05_W262_LOADVAR $_G05_W265_BODYLETS $_G05_W271_ONEFN $_G05_W272_COMMIT $_G05_W280_EMITEOF $_G05_W261_VAROFF $_G05_W260_EXPRREC $_G05_W259_RETURN $_G05_W258_FINALEXPR $_G05_W257_LDKEPT $_G05_W256_MKSTEMP $_G05_W250_HARDDIAG $_G05_W249_REACH $_G05_W247_PEEKIND $_G05_W247_BOUNDSCAN $_G05_W239_CHECKONLY $_G05_W238_ALLOC $_G05_W238_ARGVINIT $_G05_W238_CFGSYNC $_G05_W238_RESOLVECPU $_G05_W237_SKIPWS $_G05_W237_NEXTTOK $_G05_S361_GENTARGS $_G05_S362_BRACKINIT $_G05_S363_LAYOUTX $_G05_S364_MERGE $_G05_S365_RESOLVE $_G05_S366_COLLECT $_G05_S368_CHECKARGS $_G05_S369_EMITFAIL $_G05_S370_FLOATLIT $_G05_S371_SRETWRAP $_G05_S372_METHODBODY $_G05_S373_IMPORTSCAN $_G05_S374_LOADPTR $_G05_S375_NAMEEQ $_G05_S376_PREFIX $_G05_S377_FILLPRE $_G05_S378_FMTLIT $_G05_S379_CALLSYM $_G05_S380_CALLEXP $_G05_S381_CALLARGS $_G05_S382_FOLDRET $_G05_S383_NSTACK $_G05_S384_SPILL $_G05_S385_JMPSKIP $_G05_S386_BINOPADD $_G05_S387_BINOPSUB $_G05_S388_BINOPMUL $_G05_S389_LEFTRAX $_G05_S390_BINOPAND $_G05_S391_BITWISE $_G05_S410_HEAPEQ $_G05_S392_RBXSPILL $_G05_S393_BINOPDIV $_G05_S485_BINOPMOD $_G05_S394_BINOPSHIFT $_G05_S395_EMITCMP $_G05_S396_EMITNEG $_G05_S397_EMITBITNOT $_G05_S398_EMITAS $_G05_S399_IDXSCALE $_G05_S492_IFARM $_G05_S493_SLIT $_G05_S496_FINAL $_G05_S497_STORE $_G05_S460_OVER16 $_G05_S448_METRICS $_G05_S448_LAYSIZE $_G05_S411_BOUNDS $_G05_S412_SLEN $_G05_S414_VARBLK $_G05_S414_ARRLIT $_G05_S415_SCALAR $_G05_S416_COMMON $_G05_S417_RET8 $_G05_S419_IDXCALL $_G05_S572_CONSUME $_G05_S573_MANGLE $_G05_S573_MID $_G05_S574_GENARGS $_G05_S576_NSUF $_G05_S577_GSMANGLE $_G05_S578_CGSUF $_G05_S580_PSUF $_G05_S581_CANON $_G05_S400_STROFF $_G05_S403_PARAMAT $_G05_S404_FIELDINLINE $_G05_S405_FIELDSUM $_G05_S406_VARSUM $_G05_S360_APPENDNAME $_G05_S359_PADDIAG $_G05_S358_GETDEP $_G05_S357_CPPRERUN $_G05_S356_SLINIT $_G05_S356_SLINIT_DEM $_G05_S402_SLAPPEND $_G05_S355_COPYTEXT $_G05_S353_PRECISE $_G05_S350_LIBROOT $_G05_S349_IMPVAL $_G05_S348_CPDIAG $_G05_S347_CPPIPE $_G05_S346_CPOUT $_G05_S345_CPLD $_G05_S344_CPPARSE $_G05_S343_TRYC $_G05_S342_G02F $_G05_S341_AAPCS $_G05_S340_IFSTMT $_G05_LOGNOT_HOSTCC $_G05_LOGOR_HOSTCC $_G05_S339_SFXLOOP $_G05_ASSIGN_HOSTCC $_G05_S338_LEXINIT $_G05_S337_CPREAD $_G05_S336_RCP $_G05_S335_SNAPLP $_G05_S334_EMITFROM $_G05_S333_FPUTS $_G05_S332_FINISH $_G05_S331_PRERUN $_G05_S330_LOADDEPS $_G05_S329_PARSE $_G05_S328_READPP $_G05_S327_EMITC $_G05_S326_ARGVSCAN $_G05_S325_STDSYS $_G05_S324_SYSMACOS $_G05_S323_SYSLINUX $_G05_S322_PAGEMMAP $_G05_S321_COREMEM $_G05_S320_ASYNCSCH $_G05_S319_STDMAP $_G05_S318_STDSET $_G05_S317_HEAPIMP $_G05_S316_LDISOBJ $_G05_S315_HEAPAPI $_G05_S314_STDVEC $_G05_S313_STDNET $_G05_S312_ENVOS $_G05_S311_TIMEOS $_G05_S310_PANICPATH $_G05_S309_FKNEEDS $_G05_S307_PATHCOPY $_G05_S306_SETUO $_G05_S306_ENDSWO $_G05_S306_APPENDI32 $_G05_W236_DIAGAP $_G05_W235_PPDIR $_G05_S305_EMITACC $_G05_S303_EMITORD $_G05_S302_REACHCLR $_G05_S301_WANTEXE $_G05_S300_FVWRAP $_G05_W234_FV_MALLOC $_G05_W234_FILEVIEW $_PABI_WIN_1046_PROVIDERS $_PABI_MODLET_TABLE_BASE $_PABI_MODLET_SEED_SIGNED $_PABI_ADDR_OF_CALL $_PABI_ELF_LAYOUT_64K $_PABI_INDEX_BASE_FIELD $_PABI_SLICE_MODLET $_PABI_RETURN_SRET $_PABI_MODLET_FLOAT_IMM $_PABI_STRUCT_LIT_FIELD $_PABI_F32_DEMOTE $_PABI_ASM_EXPR $_PABI_ASSIGN_VAR $_PABI_MODLET_STRPOOL $_PABI_BINOP_WIDE $_PABI_PARSER_MEGA_ALLOW $_PABI_PARSER_FORCE_STUB $_PABI_PARSER_THIN_DELEGATE $_PABI_ELF_UNDEF_CAP $_PABI_LAYOUT_OFF $_PABI_NAMED_BUILTIN_CAP $_PABI_NAMED_ALIGN $_PABI_NAMED_SIZE $_PABI_WIN_PARAM_HOME $_PABI_TAIL_JMP_OFF $_PABI_CALL_SPILL $_PABI_FRAME_SIZE $_PABI_REENT_NOCAP $_PABI_REENT_SUM $_PABI_SELFHOST $_WIN_ASSIGN_OVERRIDES $_PABI_WPO_THIN $_PABI_WPO_CAP $_PABI_WPO_ALIAS $_PABI_RELOC_TYPED $_PABI_ELF_CTX $_PABI_DATA_LEN $_G05_W233_PARSEARGV $_G05_W231_EMITCTX $_G05_W229_DIAGEX $_G05_W225_POOL $_G05_W224_PARK $_G05_W223_ASG $_G05_W223_FLSZ $_G05_W223_IDX $_G05_W223_MTRIM $_G05_W213_ASSIGN_RHS $_G05_W214_UASB $_G05_W216_ASSIGN_MM $_G05_W217_ENC $_G05_W212_FLAGS $_G05_W211_SKIP_CG $_G05_W211_CALL_ARG $_G05_W211_VAR_OFF $_G05_W211_REGISTER $_PABI_CONST_LIT $_MAIN_LINK_O ${_G05_IO_ABI_O:-src/runtime_io_abi.o} src/runtime_link_abi.o src/runtime_driver_abi.o ${_G05_DIAG_O:-src/runtime_driver_diagnostic.o} src/diag.o $_PANIC_LINK_O $_PABI_SKIP_HEAVY $_PABI_LINK_O $_DRIVER_SEED_RUNTIME_O $_RT_SEED_SLICE_OBJS runtime_process_argv.o src/driver/fmt_check_cmd_driver.o src/driver/target_cpu.o src/asm/simd_enc.o src/asm/simd_loop.o $_LEXER_LINK_O $_AST_LINK_O $_X_FRONTEND $_CODEGEN_CAP_RESIDUAL $_DRIVER_SEED_SUPPORT src/x_seed_bridge.o $_SEED_LINK_COMPAT src/token_typekind_tag_tables.o"
 
 # 最终链接 obj 序（与 make g05-export-relink 一致）
 # ast_gen2.o: in LEGACY mode, append at link END (mirrors Makefile xlang-c LEGACY L2501
@@ -13582,6 +15554,93 @@ case "$UNAME_S" in
     ;;
 esac
 
+# s213 cold: host-cc glue_emit_assign_rhs_elf_c calls the egg body under
+# the renamed symbol. Darwin pure-ld has no multidef, so the egg strong
+# T must leave the short name. Do not rename the host-cc object.
+# Skip when that object does not reference _mega (older twin).
+# PLATFORM: MACOS|DARWIN.
+case "$UNAME_S" in
+  Darwin*)
+    # Phase1 pure-ld (pthin prefer sources this env) links av_assign_*.o
+    # against the short name and does not link the hostcc twin. Rename
+    # only on the product g05 link. PLATFORM: MACOS|DARWIN.
+    if [ "${XLANG_G05_PRODUCT_LINK:-}" = "1" ] \
+      && [ -n "${_G05_W213_ASSIGN_RHS:-}" ] \
+      && [ -s "${_G05_W213_ASSIGN_RHS}" ] \
+      && nm "${_G05_W213_ASSIGN_RHS}" 2>/dev/null \
+        | grep -qE ' U _glue_emit_assign_rhs_elf_c_mega$'; then
+      _oc=""
+      if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
+      elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+        _oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+      elif command -v objcopy >/dev/null 2>&1; then _oc=objcopy
+      fi
+      if [ -n "$_oc" ]; then
+        for _arh_egg in \
+          src/runtime_pipeline_abi.o \
+          build_asm/selfhost_pabi/pabi_weak.o \
+          ${_PABI_LINK_O:-}
+        do
+          [ -n "$_arh_egg" ] && [ -s "$_arh_egg" ] || continue
+          case "$_arh_egg" in
+            *"assign_rhs_elf_hostcc.o"*) continue ;;
+          esac
+          if nm -gU "$_arh_egg" 2>/dev/null \
+            | grep -q ' T _glue_emit_assign_rhs_elf_c$'; then
+            "$_oc" --redefine-sym=_glue_emit_assign_rhs_elf_c=_glue_emit_assign_rhs_elf_c_mega \
+              "$_arh_egg" 2>/dev/null \
+              || { echo "g05_relink_env: redefine assign_rhs egg failed ($_arh_egg)" >&2; exit 1; }
+            echo "g05_relink_env: s213 renamed egg assign_rhs to _mega ($_arh_egg)" >&2
+          fi
+        done
+      else
+        echo "g05_relink_env: ERROR s213 assign_rhs rename needs llvm-objcopy" >&2
+        exit 1
+      fi
+      unset _oc _arh_egg
+    fi
+    # logor/logand host-cc replaces the egg bodies whose emit_expr call
+    # is an s295 stub. Darwin pure-ld has no multidef. Do not rename the
+    # host-cc object. PLATFORM: MACOS|DARWIN.
+    # Same phase1 constraint as s213: the egg short names stay until the
+    # product link, which is the one that pulls in the hostcc twin.
+    # PLATFORM: MACOS|DARWIN.
+    if [ "${XLANG_G05_PRODUCT_LINK:-}" = "1" ] \
+      && [ -n "${_G05_LOGOR_HOSTCC:-}" ] && [ -s "${_G05_LOGOR_HOSTCC}" ]; then
+      _oc=""
+      if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
+      elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then
+        _oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+      elif command -v objcopy >/dev/null 2>&1; then _oc=objcopy
+      fi
+      if [ -n "$_oc" ]; then
+        for _lor_egg in \
+          src/runtime_pipeline_abi.o \
+          build_asm/selfhost_pabi/pabi_weak.o \
+          ${_PABI_LINK_O:-}
+        do
+          [ -n "$_lor_egg" ] && [ -s "$_lor_egg" ] || continue
+          case "$_lor_egg" in
+            *"logor_elf_hostcc.o"*) continue ;;
+          esac
+          for _lor_sym in _pipeline_asm_emit_logor_elf_impl _pipeline_asm_emit_logand_elf_impl; do
+            if nm -gU "$_lor_egg" 2>/dev/null | grep -q " T ${_lor_sym}$"; then
+              "$_oc" --redefine-sym="${_lor_sym}=${_lor_sym}_pabi_stubdead" \
+                "$_lor_egg" 2>/dev/null \
+                || { echo "g05_relink_env: redefine logor egg failed ($_lor_egg $_lor_sym)" >&2; exit 1; }
+              echo "g05_relink_env: logor renamed egg $_lor_sym ($_lor_egg)" >&2
+            fi
+          done
+        done
+      else
+        echo "g05_relink_env: ERROR logor rename needs llvm-objcopy" >&2
+        exit 1
+      fi
+      unset _oc _lor_egg _lor_sym
+    fi
+    ;;
+esac
+
 # knife256 / 10.2: Darwin Cap tip cold — Cap leave assign_field family
 # (ptr/var_root/scalar dispatch) first-wins over assign_field_seed. Seed
 # only covers wide/ptr_base==exactly-16; `p.x=` on `*Point` CG002's and
@@ -13834,11 +15893,13 @@ case "$UNAME_S" in
         _lex_f=build_asm/selfhost_pabi/lexer_x_tip_peel.o
         _demoted=0
         # FixC12k8h: Cap tip Prefer L2 parse. Use this run's lexer_x.o when
-        # its text is in band 165k-185k. A peel under /tmp survives a
-        # true-cold wipe. That stale object has no lexer_write_simple_token,
-        # so the keyword function stays TOKEN_IDENT and parse reports no
-        # functions. Fall back to good_2105/CACHE only when the live object
-        # is outside the band (body_into≈25024 → P010/P014). Then demote
+        # its text is in band 150k-185k. Product tip recompile of lexer.x
+        # is about 0x27584 (161156) and still defines lexer_write_simple_token.
+        # A peel under /tmp survives a true-cold wipe. That stale object has
+        # no lexer_write_simple_token, so the keyword function stays
+        # TOKEN_IDENT and parse reports no functions. Fall back to
+        # good_2105/CACHE only when the live object is outside the band
+        # (body_into≈25024 → P010/P014). Then demote
         # lexer_init on that REF (objcopy or ld -r). PLATFORM: MACOS.
         _oc=""
         if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
@@ -13850,7 +15911,7 @@ case "$UNAME_S" in
         if [ -f lexer_x.o ]; then
           _k8h_pt=$(otool -l lexer_x.o 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
           case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
-          if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
+          if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 150000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
             _k8h_ref=lexer_x.o
             echo "g05_relink_env: FixC12k8h Prefer live lexer_x.o (text $_k8h_pt)" >&2
           fi
@@ -14697,12 +16758,19 @@ for i,(a,n) in enumerate(syms):
       # 10.67 FixC-follow: trait_check_noop_a64.o U-refs skip_hoist; Cap tip
       # soft_prep/reapply globalize local (t) in thin_glue — tip-cold g05 must
       # too or pure-ld undefs _xlang_skip_hoist_default_methods_c.
-      # PLATFORM: MACOS.
+      # The same noop now loads the wave439 stash and calls the scan.
+      # Those two BSS symbols are file-local; globalize or the scan
+      # never sees `function copy<T: Clone>`. PLATFORM: MACOS.
       for _tg in build_asm/selfhost_pabi/parser_asm_thin_glue.nop9b.o parser_asm_thin_glue.o; do
         [ -s "$_tg" ] || continue
         if nm "$_tg" 2>/dev/null | grep -qE ' [tT] _xlang_skip_hoist_default_methods_c$'; then
           "$_oc" --globalize-symbol=_xlang_skip_hoist_default_methods_c "$_tg" 2>/dev/null \
             && echo "g05_relink_env: 10.67 globalized skip_hoist in $_tg" >&2 \
+            || true
+        fi
+        if nm "$_tg" 2>/dev/null | grep -qE ' [bBdD] _g_w439_src_data$'; then
+          "$_oc" --globalize-symbol=_g_w439_src_data --globalize-symbol=_g_w439_src_len "$_tg" 2>/dev/null \
+            && echo "g05_relink_env: globalized g_w439 stash in $_tg" >&2 \
             || true
         fi
       done
@@ -14788,6 +16856,53 @@ for i,(a,n) in enumerate(syms):
         fi
       done < <(nm -gU src/runtime_pipeline_abi_asm_wpo_thin.o 2>/dev/null | awk '/ T /{print $NF}')
       echo "g05_relink_env: note743y.6.21 weaken pabi_weak asm_wpo_* (thin wins)" >&2
+    fi
+    # diag_thin.x diag_report_human calls diag_extract_line and SEGV139 on
+    # an illegal byte (`$`), so the lexer gate never sees L003. The write
+    # overlay prints kind/[code]/msg and skips that extract. Weaken the
+    # thin T symbols so this object first-wins. PLATFORM: MACOS|DARWIN.
+    _l003_s=src/asm/diag_report_human_cap_a64.s
+    _l003_o=build_asm/selfhost_pabi/diag_report_human_cap_a64.o
+    if [ -f "$_l003_s" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if [ ! -s "$_l003_o" ] || [ "$_l003_s" -nt "$_l003_o" ]; then
+        if ! ${CC:-cc} -c -o "$_l003_o" "$_l003_s" 2>/tmp/g05_l003_cc.err; then
+          echo "g05_relink_env: ERROR L003 human overlay assemble failed" >&2
+          cat /tmp/g05_l003_cc.err >&2 || true
+          exit 1
+        fi
+      fi
+      if ! nm -gU "$_l003_o" 2>/dev/null | awk '{print $3}' | grep -qxF '_diag_report_human'; then
+        echo "g05_relink_env: ERROR L003 overlay missing T _diag_report_human" >&2
+        exit 1
+      fi
+      case " $_CAP_TIP_FRONT " in
+        *" diag_report_human_cap_a64.o "*) ;;
+        *)
+          _CAP_TIP_FRONT="$_l003_o $_CAP_TIP_FRONT"
+          echo "g05_relink_env: tip_l4 L003 prepended diag_report_human_cap_a64.o" >&2
+          ;;
+      esac
+      if [ -z "${_oc:-}" ]; then
+        if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
+        elif [ -x /opt/homebrew/opt/llvm/bin/llvm-objcopy ]; then _oc=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+        elif [ -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then _oc=/usr/local/opt/llvm/bin/llvm-objcopy
+        elif command -v objcopy >/dev/null 2>&1; then _oc=objcopy
+        fi
+      fi
+      if [ -n "${_oc:-}" ] && [ -s src/diag.o ]; then
+        for _l003_sym in _diag_report_human _diag_report_with_code _diag_report; do
+          if nm src/diag.o 2>/dev/null | awk '$2=="T" && $3==s{f=1} END{exit f?0:1}' s="$_l003_sym"; then
+            "$_oc" --weaken-symbol="$_l003_sym" src/diag.o 2>/dev/null \
+              && echo "g05_relink_env: tip_l4 L003 weaken src/diag.o $_l003_sym (overlay wins)" >&2 \
+              || true
+          fi
+        done
+      elif [ -z "${_oc:-}" ]; then
+        echo "g05_relink_env: ERROR tip_l4 L003 needs llvm-objcopy to weaken diag" >&2
+        exit 1
+      fi
+      unset _l003_s _l003_o _l003_sym
     fi
     ;;
 esac
@@ -15270,15 +17385,17 @@ G05_OBJS="$_PABI_TIP_PEEL $_CAP_TIP_FRONT $_PABI_M8_RELOC_STUBS $_PABI_WIN_DRIVE
 # FixC12k8h: Cap tip Prefer L2 parse — force the in-band lexer into
 # G05_OBJS even when note743y.6.22 shim path skipped (_G05_LEXER_X_O empty
 # left lexer_x.o linked → body_into≈25024 → P010/P014). Prefer this run's
-# lexer_x.o when its text is in band 165k-185k. An external peel survives
-# a true-cold wipe and can predate lexer_write_simple_token. Fall back to
-# bak/CACHE only when the live object is outside the band. Demote
+# lexer_x.o when its text is in band 150k-185k. Product tip recompile of
+# lexer.x is about 0x27584 (161156) and still defines
+# lexer_write_simple_token. An external peel survives a true-cold wipe
+# and can predate lexer_write_simple_token. Fall back to bak/CACHE only
+# when the live object is outside the band. Demote
 # _lexer_init so shim/front wins. PLATFORM: MACOS.
 _k8h_ref=""
 if [ -f lexer_x.o ]; then
   _k8h_pt=$(otool -l lexer_x.o 2>/dev/null | awk '/sectname __text/{for(i=0;i<8;i++){getline; if($1=="size"){print $2; exit}}}')
   case "$_k8h_pt" in 0x*|0X*) _k8h_pt=$((_k8h_pt)) ;; esac
-  if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 165000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
+  if [ -n "$_k8h_pt" ] && [ "$_k8h_pt" -ge 150000 ] 2>/dev/null && [ "$_k8h_pt" -le 185000 ] 2>/dev/null; then
     _k8h_ref=lexer_x.o
     echo "g05_relink_env: FixC12k8h Prefer live lexer_x.o (text $_k8h_pt)" >&2
   fi

@@ -7689,13 +7689,20 @@ int32_t xlang_generic_func_type_param_index_c(const uint8_t *fn_name, int32_t fn
  * sizeof(ent), cap 16). Zero algorithm besides passing the tables.
  * type_param_index is the P12k historical `_c` (injects g_fn_gp_*).
  * register_pending stays C. Do not merge with bound_check_type_args. */
+/* PLATFORM: MACOS|DARWIN — Apple clang packs two trailing i32 stack
+ * args into one 8-byte slot. The .x into_c reads every stack arg as
+ * its own 8-byte slot and sign-extends the low 32 bits. stride then n
+ * are the packed pair, so n arrived as the next frame's junk and the
+ * trait walk missed Clone.clone. Pass both as int64. bound_n stays
+ * i32 because a pointer follows it and clang already pads that slot.
+ * PLATFORM: SHARED call shape; the pad only matters for the Darwin cc. */
 extern int32_t xlang_generic_bound_method_on_param_into_c(const uint8_t *fn_name, int32_t fn_name_len,
         const uint8_t *tp_name, int32_t tp_name_len, const uint8_t *method_name,
         int32_t method_name_len, int32_t num_args, int32_t *out_ret_kind,
         uint8_t *out_ret_name, int32_t *out_ret_name_len,
         uint8_t *bound_name, int32_t *bound_name_len, uint8_t *bound_trait,
         int32_t *bound_trait_len, int32_t *bound_pos, int32_t bound_n,
-        uint8_t *table, int32_t stride, int32_t n);
+        uint8_t *table, int64_t stride, int64_t n);
 int32_t xlang_generic_bound_method_on_param_c(const uint8_t *fn_name, int32_t fn_name_len,
                                                const uint8_t *tp_name, int32_t tp_name_len,
                                                const uint8_t *method_name, int32_t method_name_len,
@@ -7708,8 +7715,8 @@ int32_t xlang_generic_bound_method_on_param_c(const uint8_t *fn_name, int32_t fn
       (uint8_t *)g_fn_bound_trait, g_fn_bound_trait_len,
       g_fn_bound_pos, g_fn_bound_n,
       (uint8_t *)g_xlang_skip_trait_reg,
-      (int32_t)sizeof(xlang_skip_trait_reg_ent_t),
-      g_xlang_skip_trait_reg_n);
+      (int64_t)sizeof(xlang_skip_trait_reg_ent_t),
+      (int64_t)g_xlang_skip_trait_reg_n);
 }
 #else
 int32_t xlang_generic_bound_method_on_param_c(const uint8_t *fn_name, int32_t fn_name_len,

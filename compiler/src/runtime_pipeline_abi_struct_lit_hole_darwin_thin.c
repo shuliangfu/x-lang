@@ -15,6 +15,8 @@
 #include <stdint.h>
 
 extern int32_t pipeline_expr_kind_ord_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_left_ref_at(void *arena, int32_t expr_ref);
+extern int32_t pipeline_expr_binop_right_ref_at(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_resolved_type_ref(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_struct_lit_num_fields(void *arena, int32_t expr_ref);
 extern int32_t pipeline_expr_struct_lit_init_ref(void *arena, int32_t expr_ref, int32_t fi);
@@ -89,8 +91,14 @@ static int32_t s493_scalar_hole1(void *arena, void *mod, int32_t expr_ref, int32
     int32_t fty;
     int32_t tk;
     int32_t hole;
+    int32_t saw_field;
+    int32_t saw_var;
+    int32_t saw_add;
 
     saw = 0;
+    saw_field = 0;
+    saw_var = 0;
+    saw_add = 0;
     fi = 0;
     while (fi < nf) {
         iref = pipeline_expr_struct_lit_init_ref(arena, expr_ref, fi);
@@ -118,7 +126,44 @@ static int32_t s493_scalar_hole1(void *arena, void *mod, int32_t expr_ref, int32
                 return 0;
             }
             saw = 1;
-        } else if (iko == 3 || iko == 44 || iko == 46 || iko == 47 || iko == 49) {
+        } else if (iko == 44) {
+            /* FIELD init. The egg calls pipeline_asm_emit_expr_elf_rec
+             * in the same TU, which s295 rewrote to the loser, and that
+             * loser returns -1. This twin calls the winner rec. A VAR
+             * next to the field stays here too. Index, array-lit, and
+             * method inits still fall through. PLATFORM: MACOS|DARWIN. */
+            saw_field = 1;
+        } else if (iko == 3) {
+            saw_var = 1;
+        } else if (iko == 4) {
+            /* ADD init. The egg stores the struct address into the
+             * first field, so `pos: end_pos + 1` becomes `&lit`, and
+             * a later add copies the previous field. emit_expr of the
+             * add is the sum. FIELD + CALL stays on the egg: emit_expr
+             * CG002s on that shape. PLATFORM: MACOS|DARWIN. */
+            int32_t add_l;
+            int32_t add_lk;
+            int32_t add_r;
+            int32_t add_rk;
+
+            add_l = pipeline_expr_binop_left_ref_at(arena, iref);
+            add_lk = 0;
+            if (add_l > 0) {
+                add_lk = pipeline_expr_kind_ord_at(arena, add_l);
+            }
+            add_r = 0;
+            add_rk = 0;
+            if (add_lk == 44) {
+                add_r = pipeline_expr_binop_right_ref_at(arena, iref);
+                if (add_r > 0) {
+                    add_rk = pipeline_expr_kind_ord_at(arena, add_r);
+                }
+            }
+            if (add_lk == 44 && add_rk == 48) {
+                return 0;
+            }
+            saw_add = 1;
+        } else if (iko == 46 || iko == 47 || iko == 49) {
             return 0;
         }
         fsz = glue_struct_lit_field_store_sz(arena, expr_ref, fi);
@@ -162,6 +207,17 @@ static int32_t s493_scalar_hole1(void *arena, void *mod, int32_t expr_ref, int32
             saw = 1;
         }
         fi = fi + 1;
+    }
+    /* A FIELD init takes this twin even when no index left a hole.
+     * An ADD init does too: the egg writes the struct address into
+     * that field. A VAR with no FIELD and no ADD stays on the egg,
+     * including a VAR next to a one-hole index.
+     * PLATFORM: MACOS|DARWIN. */
+    if (saw_field != 0 || saw_add != 0) {
+        return 1;
+    }
+    if (saw_var != 0) {
+        return 0;
     }
     return saw;
 }

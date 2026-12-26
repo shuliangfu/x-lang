@@ -195,6 +195,52 @@ function face_format2_u64(buf: *u8, cap: i32, a: u64, b: u64): i32 {
   return n1 + n2;
 }
 
+/**
+ * Write three signed decimals.
+ * @param buf *u8 — destination; caller owns
+ * @param cap i32 — byte capacity of buf
+ * @param a i64 — first value
+ * @param b i64 — second value
+ * @param c i64 — third value
+ * @return i32 — bytes written, or -1 when cap is too small
+ * A second `buf + off` in one function drops the left base reload.
+ * This function has one add; face_format2_i64 has the other.
+ * PLATFORM: SHARED — Darwin arm64 and Linux body of std/fmt/fmt.o.
+ */
+function face_format3_i64(buf: *u8, cap: i32, a: i64, b: i64, c: i64): i32 {
+  let n1: i32 = 0;
+  let nrest: i32 = 0;
+  if (buf == 0) { return 0 - 1; }
+  if (cap <= 0) { return 0 - 1; }
+  n1 = face_i64(buf, cap, a);
+  if (n1 < 0) { return 0 - 1; }
+  nrest = face_format2_i64(buf + n1, cap - n1, b, c);
+  if (nrest < 0) { return 0 - 1; }
+  return n1 + nrest;
+}
+
+/**
+ * Write one signed decimal, then two unsigned decimals.
+ * @param buf *u8 — destination; caller owns
+ * @param cap i32 — byte capacity of buf
+ * @param a i64 — first value
+ * @param b u64 — second value
+ * @param c u64 — third value
+ * @return i32 — bytes written, or -1 when cap is too small
+ * PLATFORM: SHARED — one pointer add here, the pair in face_format2_u64.
+ */
+function face_format3_i64_u64_u64(buf: *u8, cap: i32, a: i64, b: u64, c: u64): i32 {
+  let n1: i32 = 0;
+  let nrest: i32 = 0;
+  if (buf == 0) { return 0 - 1; }
+  if (cap <= 0) { return 0 - 1; }
+  n1 = face_i64(buf, cap, a);
+  if (n1 < 0) { return 0 - 1; }
+  nrest = face_format2_u64(buf + n1, cap - n1, b, c);
+  if (nrest < 0) { return 0 - 1; }
+  return n1 + nrest;
+}
+
 #[no_mangle]
 export function std_fmt_format_i32(x: i32): i32 {
   return x;
@@ -311,18 +357,7 @@ export function std_fmt_format_u8_ptr_i32_i32_i32(buf: *u8, cap: i32, a: i32, b:
 
 #[no_mangle]
 export function std_fmt_format_u8_ptr_i32_i32_i32_i32(buf: *u8, cap: i32, a: i32, b: i32, c: i32): i32 {
-  let n1: i32 = 0;
-  let n2: i32 = 0;
-  let n3: i32 = 0;
-  if (buf == 0) { return 0 - 1; }
-  if (cap <= 0) { return 0 - 1; }
-  n1 = face_i64(buf, cap, a as i64);
-  if (n1 < 0) { return 0 - 1; }
-  n2 = face_i64(buf + n1, cap - n1, b as i64);
-  if (n2 < 0) { return 0 - 1; }
-  n3 = face_i64(buf + n1 + n2, cap - n1 - n2, c as i64);
-  if (n3 < 0) { return 0 - 1; }
-  return n1 + n2 + n3;
+  return face_format3_i64(buf, cap, a as i64, b as i64, c as i64);
 }
 
 #[no_mangle]
@@ -401,18 +436,7 @@ export function std_fmt_format_u8_ptr_i32_i32_usize(buf: *u8, cap: i32, a: i32, 
 
 #[no_mangle]
 export function std_fmt_format_u8_ptr_i32_i32_u32_usize(buf: *u8, cap: i32, a: i32, b: u32, c: usize): i32 {
-  let n1: i32 = 0;
-  let n2: i32 = 0;
-  let n3: i32 = 0;
-  if (buf == 0) { return 0 - 1; }
-  if (cap <= 0) { return 0 - 1; }
-  n1 = face_i64(buf, cap, a as i64);
-  if (n1 < 0) { return 0 - 1; }
-  n2 = face_u64(buf + n1, cap - n1, b as u64);
-  if (n2 < 0) { return 0 - 1; }
-  n3 = face_u64(buf + n1 + n2, cap - n1 - n2, c as u64);
-  if (n3 < 0) { return 0 - 1; }
-  return n1 + n2 + n3;
+  return face_format3_i64_u64_u64(buf, cap, a as i64, b as u64, c as u64);
 }
 
 #[no_mangle]

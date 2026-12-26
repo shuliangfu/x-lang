@@ -135,6 +135,26 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
       done
       unset _fr_o
     fi
+    # s402: host-cc append moves a struct lit's fields when a nested lit
+    # claimed the next slots. Egg T in the mega (and any s295 copy still
+    # on the link) must be weak or Apple ld reports a duplicate.
+    # Same-TU forwarders keep the weak egg; other objects bind the strong
+    # host-cc. PLATFORM: MACOS|DARWIN.
+    if printf '%s' " $OBJS " | grep -Eq '(^|[[:space:]/])struct_lit_append_relocate_hostcc\.o([[:space:]]|$)'; then
+      for _sl_o in $OBJS src/runtime_pipeline_abi.o build_asm/selfhost_pabi/pabi_weak.o; do
+        case "$_sl_o" in
+          *struct_lit_append_relocate_hostcc.o) continue ;;
+        esac
+        [ -s "$_sl_o" ] || continue
+        if nm "$_sl_o" 2>/dev/null | grep -q ' T _pipeline_expr_append_struct_lit_field$'; then
+          "$_g05_oc" --weaken-symbol=_pipeline_expr_append_struct_lit_field \
+            "$_sl_o" 2>/dev/null \
+            && echo "g05_relink_xlang: s402 pre-ld weaken $_sl_o append_struct_lit_field" >&2 \
+            || true
+        fi
+      done
+      unset _sl_o
+    fi
     # 10.60 isol-C: Cap tip fa_array emit_return defers ARRAY_LIT/dest-SLICE to
     # _pipeline_asm_emit_return_elf_impl_prev. Extract egg body as _prev (Darwin).
     # PLATFORM: MACOS Cap tip.

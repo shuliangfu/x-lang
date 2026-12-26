@@ -109,6 +109,13 @@
  * sum used 8. 0 + 0 is 0 and 8 + 0 is 8. Kind 13 (xor)
  * whose both sides leave 16 also leaves 16.
  * The hole-walk cap stays 1024. Do not edit the .x.
+ * s633: a VAR field plus EXPR_AS (kind 54), `r.state + 1 as u64`
+ * and `r.state + 0x9e3779b97f4a7c15 as u64`. The right side
+ * is not an i32 lit, not a VAR, and not a field, so every
+ * arm above misses and the commutative tail returns -1.
+ * Sub already emits this shape with push/pop. A local field
+ * load does not leave a 32-byte hole. i32 field plus a VAR
+ * stays on the clobber arm. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -1173,8 +1180,88 @@ extern int32_t glue_finish_binop_commutative_slow_rax_rbx_elf_c(void *arena, voi
 extern void glue_binop_var_slot_cache_clear(void);
 extern int32_t backend_enc_push_rax_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_pop_rbx_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_pop_rax_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_mov_rax_to_rbx_arch(void *elf_ctx, int32_t ta);
+extern int32_t backend_enc_mul_imm_to_rbx_arch(void *elf_ctx, int32_t imm, int32_t ta);
+extern int32_t backend_enc_rax_plus_rbx_scale1_arch(void *elf_ctx, int32_t ta);
 extern int32_t backend_enc_call_stack_cleanup_arch(void *elf_ctx, int32_t nbytes, int32_t ta);
 extern int32_t s476_index_expr_hole_units_c(void *arena, int32_t expr_ref);
+extern int32_t glue_expr_type_is_ptr_c(void *arena, int32_t expr_ref);
+extern int32_t glue_ptr_expr_pointee_byte_sz_c(void *arena, int32_t ptr_expr_ref);
+
+/* Pointer add when the pointer or the offset is a VAR field.
+ * The egg calls the s295 loser and returns -1. Locals and indexes
+ * return 1 so the egg still emits them. 0 means this arm emitted.
+ * PLATFORM: MACOS|DARWIN. */
+static int32_t s634_ptr_field_add(void *arena, void *elf_ctx, void *ctx,
+                                  int32_t left_ref, int32_t right_ref, int32_t ta) {
+    int32_t lp;
+    int32_t rp;
+    int32_t ptr_ref;
+    int32_t off_ref;
+    int32_t esz;
+    int32_t lit_imm;
+    int32_t scaled;
+    int32_t lit_slot[1];
+
+    lp = glue_expr_type_is_ptr_c(arena, left_ref);
+    rp = glue_expr_type_is_ptr_c(arena, right_ref);
+    if (lp == rp) {
+        return 1;
+    }
+    if (lp != 0) {
+        ptr_ref = left_ref;
+        off_ref = right_ref;
+    } else {
+        ptr_ref = right_ref;
+        off_ref = left_ref;
+    }
+    if (s582_field_of_var(arena, ptr_ref) == 0 &&
+        s582_field_of_var(arena, off_ref) == 0) {
+        return 1;
+    }
+    esz = glue_ptr_expr_pointee_byte_sz_c(arena, ptr_ref);
+    if (esz <= 0) {
+        return -1;
+    }
+    if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, ptr_ref, ctx, ta) != 0) {
+        return -1;
+    }
+    glue_binop_var_slot_cache_invalidate_rax();
+    lit_slot[0] = 0;
+    if (pipeline_asm_cmp_expr_lit_i32_at(arena, off_ref, &lit_slot[0]) != 0) {
+        lit_imm = lit_slot[0];
+        scaled = lit_imm;
+        if (esz != 1) {
+            scaled = lit_imm * esz;
+        }
+        glue_binop_var_slot_cache_invalidate_rbx();
+        if (backend_enc_mov_imm32_to_rbx_arch(elf_ctx, scaled, ta) != 0) {
+            return -1;
+        }
+    } else {
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, off_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_mov_rax_to_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (esz > 1 && backend_enc_mul_imm_to_rbx_arch(elf_ctx, esz, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+    }
+    if (backend_enc_rax_plus_rbx_scale1_arch(elf_ctx, ta) != 0) {
+        return -1;
+    }
+    glue_binop_var_slot_cache_invalidate_rax();
+    return 0;
+}
 
 int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
                                          int32_t right_ref, void *ctx, int32_t ta) {
@@ -1194,6 +1281,16 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
         return 0;
     }
     if (mixed_rc == -1) {
+        return -1;
+    }
+    /* VAR-field pointer add. The egg emits the other operand, then
+     * the field through the s295 loser, and returns -1. Locals and
+     * indexes stay on the egg. PLATFORM: MACOS|DARWIN. */
+    ptr_rc = s634_ptr_field_add(arena, elf_ctx, ctx, left_ref, right_ref, ta);
+    if (ptr_rc == 0) {
+        return 0;
+    }
+    if (ptr_rc == -1) {
         return -1;
     }
     ptr_rc = glue_try_emit_ptr_arith_scaled_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta, 0);
@@ -1513,6 +1610,36 @@ int32_t pipeline_asm_emit_binop_add_elf_c(void *arena, void *elf_ctx, int32_t le
             return -1;
         }
         if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (glue_emit_binop_add_rax_rbx_elf_c(arena, elf_ctx, ctx, left_ref, right_ref, ta) != 0) {
+            return -1;
+        }
+        glue_binop_var_slot_cache_invalidate_rax();
+        return 0;
+    }
+    /* VAR field plus EXPR_AS (kind 54): `r.state + 1 as u64`.
+     * The commutative tail returns -1. Emit like the sub hostcc:
+     * left, push, right, pop into rbx, then the existing add.
+     * Add is commutative, so a cast on the left is the same
+     * sequence. A local field load does not leave a 32-byte hole.
+     * i32 field plus a VAR stays on the clobber arm above.
+     * PLATFORM: MACOS|DARWIN. */
+    if ((s582_field_of_var(arena, left_ref) != 0 &&
+         pipeline_expr_kind_ord_at(arena, right_ref) == 54) ||
+        (s582_field_of_var(arena, right_ref) != 0 &&
+         pipeline_expr_kind_ord_at(arena, left_ref) == 54)) {
+        glue_binop_var_slot_cache_clear();
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, left_ref, ctx, ta) != 0) {
+            return -1;
+        }
+        if (backend_enc_push_rax_arch(elf_ctx, ta) != 0) {
+            return -1;
+        }
+        if (pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx, ta) != 0) {
             return -1;
         }
         if (backend_enc_pop_rbx_arch(elf_ctx, ta) != 0) {
