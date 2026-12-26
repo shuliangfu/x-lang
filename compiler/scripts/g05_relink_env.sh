@@ -8269,6 +8269,39 @@ if [ "$UNAME_S" = "Darwin" ] && [ -z "${_G05_S496_FINAL:-}" ]; then
   unset _g05_s496_c _g05_s496_o
 fi
 
+# s224 cold: the host-cc above sits inside `if [ -x ./xlang_asm ]`.
+# True-cold deletes that binary before this file is sourced, so Linux
+# keeps the weak tip-asm of commit_parked. That body loads the parked
+# bind pointer from an uninitialized slot and SIGSEGVs on
+# `const name = import("path")`. The C twin is the authority.
+# Darwin's cold tip-asm is already a strong T and L2-clean; a second
+# strong T would fail ld. PLATFORM: LINUX.
+if [ "$UNAME_S" = "Linux" ] && [ -z "${_G05_W224_PARK:-}" ]; then
+  _g05_park_c=src/asm/pthin_imports_park_commit_hostcc_thin.c
+  _g05_park_o=build_asm/selfhost_pabi/pthin_imports_park_commit_hostcc.o
+  if [ -f "$_g05_park_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_park_o}.tmp.o" "$_g05_park_c" 2>/tmp/g05_park_cold.err; then
+      if nm "${_g05_park_o}.tmp.o" 2>/dev/null \
+           | grep -qE ' T [_]?parser_asm_collect_imports_park_commit_args$' \
+        && nm "${_g05_park_o}.tmp.o" 2>/dev/null \
+           | grep -qE ' T [_]?parser_asm_collect_imports_commit_parked$'; then
+        mv -f "${_g05_park_o}.tmp.o" "$_g05_park_o"
+        _G05_W224_PARK="$_g05_park_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS parser_asm_collect_imports_park_commit_args=$_G05_W224_PARK"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS parser_asm_collect_imports_commit_parked=$_G05_W224_PARK"
+        echo "g05_relink_env: s224 cold host-cc park/commit twins (.c)" >&2
+      else
+        rm -f "${_g05_park_o}.tmp.o"
+        echo "g05_relink_env: WARNING s224 cold park/commit nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s224 cold park/commit host-cc failed" >&2
+    fi
+  fi
+  unset _g05_park_c _g05_park_o
+fi
+
 # Struct-lit append cold: the host-cc above sits inside
 # `if [ -x ./xlang_asm ]`. True-cold deletes that binary before g05,
 # so Darwin keeps the egg pipeline_expr_append_struct_lit_field, which
