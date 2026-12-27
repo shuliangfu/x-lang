@@ -199,8 +199,22 @@ extern function parser_asm_skip_imports_slice_c(lex: ParserAsmLexLexer, source: 
 extern function parser_asm_skip_imports_slice_c(lex: ParserAsmLexLexer, source: *u8): ParserAsmLexLexer;
 
 /**
- * Call lexer_next_into. Win64 already receives the 16-byte lexer as an
- * address, so the pointer is forwarded. The caller owns every pointer.
+ * Win64 4-arg face. The Nov 5 aside rewrites lexer_next_buf_into and
+ * lexer_next_into, and it aborts on a by-value 16-byte lexer here.
+ * @param out *ParserAsmLexResult — 72-byte result; not null
+ * @param lex *ParserAsmLexLexer — lexer address; not null
+ * @param data *u8 — source bytes; not null
+ * @param len i32 — byte length; negative becomes 0 at the call
+ * @return void
+ * PLATFORM: WINDOWS x64. Body: lex_next_buf_into_peel_win64.s.
+ */
+#[cfg(target_os = "windows")]
+extern function parser_asm_lex_peel_win64(out: *ParserAsmLexResult, lex: *ParserAsmLexLexer, data: *u8, len: i32): void;
+
+/**
+ * Call the 4-arg lexer through parser_asm_lex_peel_win64. Win64 already
+ * receives the 16-byte lexer as an address, so the pointer is forwarded.
+ * The length stays. The caller owns every pointer.
  * @param out *ParserAsmLexResult — 72-byte result; not null
  * @param lex *ParserAsmLexLexer — lexer to copy in; not null
  * @param data *u8 — source slice; not null
@@ -210,7 +224,7 @@ extern function parser_asm_skip_imports_slice_c(lex: ParserAsmLexLexer, source: 
 #[cfg(target_os = "windows")]
 function parser_asm_lex_bridge_next(out: *ParserAsmLexResult, lex: *ParserAsmLexLexer, data: *u8): void {
   unsafe {
-    // Peel opaque fat → buf_into (same smash as SysV if passed as u8[]).
+    // Peel opaque fat → pointer + length (same smash as SysV if passed as u8[]).
     // PLATFORM: WINDOWS x64.
     let s: *ParserAsmLexSlice = data as *ParserAsmLexSlice;
     let d: *u8 = s.data;
@@ -229,7 +243,10 @@ function parser_asm_lex_bridge_next(out: *ParserAsmLexResult, lex: *ParserAsmLex
     if (n < 0) {
       n = 0;
     }
-    lexer_next_buf_into(out, *lex, d, n);
+    // Fresh name: the aside rewrites buf_into and lexer_next_into.
+    // lex is already the Win64 address. n is the byte length.
+    // PLATFORM: WINDOWS x64.
+    parser_asm_lex_peel_win64(out, lex, d, n);
   }
 }
 
