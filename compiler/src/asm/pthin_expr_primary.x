@@ -2200,6 +2200,10 @@ export function parser_asm_parse_anonymous_struct_lit_x_into_c(arena: *u8, lex_i
 #[no_mangle]
 export function parser_asm_finish_struct_lit_from_type_ident_x_into_c(arena: *u8, lit_ref: i32, lex_inout: *u8, source: *u8, name_buf: *u8, out_ok: *i32, out_expr_ref: *i32): i32 {
   let tlen: i32 = 0;
+  // Nov 5 tip -E fuses the call args `lit_ref, 0.0` into `lit_r0.000000`.
+  // A local keeps the third argument. Value stays 0.
+  // PLATFORM: WINDOWS tip; SHARED value.
+  let fzero: f64 = 0.0;
   if (arena == 0 as *u8 || lex_inout == 0 as *u8 || source == 0 as *u8 || name_buf == 0 as *u8 || out_ok == 0 as *i32 || out_expr_ref == 0 as *i32 || lit_ref == 0) {
     return 0;
   }
@@ -2216,7 +2220,7 @@ export function parser_asm_finish_struct_lit_from_type_ident_x_into_c(arena: *u8
     pipeline_expr_set_struct_lit_finish_c(arena, lit_ref, name_buf, tlen);
     pipeline_expr_set_line_col(arena, lit_ref, 0, 0);
     pipeline_expr_set_int_val(arena, lit_ref, 0);
-    pipeline_expr_set_float_val(arena, lit_ref, 0.0);
+    pipeline_expr_set_float_val(arena, lit_ref, fzero);
     if (parser_asm_parse_struct_lit_fields_x_into_c(arena, lit_ref, lex_inout, source, out_ok, out_expr_ref) == 0 || out_ok[0] == 0) {
       out_ok[0] = 0;
       out_expr_ref[0] = 0;

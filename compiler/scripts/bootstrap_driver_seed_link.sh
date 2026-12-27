@@ -406,6 +406,80 @@ case "$(uname -s 2>/dev/null)" in
     ;;
 esac
 
+# PLATFORM: WINDOWS — runtime_asm_io_stubs.x linux cfg still emits a
+# reference to glibc __errno_location under the Nov 5 tip. MinGW has
+# _errno, not that symbol. Define it only when the stubs object asks.
+# Do not link the Linux nostdlib stub (different errno cell).
+_WIN_ERRNO_O=build_asm/selfhost_pabi/win_errno_location.o
+_WIN_ERRNO_C=build_asm/selfhost_pabi/win_errno_location.c
+case "$(uname -s 2>/dev/null)" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    _need_errno=0
+    for _eo in $SEED_LINK_OBJS; do
+      [ -s "$_eo" ] || continue
+      if nm -u "$_eo" 2>/dev/null | awk '{print $NF}' | grep -qx '__errno_location'; then
+        _need_errno=1
+        break
+      fi
+    done
+    if [ "$_need_errno" = "1" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      cat >"$_WIN_ERRNO_C" <<'EOF_ERRNO'
+/* phase1: MinGW errno cell for a leftover __errno_location ref.
+ * PLATFORM: WINDOWS. */
+extern int *_errno(void);
+int *__errno_location(void) { return _errno(); }
+EOF_ERRNO
+      if ${CC:-gcc} -c -O2 -o "$_WIN_ERRNO_O" "$_WIN_ERRNO_C" 2>/tmp/phase1_errno.err \
+        && nm "$_WIN_ERRNO_O" 2>/dev/null | grep -E ' T [_]?__errno_location$'; then
+        case " $SEED_LINK_OBJS " in
+          *" $_WIN_ERRNO_O "*) ;;
+          *)
+            SEED_LINK_OBJS="$_WIN_ERRNO_O $SEED_LINK_OBJS"
+            note "phase1 prepended win_errno_location.o (__errno_location)"
+            ;;
+        esac
+      else
+        note "phase1 win errno shim failed (see /tmp/phase1_errno.err)"
+      fi
+    fi
+    ;;
+esac
+
+# PLATFORM: WINDOWS — seeds/runtime_link_abi.from_x.c calls
+# driver_asm_tmp_path_kept. The body lives in the s256 thin, which g05
+# links later. Phase1 must link that same thin or ld stops. First on the
+# line so --allow-multiple-definition keeps this mkstemp.
+_WIN_KEPT_C=src/runtime_driver_abi_mkstemp_path_keep_thin.c
+_WIN_KEPT_O=build_asm/selfhost_pabi/mkstemp_path_keep_hostcc.o
+case "$(uname -s 2>/dev/null)" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    _need_kept=0
+    for _ko in $SEED_LINK_OBJS; do
+      [ -s "$_ko" ] || continue
+      if nm -u "$_ko" 2>/dev/null | awk '{print $NF}' | grep -qx 'driver_asm_tmp_path_kept'; then
+        _need_kept=1
+        break
+      fi
+    done
+    if [ "$_need_kept" = "1" ] && [ -f "$_WIN_KEPT_C" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if ${CC:-gcc} -c -O2 -o "$_WIN_KEPT_O" "$_WIN_KEPT_C" 2>/tmp/phase1_kept.err \
+        && nm "$_WIN_KEPT_O" 2>/dev/null | grep -E ' T [_]?driver_asm_tmp_path_kept$'; then
+        case " $SEED_LINK_OBJS " in
+          *" $_WIN_KEPT_O "*|*" mkstemp_path_keep_hostcc.o "*) ;;
+          *)
+            SEED_LINK_OBJS="$_WIN_KEPT_O $SEED_LINK_OBJS"
+            note "phase1 prepended mkstemp_path_keep_hostcc.o (driver_asm_tmp_path_kept)"
+            ;;
+        esac
+      else
+        note "phase1 mkstemp kept thin failed (see /tmp/phase1_kept.err)"
+      fi
+    fi
+    ;;
+esac
+
 # 10.67 FixC-follow: Cap tip Darwin phase1 pure-ld misses
 # glue_emit_assign_rhs_to_rax_elf_c / var_finish / var_store / var_try_let_elf_c
 # referenced from pipeline_struct_lit_store_match_bind_field in hybrid pabi.
