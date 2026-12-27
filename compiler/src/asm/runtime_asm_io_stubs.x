@@ -418,9 +418,12 @@ export function io_read(fd: i32, buf: *u8, count: usize, timeout_ms: u32): i64 {
 // ---- read_ptr single buffer (G.7) ----
 
 let g_rais_read_ptr_buf: u8[4096] = [];
-let g_rais_read_ptr_len: i32[1] = [0];
-let g_rais_read_ptr_gen: u64[1] = [0];
-let g_rais_read_ptr_backend: i32[1] = [0];
+// Empty brackets, not `[0]`. The Windows tip egg CG002s on a global
+// one-element `[0]` initializer. `= []` is the same zero fill.
+// PLATFORM: SHARED
+let g_rais_read_ptr_len: i32[1] = [];
+let g_rais_read_ptr_gen: u64[1] = [];
+let g_rais_read_ptr_backend: i32[1] = [];
 
 /** Zero-copy read into the single buffer.
  * Error (r < 0) returns null. EOF (r == 0) returns the buffer with length 0
@@ -1063,14 +1066,21 @@ struct RaisReadPtrView {
 /**
  * io.ptr_view: pack the last read_ptr / len / gen. The 24B result goes back
  * through the caller's sret buffer (x8 / rdi) since w1521 (10.57); the old
- * Linux explicit-out spelling is gone. PLATFORM: SHARED
+ * Linux explicit-out spelling is gone. Field stores, not an aggregate
+ * literal: the Windows tip egg rejects `RaisReadPtrView { ... }` with
+ * XT001 check_block, and `return v` is still that sret copy.
+ * PLATFORM: SHARED
  */
 #[no_mangle]
 export function std_io_ptr_view(handle: usize, timeout_ms: u32): RaisReadPtrView {
   let p: *u8 = io_read_ptr(handle as u32, timeout_ms);
   let n: i32 = io_read_ptr_len();
   let g: u64 = g_rais_read_ptr_gen[0];
-  let v: RaisReadPtrView = RaisReadPtrView { ptr: p, length: n, pad0: 0, gen: g };
+  let v: RaisReadPtrView;
+  v.ptr = p;
+  v.length = n;
+  v.pad0 = 0;
+  v.gen = g;
   return v;
 }
 
@@ -1105,7 +1115,11 @@ export function std_io_stdin_ptr_view(): RaisReadPtrView {
   let p: *u8 = io_read_ptr(0, 0);
   let n: i32 = io_read_ptr_len();
   let g: u64 = g_rais_read_ptr_gen[0];
-  let v: RaisReadPtrView = RaisReadPtrView { ptr: p, length: n, pad0: 0, gen: g };
+  let v: RaisReadPtrView;
+  v.ptr = p;
+  v.length = n;
+  v.pad0 = 0;
+  v.gen = g;
   return v;
 }
 
