@@ -1023,6 +1023,8 @@ void labi_win_ld_append_head(char *bufs, int cap, const char **argv, int *la, in
   for (i = 0; i < sizeof slots / sizeof slots[0]; i++)
     labi_win_ld_push(argv, la, max_la, labi_win_ld_slot(bufs, cap, slots[i]));
 }
+/* PLATFORM: WINDOWS — user-link shim. Push the returned path before -l. */
+extern const char *xlang_win_errno_location_o_path(void);
 void labi_win_ld_append_tail(char *bufs, int cap, const char **argv, int *la, int max_la) {
   static const char *const libs[] = {"-lmingw32", "-lgcc", "-lmingwex", "-lmsvcrt", "-lkernel32",
                                      "-lpthread", "-ladvapi32", "-lshell32", "-luser32", "-lkernel32",
@@ -1032,6 +1034,8 @@ void labi_win_ld_append_tail(char *bufs, int cap, const char **argv, int *la, in
                                      /* PLATFORM: WINDOWS — co-emitted win32/net U WSAStartup. */
                                      "-lws2_32"};
   size_t i;
+  /* PLATFORM: WINDOWS — __errno_location before -lmingw32 so _errno binds. */
+  labi_win_ld_push(argv, la, max_la, xlang_win_errno_location_o_path());
   for (i = 0; i < sizeof libs / sizeof libs[0]; i++)
     labi_win_ld_push(argv, la, max_la, libs[i]);
   labi_win_ld_push(argv, la, max_la, labi_win_ld_slot(bufs, cap, 4));
