@@ -8387,17 +8387,17 @@ if [ "$UNAME_S" = "Linux" ] && [ -z "${_G05_MB_LINUX:-}" ]; then
     mkdir -p build_asm/selfhost_pabi
     if gcc -c -O2 -o "${_g05_mb_o}.tmp.o" "$_g05_mb_c" 2>/tmp/g05_mb_linux.err; then
       if nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' T [_]?backend_call_dispatch_w1521_emit_method_body$' \
+           | grep -qE ' T [_]?w1521_emit_method_body$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' T [_]?backend_call_dispatch_w1521_emit_var_self_zero_arg$' \
+           | grep -qE ' T [_]?w1521_emit_var_self_zero_arg$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' U [_]?backend_call_dispatch_w1521_emit_method_early$' \
+           | grep -qE ' U [_]?w1521_emit_method_early$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' U [_]?backend_call_dispatch_w1521_try_emit_method_field_fn$' \
+           | grep -qE ' U [_]?w1521_try_emit_method_field_fn$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' U [_]?backend_call_dispatch_w1521_try_emit_import_method$' \
+           | grep -qE ' U [_]?w1521_try_emit_import_method$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
-           | grep -qE ' U [_]?backend_call_dispatch_w1521_emit_method_body_tail$' \
+           | grep -qE ' U [_]?w1521_emit_method_body_tail$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
            | grep -qE ' U [_]?glue_call_arg_resolve_var_stack_off_elf_c$' \
         && nm "${_g05_mb_o}.tmp.o" 2>/dev/null \
@@ -8406,8 +8406,8 @@ if [ "$UNAME_S" = "Linux" ] && [ -z "${_G05_MB_LINUX:-}" ]; then
            | grep -qE ' U [_]?backend_enc_mov_rax_to_arg_reg_arch$'; then
         mv -f "${_g05_mb_o}.tmp.o" "$_g05_mb_o"
         _G05_MB_LINUX="$_g05_mb_o"
-        _G05_LINK_WINNERS="$_G05_LINK_WINNERS backend_call_dispatch_w1521_emit_method_body=$_G05_MB_LINUX"
-        _G05_LINK_WINNERS="$_G05_LINK_WINNERS backend_call_dispatch_w1521_emit_var_self_zero_arg=$_G05_MB_LINUX"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS w1521_emit_method_body=$_G05_MB_LINUX"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS w1521_emit_var_self_zero_arg=$_G05_MB_LINUX"
         echo "g05_relink_env: method body cold host-cc var-self Linux (.c)" >&2
       else
         rm -f "${_g05_mb_o}.tmp.o"

@@ -7,31 +7,33 @@
  * rbp slot (p at 0x20, q at 0x50). Do not host-cc the tail. Do not add
  * a second emit path. Darwin s372 stays Apple-only and does not call
  * this helper. ta other than 0 returns 0 so ARM64 keeps its tail.
+ * Linux self-host emits these as the short names w1521_*. The Darwin
+ * twin keeps the backend_call_dispatch_ prefix. Do not rename that twin.
  * PLATFORM: LINUX — first-wins. True-cold has no ./xlang_asm. */
 #include <stdint.h>
 
 #if defined(__linux__)
 
-int32_t backend_call_dispatch_w1521_emit_method_early(
+int32_t w1521_emit_method_early(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta);
-int32_t backend_call_dispatch_w1521_try_emit_method_field_fn(
+int32_t w1521_try_emit_method_field_fn(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta);
-int32_t backend_call_dispatch_w1521_try_emit_import_method(
+int32_t w1521_try_emit_import_method(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta);
-int32_t backend_call_dispatch_w1521_emit_method_body_tail(
+int32_t w1521_emit_method_body_tail(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta);
-int32_t backend_call_dispatch_w1521_method_base_kind_is_var(
+int32_t w1521_method_base_kind_is_var(
     uint8_t *arena, int32_t expr_ref);
-int32_t backend_call_dispatch_w1521_method_dep_is_dyn(
+int32_t w1521_method_dep_is_dyn(
     uint8_t *arena, int32_t expr_ref);
-int32_t backend_call_dispatch_w1521_method_rfn(
+int32_t w1521_method_rfn(
     uint8_t *arena, int32_t expr_ref);
-uint8_t *backend_call_dispatch_w1521_method_mod_ref(uint8_t *ctx);
-int32_t backend_call_dispatch_w1521_method_base_ref(
+uint8_t *w1521_method_mod_ref(uint8_t *ctx);
+int32_t w1521_method_base_ref(
     uint8_t *arena, int32_t expr_ref);
 int32_t pipeline_expr_method_call_num_args_at(uint8_t *arena, int32_t expr_ref);
 int32_t pipeline_expr_call_resolved_dep_index_at(uint8_t *arena, int32_t call);
@@ -52,7 +54,7 @@ int32_t glue_asm_enc_call_redirected(
 int32_t glue_asm_harvest_call_ret_to_gpr_c(
     uint8_t *arena, uint8_t *elf_ctx, int32_t call_expr_ref, int32_t ta);
 
-int32_t backend_call_dispatch_w1521_emit_var_self_zero_arg(
+int32_t w1521_emit_var_self_zero_arg(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta) {
   int32_t nargs;
@@ -79,13 +81,13 @@ int32_t backend_call_dispatch_w1521_emit_var_self_zero_arg(
   if (nargs != 0) {
     return 0;
   }
-  if (backend_call_dispatch_w1521_method_base_kind_is_var(arena, expr_ref) == 0) {
+  if (w1521_method_base_kind_is_var(arena, expr_ref) == 0) {
     return 0;
   }
-  if (backend_call_dispatch_w1521_method_dep_is_dyn(arena, expr_ref) != 0) {
+  if (w1521_method_dep_is_dyn(arena, expr_ref) != 0) {
     return 0;
   }
-  r_fn = backend_call_dispatch_w1521_method_rfn(arena, expr_ref);
+  r_fn = w1521_method_rfn(arena, expr_ref);
   if (r_fn < 0) {
     return 0;
   }
@@ -93,7 +95,7 @@ int32_t backend_call_dispatch_w1521_emit_var_self_zero_arg(
   if (r_dep >= 0) {
     return 0;
   }
-  mod_ref = backend_call_dispatch_w1521_method_mod_ref(ctx);
+  mod_ref = w1521_method_mod_ref(ctx);
   if (mod_ref == 0) {
     return 0;
   }
@@ -109,7 +111,7 @@ int32_t backend_call_dispatch_w1521_emit_var_self_zero_arg(
   if (pipeline_type_kind_ord_at(arena, p0) == 9) {
     return 0;
   }
-  base = backend_call_dispatch_w1521_method_base_ref(arena, expr_ref);
+  base = w1521_method_base_ref(arena, expr_ref);
   if (base <= 0) {
     return 0;
   }
@@ -147,7 +149,7 @@ int32_t backend_call_dispatch_w1521_emit_var_self_zero_arg(
   return 1;
 }
 
-int32_t backend_call_dispatch_w1521_emit_method_body(
+int32_t w1521_emit_method_body(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx,
     int32_t ta) {
   int32_t st;
@@ -155,7 +157,7 @@ int32_t backend_call_dispatch_w1521_emit_method_body(
   if (arena == 0 || elf_ctx == 0 || ctx == 0) {
     return -1;
   }
-  st = backend_call_dispatch_w1521_emit_method_early(
+  st = w1521_emit_method_early(
       arena, elf_ctx, expr_ref, ctx, ta);
   if (st < 0) {
     return -1;
@@ -163,7 +165,7 @@ int32_t backend_call_dispatch_w1521_emit_method_body(
   if (st > 0) {
     return 0;
   }
-  st = backend_call_dispatch_w1521_try_emit_method_field_fn(
+  st = w1521_try_emit_method_field_fn(
       arena, elf_ctx, expr_ref, ctx, ta);
   if (st < 0) {
     return -1;
@@ -171,7 +173,7 @@ int32_t backend_call_dispatch_w1521_emit_method_body(
   if (st > 0) {
     return 0;
   }
-  st = backend_call_dispatch_w1521_try_emit_import_method(
+  st = w1521_try_emit_import_method(
       arena, elf_ctx, expr_ref, ctx, ta);
   if (st < 0) {
     return -1;
@@ -179,7 +181,7 @@ int32_t backend_call_dispatch_w1521_emit_method_body(
   if (st > 0) {
     return 0;
   }
-  st = backend_call_dispatch_w1521_emit_var_self_zero_arg(
+  st = w1521_emit_var_self_zero_arg(
       arena, elf_ctx, expr_ref, ctx, ta);
   if (st < 0) {
     return -1;
@@ -187,7 +189,7 @@ int32_t backend_call_dispatch_w1521_emit_method_body(
   if (st > 0) {
     return 0;
   }
-  return backend_call_dispatch_w1521_emit_method_body_tail(
+  return w1521_emit_method_body_tail(
       arena, elf_ctx, expr_ref, ctx, ta);
 }
 
