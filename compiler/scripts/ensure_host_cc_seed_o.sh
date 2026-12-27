@@ -309,6 +309,53 @@
 #       R3 PREFER thin (try-r3-prefer) + thin_glue/glue-standalone seed-map +
 #       R2 panic/typeck_f64/crt0 (not physical delete · not pure-ld).
 
+# tip_l4 Win: tip_aside / old egg keep both #[cfg(windows)] and
+# #[cfg(not(windows))] twins and then P012 on nested lets. Strip
+# not-windows cfg bodies into a temp .x before -c. Defined here, before
+# the catalog load, so `strip-not-windows-cfg SRC DST` returns without
+# parsing mk. g05 w1522 is the caller. The dst basename must stay
+# backend_x86_64_enc_c.x or the egg prefixes the doc anchor.
+# PLATFORM: WINDOWS.
+x_strip_not_windows_cfg() {
+  local src="${1:-}" dst="${2:-}"
+  [ -n "$src" ] && [ -f "$src" ] && [ -n "$dst" ] || return 1
+  # tip_l4 Win tip_aside: drop non-Windows cfg twins (not(windows) / macos /
+  # linux / darwin) plus following attrs + one export/extern body. Keeps
+  # Windows-only bodies so nested lets are not P012-duplicated. PLATFORM: WINDOWS.
+  awk '
+    BEGIN { skip=0; depth=0; started=0 }
+    function is_non_win_cfg(s) {
+      return (s ~ /#\[cfg\(not\(target_os = "windows"\)\)\]/ ||
+              s ~ /#\[cfg\(target_os = "macos"\)\]/ ||
+              s ~ /#\[cfg\(target_os = "darwin"\)\]/ ||
+              s ~ /#\[cfg\(target_os = "linux"\)\]/)
+    }
+    skip==0 && is_non_win_cfg($0) {
+      skip=1; depth=0; started=0; next
+    }
+    skip==1 {
+      if ($0 ~ /^#\[/) next
+      if ($0 ~ /export function/ || $0 ~ /export extern/ || $0 ~ /^function / || $0 ~ /^extern /) started=1
+      # one-line extern decl
+      if (started && $0 ~ /extern/ && $0 !~ /[{]/ && $0 ~ /;/) {
+        skip=0; started=0; depth=0; next
+      }
+      # BusyBox awk: /{/ is invalid; use character class.
+      depth += gsub(/[{]/, "{") - gsub(/[}]/, "}")
+      if (started && depth <= 0) { skip=0; started=0; depth=0 }
+      next
+    }
+    { print }
+  ' "$src" > "$dst" || return 1
+  [ -s "$dst" ] || return 1
+  return 0
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = "strip-not-windows-cfg" ]; then
+  x_strip_not_windows_cfg "${2:-}" "${3:-}"
+  exit $?
+fi
+
 set -euo pipefail
 _ENSURE_HOST_CC_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 cd "$_ENSURE_HOST_CC_DIR/.."
@@ -6352,43 +6399,9 @@ uasb_pure_any() {
 }
 
 
-# tip_l4 Win: tip_aside / old egg keep both #[cfg(windows)] and
-# #[cfg(not(windows))] twins and then P012 on nested lets. Strip
-# not-windows cfg bodies into a temp .x before -c. PLATFORM: WINDOWS.
-x_strip_not_windows_cfg() {
-  local src="${1:-}" dst="${2:-}"
-  [ -n "$src" ] && [ -f "$src" ] && [ -n "$dst" ] || return 1
-  # tip_l4 Win tip_aside: drop non-Windows cfg twins (not(windows) / macos /
-  # linux / darwin) plus following attrs + one export/extern body. Keeps
-  # Windows-only bodies so nested lets are not P012-duplicated. PLATFORM: WINDOWS.
-  awk '
-    BEGIN { skip=0; depth=0; started=0 }
-    function is_non_win_cfg(s) {
-      return (s ~ /#\[cfg\(not\(target_os = "windows"\)\)\]/ ||
-              s ~ /#\[cfg\(target_os = "macos"\)\]/ ||
-              s ~ /#\[cfg\(target_os = "darwin"\)\]/ ||
-              s ~ /#\[cfg\(target_os = "linux"\)\]/)
-    }
-    skip==0 && is_non_win_cfg($0) {
-      skip=1; depth=0; started=0; next
-    }
-    skip==1 {
-      if ($0 ~ /^#\[/) next
-      if ($0 ~ /export function/ || $0 ~ /export extern/ || $0 ~ /^function / || $0 ~ /^extern /) started=1
-      # one-line extern decl
-      if (started && $0 ~ /extern/ && $0 !~ /[{]/ && $0 ~ /;/) {
-        skip=0; started=0; depth=0; next
-      }
-      # BusyBox awk: /{/ is invalid; use character class.
-      depth += gsub(/[{]/, "{") - gsub(/[}]/, "}")
-      if (started && depth <= 0) { skip=0; started=0; depth=0 }
-      next
-    }
-    { print }
-  ' "$src" > "$dst" || return 1
-  [ -s "$dst" ] || return 1
-  return 0
-}
+# x_strip_not_windows_cfg lives above `set -euo` so the
+# strip-not-windows-cfg mode returns before the catalog load.
+# PLATFORM: WINDOWS.
 
 ensure_deleted_seed_leaf_pure() {
   local o="$1"

@@ -1730,6 +1730,27 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
       _xenc_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_xenc_os" in MINGW*|MSYS*|CYGWIN*) _xenc_os=Windows ;; esac
       _xenc_done=0
+      _xenc_src="$_xenc_x"
+      _xenc_strip_dir=""
+      # Nov 5 egg parses both cfg twins and P012s on the second let b0.
+      # Compile the existing x_strip_not_windows_cfg view. The temp basename
+      # stays backend_x86_64_enc_c.x so the doc anchor stays unprefixed.
+      # Darwin and Linux keep the raw file. No host-cc.
+      # PLATFORM: WINDOWS.
+      if [ "$_xenc_os" = "Windows" ]; then
+        _xenc_strip_dir="$(mktemp -d "${TMPDIR:-/tmp}/xenc_win.XXXXXX")" || _xenc_strip_dir=""
+        _xenc_src="${_xenc_strip_dir}/backend_x86_64_enc_c.x"
+        if [ -z "$_xenc_strip_dir" ] \
+          || ! bash scripts/ensure_host_cc_seed_o.sh strip-not-windows-cfg \
+              "$_xenc_x" "$_xenc_src"; then
+          echo "g05_ensure: ERROR $_xenc_x windows cfg-strip failed (w1522)" >&2
+          if [ -n "$_xenc_strip_dir" ]; then
+            rm -rf "$_xenc_strip_dir"
+          fi
+          rm -f "$_xenc_o.x.tmp.o" "$_xenc_o"
+          exit 1
+        fi
+      fi
       for _xenc_try in 1 2 3; do
         rm -f "$_xenc_o.x.tmp.o"
         if (
@@ -1738,7 +1759,7 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
           if [ "$_xenc_os" = "Darwin" ]; then
             export G05_X_O_WEAK=1
           fi
-          pure_asm_x_to_o "$_xenc_o.x.tmp.o" "$_xenc_x"
+          pure_asm_x_to_o "$_xenc_o.x.tmp.o" "$_xenc_src"
         ) && [ -s "$_xenc_o.x.tmp.o" ]; then
           _xenc_nm=$(nm "$_xenc_o.x.tmp.o" 2>/dev/null | tr -d '\r')
           if printf '%s\n' "$_xenc_nm" | grep -q " [TW] _*backend_x86_64_enc_c_x_doc_anchor\$" \
@@ -1754,9 +1775,13 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
       done
       if [ "$_xenc_done" = "1" ]; then
         mv -f "$_xenc_o.x.tmp.o" "$_xenc_o"
-        echo "g05_ensure: $_xenc_o ← $_xenc_x (w1522 pure asm, whole object, no cc)"
+        if [ -n "$_xenc_strip_dir" ]; then
+          echo "g05_ensure: $_xenc_o ← $_xenc_x (w1522 pure asm, windows cfg-strip, no cc)"
+        else
+          echo "g05_ensure: $_xenc_o ← $_xenc_x (w1522 pure asm, whole object, no cc)"
+        fi
       else
-        # DIG tip_l4 Win: PE tip P012 on multi-cfg enc_c; xlang_bi.exe emits.
+        # DIG tip_l4 Win: product xl may still miss; egg emits the stripped view.
         # PLATFORM: WINDOWS.
         if [ "$_xenc_os" = "Windows" ]; then
           for _xenc_xl in ./xlang_bi.exe ./xlang_bi \
@@ -1767,7 +1792,7 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
               export XLANG="$_xenc_xl"
               export XLANG_PREFER_ASM_O=1
               unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-              pure_asm_x_to_o "$_xenc_o.x.tmp.o" "$_xenc_x"
+              pure_asm_x_to_o "$_xenc_o.x.tmp.o" "$_xenc_src"
             ) && [ -s "$_xenc_o.x.tmp.o" ]; then
               _xenc_nm=$(nm "$_xenc_o.x.tmp.o" 2>/dev/null | tr -d '\r')
               if printf '%s\n' "$_xenc_nm" | grep -q " [TW] _*backend_x86_64_enc_c_x_doc_anchor\$" \
@@ -1775,7 +1800,7 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
                 && printf '%s\n' "$_xenc_nm" | grep -q " [TW] _*arch_x86_64_enc_enc_mov_rax_to_arg_reg\$" \
                 && printf '%s\n' "$_xenc_nm" | grep -q " [TW] _*x86_enc_jcc_rel32\$"; then
                 mv -f "$_xenc_o.x.tmp.o" "$_xenc_o"
-                echo "g05_ensure: $_xenc_o ← $_xenc_x via $_xenc_xl (w1522 Win bi; tip P012)"
+                echo "g05_ensure: $_xenc_o ← $_xenc_x via $_xenc_xl (w1522 Win cfg-strip)"
                 _xenc_done=1
                 break
               fi
@@ -1785,11 +1810,17 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
         fi
         if [ "$_xenc_done" != "1" ]; then
           rm -f "$_xenc_o.x.tmp.o" "$_xenc_o"
+          if [ -n "$_xenc_strip_dir" ]; then
+            rm -rf "$_xenc_strip_dir"
+          fi
           mkdir -p build_asm
           echo "$_xenc_os $_xenc_x" >>build_asm/g05_cc_fallback.log 2>/dev/null || true
           echo "g05_ensure: ERROR $_xenc_x pure asm failed 3x; no cc fallback (w1522)" >&2
           exit 1
         fi
+      fi
+      if [ -n "$_xenc_strip_dir" ]; then
+        rm -rf "$_xenc_strip_dir"
       fi
     fi
   fi
