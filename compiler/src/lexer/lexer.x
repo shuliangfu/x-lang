@@ -122,8 +122,8 @@ export extern "C" function lexer_src_len_store(out: *u8): void;
  * A caller that passes the address of a block-local Token together with
  * an outer *Token must wrap the call in unsafe. Bootstrap typeck rejects
  * that pair outside unsafe (T001 stack escape). write_tok_into takes
- * *Token and forwards that pointer. It does not take the address of a
- * second block-local Token, so the call stays outside unsafe.
+ * *Token. Each caller passes the address of a block-local Token beside
+ * *LexerResult, so the call sits in unsafe. The pointer is not stored.
  *
  * @param dst *Token — destination token; caller does not pass null
  * @param src *Token — source image; caller does not pass null
@@ -2380,7 +2380,7 @@ export function lexer_try_cfg_attr_into(out: *LexerResult, l: Lexer, data: u8[])
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2418,7 +2418,7 @@ export function lexer_try_repr_c_attr_into(out: *LexerResult, l: Lexer, data: u8
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2463,7 +2463,7 @@ export function lexer_try_repr_compatible_attr_into(out: *LexerResult, l: Lexer,
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2501,7 +2501,7 @@ export function lexer_try_soa_attr_into(out: *LexerResult, l: Lexer, data: u8[])
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2541,7 +2541,7 @@ export function lexer_try_alloc_attr_into(out: *LexerResult, l: Lexer, data: u8[
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2580,7 +2580,7 @@ export function lexer_try_used_attr_into(out: *LexerResult, l: Lexer, data: u8[]
     ident_len: 0
   };
   write_next_lex_into(out, l2);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, (0 as usize));
   return 1;
 }
@@ -2599,7 +2599,7 @@ export function lexer_try_naked_attr_into(out: *LexerResult, l: Lexer, data: u8[
   advance_one(&l2, 100); advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_29: Token = { kind: (29 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_29);
+  unsafe { write_tok_into(out, &attr_tok_29); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -2617,7 +2617,7 @@ export function lexer_try_entry_attr_into(out: *LexerResult, l: Lexer, data: u8[
   advance_one(&l2, 101); advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_30: Token = { kind: (30 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_30);
+  unsafe { write_tok_into(out, &attr_tok_30); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -2637,7 +2637,7 @@ export function lexer_try_no_mangle_attr_into(out: *LexerResult, l: Lexer, data:
   advance_one(&l2, 108); advance_one(&l2, 101); advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_32: Token = { kind: (32 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_32);
+  unsafe { write_tok_into(out, &attr_tok_32); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -2657,7 +2657,7 @@ export function lexer_try_interrupt_attr_into(out: *LexerResult, l: Lexer, data:
   advance_one(&l2, 112); advance_one(&l2, 116); advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_35: Token = { kind: (35 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_35);
+  unsafe { write_tok_into(out, &attr_tok_35); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -2675,7 +2675,7 @@ export function lexer_try_send_attr_into(out: *LexerResult, l: Lexer, data: u8[]
   advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_36: Token = { kind: (36 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_36);
+  unsafe { write_tok_into(out, &attr_tok_36); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -2693,7 +2693,7 @@ export function lexer_try_sync_attr_into(out: *LexerResult, l: Lexer, data: u8[]
   advance_one(&l2, 93);
   write_next_lex_into(out, l2);
   let attr_tok_37: Token = { kind: (37 as TokenKind), line: line0, col: col0, int_val: (0 as i64), float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &attr_tok_37);
+  unsafe { write_tok_into(out, &attr_tok_37); }
   lexer_park_token_start(out, (0 as usize)); return 1;
 }
 
@@ -3230,14 +3230,14 @@ function lexer_emit_eof_token(out: *LexerResult, l: Lexer): void {
   let tok: Token = { kind: (0 as TokenKind), line: l.line, col: l.col, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
   write_next_lex_into(out, l);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
 }
 
 function lexer_emit_int_token(out: *LexerResult, l: Lexer, start: usize, line0: i32, col0: i32, ival: i64): void {
   let tok: Token = { kind: (80 as TokenKind), line: line0, col: col0, int_val: ival,
     float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
   write_next_lex_into(out, l);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, start);
 }
 
@@ -3250,7 +3250,7 @@ function lexer_begin_number_span(out: *LexerResult, start: usize, line0: i32, co
   if (out == 0) { return; }
   let tok: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, start);
 }
 
@@ -3371,7 +3371,7 @@ function lexer_emit_float_token(out: *LexerResult, lex: *Lexer, data: u8[]): voi
   let tok: Token = { kind: (81 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: fval, ident: (0 as *u8), ident_len: 0 };
   write_next_lex_into(out, l);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, start);
 }
 
@@ -3423,7 +3423,7 @@ function lexer_emit_string_token(out: *LexerResult, lex: *Lexer): void {
   let tok: Token = { kind: (130 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: slen };
   write_next_lex_into(out, l);
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
   lexer_park_token_start(out, start);
 }
 
@@ -3431,7 +3431,7 @@ function lexer_emit_ident_token(out: *LexerResult, line0: i32, col0: i32, nlen: 
   if (out == 0) { return; }
   let tok: Token = { kind: (59 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: nlen };
-  write_tok_into(out, &tok);
+  unsafe { write_tok_into(out, &tok); }
 }
 
 /**
@@ -3467,7 +3467,7 @@ function lexer_emit_ident_or_keyword(out: *LexerResult, data: u8[], start: usize
   if (lexer_kind_is_unset(kind_i) != 0) {
     lexer_emit_ident_token(out, line0, col0, (span_len as i32));
   } else {
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
   }
 }
 
@@ -3507,7 +3507,7 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
     let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
       float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok_eof_sep);
+    unsafe { write_tok_into(out, &tok_eof_sep); }
     lexer_park_token_start(out, lexer_parked_token_start(out));
     return;
   }
@@ -3522,7 +3522,7 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
     let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
       float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok_eof);
+    unsafe { write_tok_into(out, &tok_eof); }
     lexer_park_token_start(out, lexer_parked_token_start(out));
     return;
   }
@@ -3533,7 +3533,7 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
     let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
       float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok_eof_sfx);
+    unsafe { write_tok_into(out, &tok_eof_sfx); }
     lexer_park_token_start(out, lexer_parked_token_start(out));
     return;
   }
@@ -3624,7 +3624,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
           let tok_eof_hex: Token = { kind: (0 as TokenKind), line: esc_line, col: esc_col, int_val: (0 as i64),
             float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
           write_next_lex_into(out, l);
-          write_tok_into(out, &tok_eof_hex);
+          unsafe { write_tok_into(out, &tok_eof_hex); }
           lexer_park_token_start(out, start);
           return;
         }
@@ -3632,7 +3632,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_esc: Token = { kind: (0 as TokenKind), line: esc_line, col: esc_col, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_esc);
+        unsafe { write_tok_into(out, &tok_eof_esc); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3644,7 +3644,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
         float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok_eof);
+      unsafe { write_tok_into(out, &tok_eof); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -3706,7 +3706,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3715,7 +3715,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof);
+        unsafe { write_tok_into(out, &tok_eof); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3725,7 +3725,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sfx);
+        unsafe { write_tok_into(out, &tok_eof_sfx); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3757,7 +3757,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3766,7 +3766,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof);
+        unsafe { write_tok_into(out, &tok_eof); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3776,7 +3776,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sfx);
+        unsafe { write_tok_into(out, &tok_eof_sfx); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3808,7 +3808,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3817,7 +3817,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof);
+        unsafe { write_tok_into(out, &tok_eof); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3827,7 +3827,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sfx);
+        unsafe { write_tok_into(out, &tok_eof_sfx); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3853,7 +3853,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
     }
@@ -3891,7 +3891,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3906,7 +3906,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof);
+        unsafe { write_tok_into(out, &tok_eof); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3916,7 +3916,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sfx);
+        unsafe { write_tok_into(out, &tok_eof_sfx); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3954,7 +3954,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sep: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sep);
+        unsafe { write_tok_into(out, &tok_eof_sep); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3963,7 +3963,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof);
+        unsafe { write_tok_into(out, &tok_eof); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -3989,7 +3989,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
           float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
         write_next_lex_into(out, l);
-        write_tok_into(out, &tok_eof_sfx);
+        unsafe { write_tok_into(out, &tok_eof_sfx); }
         lexer_park_token_start(out, start);
         return;
       }
@@ -4002,7 +4002,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
       let tok_eof_sfx: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
         float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok_eof_sfx);
+      unsafe { write_tok_into(out, &tok_eof_sfx); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4039,21 +4039,29 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
   let tok: Token = { kind: (0 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: 0.0, ident: (0 as *u8), ident_len: 0 };
   if (c == 40) { lexer_tok_with_kind(&tok, (82 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 41) { lexer_tok_with_kind(&tok, (83 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 123) { lexer_tok_with_kind(&tok, (84 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 125) { lexer_tok_with_kind(&tok, (85 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 91) { lexer_tok_with_kind(&tok, (86 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 93) { lexer_tok_with_kind(&tok, (87 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
-  if (c == 44) { lexer_tok_with_kind(&tok, (90 as TokenKind)); write_next_lex_into(out, l); write_tok_into(out,
-    &tok); lexer_park_token_start(out, start); return; }
-  if (c == 58) { lexer_tok_with_kind(&tok, (91 as TokenKind)); write_next_lex_into(out, l); write_tok_into(out,
-    &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
+  if (c == 44) { lexer_tok_with_kind(&tok, (90 as TokenKind)); write_next_lex_into(out, l);
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
+  if (c == 58) { lexer_tok_with_kind(&tok, (91 as TokenKind)); write_next_lex_into(out, l);
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 46) {
     /* See implementation. */
     if (l.pos + (1 as usize) < data.length && data[l.pos] == 46 && data[l.pos + (1 as usize)] == 46) {
@@ -4063,10 +4071,12 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
     } else {
       lexer_tok_with_kind(&tok, (92 as TokenKind));
     }
-    write_next_lex_into(out, l); write_tok_into(out,
-    &tok); lexer_park_token_start(out, start); return; }
+    write_next_lex_into(out, l); 
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 59) { lexer_tok_with_kind(&tok, (95 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 43) {
     /* See implementation. */
     if (l.pos < data.length && data[l.pos] == 61) {
@@ -4076,7 +4086,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       lexer_tok_with_kind(&tok, (96 as TokenKind));
     }
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4085,7 +4095,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 62);
       lexer_tok_with_kind(&tok, (88 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4093,13 +4103,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (107 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (97 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4111,7 +4121,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       lexer_tok_with_kind(&tok, (98 as TokenKind));
     }
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4123,7 +4133,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       lexer_tok_with_kind(&tok, (99 as TokenKind));
     }
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4135,7 +4145,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       lexer_tok_with_kind(&tok, (100 as TokenKind));
     }
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4147,18 +4157,19 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       lexer_tok_with_kind(&tok, (103 as TokenKind));
     }
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
   if (c == 126) { lexer_tok_with_kind(&tok, (116 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 38) {
     if (l.pos < data.length && data[l.pos] == 38) {
       advance_one(&l, 38);
       lexer_tok_with_kind(&tok, (124 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4166,13 +4177,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (111 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (101 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4181,7 +4192,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 124);
       lexer_tok_with_kind(&tok, (125 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4189,13 +4200,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (112 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (102 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4204,7 +4215,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (122 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4217,13 +4228,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
         lexer_tok_with_kind(&tok, (104 as TokenKind));
       }
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (120 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4232,7 +4243,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (123 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4245,13 +4256,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
         lexer_tok_with_kind(&tok, (105 as TokenKind));
       }
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (121 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4260,26 +4271,28 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (119 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (126 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
   if (c == 63) { lexer_tok_with_kind(&tok, (127 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 64) { lexer_tok_with_kind(&tok, (129 as TokenKind)); write_next_lex_into(out, l);
-    write_tok_into(out, &tok); lexer_park_token_start(out, start); return; }
+    unsafe { write_tok_into(out, &tok); }
+    lexer_park_token_start(out, start); return; }
   if (c == 61) {
     if (l.pos < data.length && data[l.pos] == 62) {
       advance_one(&l, 62);
       lexer_tok_with_kind(&tok, (89 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
@@ -4287,13 +4300,13 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
       advance_one(&l, 61);
       lexer_tok_with_kind(&tok, (118 as TokenKind));
       write_next_lex_into(out, l);
-      write_tok_into(out, &tok);
+      unsafe { write_tok_into(out, &tok); }
       lexer_park_token_start(out, start);
       return;
     }
     lexer_tok_with_kind(&tok, (117 as TokenKind));
     write_next_lex_into(out, l);
-    write_tok_into(out, &tok);
+    unsafe { write_tok_into(out, &tok); }
     lexer_park_token_start(out, start);
     return;
   }
@@ -4318,7 +4331,7 @@ export function lexer_next_punct_into(out: *LexerResult, l: Lexer, data: u8[], c
     ident_len: 0
   };
   write_next_lex_into(out, l);
-  write_tok_into(out, &unk);
+  unsafe { write_tok_into(out, &unk); }
   lexer_park_token_start(out, ill_start);
 }
 
@@ -4349,7 +4362,8 @@ export function write_next_lex_into(out: *LexerResult, l: Lexer): void {
  * no functions, and the product pipeline reports XP003. An 8-byte
  * pointer is homed from the same register on SysV and Win64.
  * lexer_store_token copies the 48-byte image before return, so the
- * pointer is not retained.
+ * pointer is not retained. Callers wrap the call in unsafe: typeck
+ * rejects & of a block-local Token next to *LexerResult (T001).
  *
  * @param out *LexerResult — destination lexer result; caller does not pass null
  * @param t *Token — source image; caller does not pass null
