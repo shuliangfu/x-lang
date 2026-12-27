@@ -94,6 +94,50 @@ if [ -z "$OBJS" ]; then
   exit 1
 fi
 
+# PLATFORM: WINDOWS — runtime_asm_io_stubs still references glibc
+# __errno_location. Phase1 builds the MinGW cell; the product link has
+# to prepend that same object. Do not link the Linux nostdlib stub.
+case "$(uname -s 2>/dev/null)" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    _need_errno=0
+    for _eo in $OBJS; do
+      [ -s "$_eo" ] || continue
+      if nm -u "$_eo" 2>/dev/null | awk '{print $NF}' | grep -qx '__errno_location'; then
+        _need_errno=1
+        break
+      fi
+    done
+    if [ "$_need_errno" = "1" ]; then
+      _WIN_ERRNO_O=build_asm/selfhost_pabi/win_errno_location.o
+      _WIN_ERRNO_C=build_asm/selfhost_pabi/win_errno_location.c
+      mkdir -p build_asm/selfhost_pabi
+      if [ ! -s "$_WIN_ERRNO_O" ] \
+        || ! nm "$_WIN_ERRNO_O" 2>/dev/null | grep -qE ' T [_]?__errno_location$'; then
+        cat >"$_WIN_ERRNO_C" <<'EOF_ERRNO'
+/* MinGW errno cell for a leftover __errno_location ref.
+ * Same body as bootstrap_driver_seed_link.sh. PLATFORM: WINDOWS. */
+extern int *_errno(void);
+int *__errno_location(void) { return _errno(); }
+EOF_ERRNO
+        ${CC:-gcc} -c -O2 -o "$_WIN_ERRNO_O" "$_WIN_ERRNO_C" 2>/tmp/g05_errno.err || true
+      fi
+      if [ -s "$_WIN_ERRNO_O" ] \
+        && nm "$_WIN_ERRNO_O" 2>/dev/null | grep -qE ' T [_]?__errno_location$'; then
+        case " $OBJS " in
+          *" $_WIN_ERRNO_O "*) ;;
+          *)
+            OBJS="$_WIN_ERRNO_O $OBJS"
+            echo "g05_relink_xlang: prepended win_errno_location.o (__errno_location)" >&2
+            ;;
+        esac
+      else
+        echo "g05_relink_xlang: ERROR win errno cell missing" >&2
+        exit 1
+      fi
+    fi
+    ;;
+esac
+
 # G.7: pure-ld helpers — single authority (shared with cold seed link).
 # shellcheck disable=SC1091
 . scripts/pure_ld_shared.sh
