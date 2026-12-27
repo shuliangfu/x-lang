@@ -47,6 +47,8 @@ export function diag_line_digits(line: i32): i32 {
  * @param s *u8
  * @return i32
  */
+// PLATFORM: WINDOWS — Nov 5 tip prefixes the export when this is absent.
+#[no_mangle]
 export function diag_cstr_len_bounded(s: *u8): i32 {
   if (s == 0) {
     return 0;
@@ -69,6 +71,8 @@ export function diag_cstr_len_bounded(s: *u8): i32 {
  * @param nlen i32
  * @return i32
  */
+// PLATFORM: WINDOWS — Nov 5 tip prefixes the export when this is absent.
+#[no_mangle]
 export function diag_bytes_match_at(hay: *u8, needle: *u8, off: i32, nlen: i32): i32 {
   let j: i32 = 0;
   while (j < nlen) {
