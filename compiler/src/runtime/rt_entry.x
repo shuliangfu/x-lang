@@ -23,7 +23,7 @@ export extern "C" function strcmp(a: *u8, b: *u8): i32;
  * @return isize bytes written or negative on error
  */
 export extern "C" function xlang_sys_write(fd: i32, buf: *u8, n: usize): isize;
-export extern "C" function driver_get_argv_i(argc: i32, argv: **u8, i: i32, buf: *u8, max: i32): i32;
+export extern "C" function driver_get_argv_i(argc: i32, argv: *u8, i: i32, buf: *u8, max: i32): i32;
 export extern "C" function diag_report_with_code(
   file: *u8, line: i32, col: i32, kind: *u8, code: *u8, msg: *u8, detail: *u8): void;
 export extern "C" function diag_code_is_known(code: *u8): i32;
@@ -31,7 +31,7 @@ export extern "C" function diag_code_suggest(code: *u8, buf: *u8, cap: usize): *
 export extern "C" function diag_print_code_table(out: *u8): void;
 export extern "C" function diag_print_code_explain(out: *u8, code: *u8): void;
 export extern "C" function diag_print_known_codes(out: *u8): void;
-export extern "C" function driver_run_fmt(argc: i32, argv: **u8): i32;
+export extern "C" function driver_run_fmt(argc: i32, argv: *u8): i32;
 export extern "C" function main_run_compiler_c(argc: i32, argv: *u8): i32;
 export extern "C" function driver_stdio_stdout(): *u8;
 export extern "C" function driver_stdio_stderr(): *u8;
@@ -41,7 +41,7 @@ export extern "C" function driver_entry_suggest_slot(): *u8;
 export extern "C" function driver_entry_msg_slot(): *u8;
 export extern "C" function driver_entry_tmp_slot(): *u8;
 export extern "C" function driver_entry_tmp2_slot(): *u8;
-export extern "C" function driver_entry_fmt_argv_slot(): **u8;
+export extern "C" function driver_entry_fmt_argv_slot(): *u8;
 
 /** Internal function `rt_entry_strlen`.
  * Implements `rt_entry_strlen`.
@@ -399,11 +399,11 @@ function rt_entry_explain_known(code: *u8): i32 {
 /** Exported function `runtime_try_handle_explain_cli`.
  * Implements `runtime_try_handle_explain_cli`.
  * @param argc i32
- * @param argv **u8
+ * @param argv *u8
  * @return i32
  */
 #[no_mangle]
-export function runtime_try_handle_explain_cli(argc: i32, argv: **u8): i32 {
+export function runtime_try_handle_explain_cli(argc: i32, argv: *u8): i32 {
   let ab: *u8 = (0 as *u8);
   let code_buf: *u8 = (0 as *u8);
   let code: *u8 = (0 as *u8);
@@ -621,7 +621,7 @@ export function driver_emit_legacy_smoke_summary_stdout(
 export function driver_fmt_report_no_files(): i32 {
   /* Tip Win monofile XT001: do not return extern call as bare
    * return-subexpression with unparen lit argc. PLATFORM: SHARED. */
-  let av: **u8 = (0 as **u8);
+  let av: *u8 = (0 as *u8);
   let rc: i32 = 1;
   unsafe {
     av = driver_entry_fmt_argv_slot();
@@ -634,11 +634,11 @@ export function driver_fmt_report_no_files(): i32 {
 /** Exported function `run_compiler_c`.
  * Implements `run_compiler_c`.
  * @param argc i32
- * @param argv **u8
+ * @param argv *u8
  * @return i32
  */
 #[no_mangle]
-export function run_compiler_c(argc: i32, argv: **u8): i32 {
+export function run_compiler_c(argc: i32, argv: *u8): i32 {
   unsafe {
     return main_run_compiler_c(argc, argv as *u8);
   }

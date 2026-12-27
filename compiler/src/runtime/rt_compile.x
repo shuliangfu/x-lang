@@ -4,7 +4,8 @@
 // G-02f-291～296 / R2 full: compile helpers (deps/flags/apply/init/scan/impl/alloc).
 // Product PREFER_X_O: full .x + FROM_X rest is marker only (business H=0).
 // Layout matches compile.x DriverCompileState / seeds DriverCompileStateSU.
-// Discipline: no let **u8 / no local u8[N] / no || / diag_report_with_code (-E body drop).
+// Discipline: argv and path tables are *u8; slot load is driver_argv_at.
+// No local u8[N], no ||, no diag_report_with_code (-E body drop).
 // PLATFORM: SHARED — surface short names are the link-name contract (Track L).
 // Comment rule: never put star-slash sequences inside block comments.
 
@@ -35,7 +36,9 @@ export struct RtCompileState {
 export extern "C" function driver_freestanding_set(on: i32): void;
 export extern "C" function cfg_set_freestanding(on: i32): void;
 export extern "C" function driver_sanitize_address_set(on: i32): void;
-export extern "C" function driver_get_argv_i(argc: i32, argv: **u8, i: i32, buf: *u8, max: i32): i32;
+export extern "C" function driver_get_argv_i(argc: i32, argv: *u8, i: i32, buf: *u8, max: i32): i32;
+/** Slot load: table is *u8, element is *u8. PLATFORM: SHARED. */
+export extern "C" function driver_argv_at(argv: *u8, i: i32): *u8;
 export extern "C" function cfg_reset_compile_target(): void;
 export extern "C" function driver_emit_lib_root_count(state: *u8): i32;
 export extern "C" function driver_emit_append_lib_root(state: *u8, path: *u8, len: i32): i32;
@@ -135,7 +138,7 @@ export function rt_cmp_contains(hay: *u8, needle: *u8): i32 {
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED — link-name contract. */
 #[no_mangle]
-export function driver_deps_are_std_core_closure_only(dep_paths: **u8, n_deps: i32): i32 {
+export function driver_deps_are_std_core_closure_only(dep_paths: *u8, n_deps: i32): i32 {
   let k: i32 = 0;
   let p: *u8 = 0 as *u8;
   let pref_std: *u8 = 0 as *u8;
@@ -149,7 +152,9 @@ export function driver_deps_are_std_core_closure_only(dep_paths: **u8, n_deps: i
   }
   k = 0;
   while (k < n_deps) {
-    p = dep_paths[k];
+    unsafe {
+      p = driver_argv_at(dep_paths, k);
+    }
     if (p == 0 as *u8) {
       return 0;
     }
@@ -422,7 +427,7 @@ export function rt_help_token_is(buf: *u8, len: i32): i32 {
  * Track-L: #[no_mangle] keeps surface short name (not rt_compile_rt_is_help_at).
  * PLATFORM: SHARED — link-name contract; dual-host prove. */
 #[no_mangle]
-export function rt_is_help_at(argc: i32, argv: **u8, i: i32, buf: *u8): i32 {
+export function rt_is_help_at(argc: i32, argv: *u8, i: i32, buf: *u8): i32 {
   let len: i32 = 0;
   if (i >= argc) {
     return 0;
@@ -443,7 +448,7 @@ export function rt_is_help_at(argc: i32, argv: **u8, i: i32, buf: *u8): i32 {
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED — link-name contract. */
 #[no_mangle]
-export function driver_compile_argv_is_help_c(argc: i32, argv: **u8): i32 {
+export function driver_compile_argv_is_help_c(argc: i32, argv: *u8): i32 {
   let buf: *u8 = 0 as *u8;
   let hit: i32 = 0;
   if (argc < 2) {
@@ -557,14 +562,14 @@ export function driver_compile_parse_argv_init_c(state: *RtCompileState): void {
  * (per-TU *u8 argv typing, ABI-identical pointer); C twins mirror it in the
  * same commit. PLATFORM: SHARED.
  * @param argc i32 — argv length
- * @param argv **u8 — driver argv
+ * @param argv *u8 — driver argv
  * @param i i32 — index of the value-taking flag
  * @param arg_buf *u8 — scratch buffer for the peeked next entry
  * @param arg_cap i32 — scratch buffer capacity
  * @return i32 — 1 iff argv[i+1] is a consumable value; 0 otherwise
  */
 #[no_mangle]
-export function driver_compile_argv_next_is_value_c(argc: i32, argv: **u8, i: i32, arg_buf: *u8, arg_cap: i32): i32 {
+export function driver_compile_argv_next_is_value_c(argc: i32, argv: *u8, i: i32, arg_buf: *u8, arg_cap: i32): i32 {
   let nlen: i32 = 0;
   if (arg_buf == 0 as *u8) {
     return 0;
@@ -591,7 +596,7 @@ export function driver_compile_argv_next_is_value_c(argc: i32, argv: **u8, i: i3
  */
 #[no_mangle]
 export function driver_compile_argv_apply_minus_o_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32): void {
   let olen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -622,7 +627,7 @@ export function driver_compile_argv_apply_minus_o_next_c(
  */
 #[no_mangle]
 export function driver_compile_argv_apply_minus_L_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32, arg_buf: *u8, arg_cap: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32, arg_buf: *u8, arg_cap: i32): void {
   let llen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -659,7 +664,7 @@ export function driver_compile_argv_apply_minus_L_next_c(
  */
 #[no_mangle]
 export function driver_compile_argv_apply_minus_O_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32): void {
   let olen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -690,7 +695,7 @@ export function driver_compile_argv_apply_minus_O_next_c(
  */
 #[no_mangle]
 export function driver_compile_argv_apply_backend_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32, arg_buf: *u8, arg_cap: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32, arg_buf: *u8, arg_cap: i32): void {
   let vlen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -736,7 +741,7 @@ export function driver_compile_argv_apply_backend_next_c(
  */
 #[no_mangle]
 export function driver_compile_argv_apply_target_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32): void {
   let tlen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -773,7 +778,7 @@ export function driver_compile_argv_apply_target_next_c(
  */
 #[no_mangle]
 export function driver_compile_argv_apply_target_cpu_next_c(
-  state: *RtCompileState, argc: i32, argv: **u8, i: i32): void {
+  state: *RtCompileState, argc: i32, argv: *u8, i: i32): void {
   let tlen: i32 = 0;
   if (state == 0 as *RtCompileState) {
     return;
@@ -805,7 +810,7 @@ export function driver_compile_argv_apply_target_cpu_next_c(
  */
 #[no_mangle]
 export function driver_compile_parse_argv_step_c(
-  argc: i32, argv: **u8, state: *RtCompileState, i: i32, arg_buf: *u8, arg_cap: i32): i32 {
+  argc: i32, argv: *u8, state: *RtCompileState, i: i32, arg_buf: *u8, arg_cap: i32): i32 {
   let len: i32 = 0;
   let olen: i32 = 0;
   let llen: i32 = 0;
@@ -951,7 +956,7 @@ export function driver_compile_parse_argv_step_c(
  * PLATFORM: SHARED — link-name contract; dual-host prove. */
 #[no_mangle]
 export function rt_parse_argv_scan_at(
-  argc: i32, argv: **u8, state: *RtCompileState, i: i32, arg_buf: *u8): void {
+  argc: i32, argv: *u8, state: *RtCompileState, i: i32, arg_buf: *u8): void {
   let ni: i32 = 0;
   if (i >= argc) {
     return;
@@ -970,7 +975,7 @@ export function rt_parse_argv_scan_at(
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED — link-name contract. */
 #[no_mangle]
-export function driver_compile_parse_argv_scan_c(argc: i32, argv: **u8, state: *RtCompileState): void {
+export function driver_compile_parse_argv_scan_c(argc: i32, argv: *u8, state: *RtCompileState): void {
   let arg_buf: *u8 = 0 as *u8;
   if (argc < 2) {
     return;
@@ -1059,12 +1064,12 @@ export function cfg_sync_compile_target_from_state_c(state: *u8): void {
 /** Exported function `driver_compile_parse_argv_impl_c`.
  * Implements `driver_compile_parse_argv_impl_c`.
  * @param argc i32
- * @param argv **u8
+ * @param argv *u8
  * @param state *RtCompileState
  * @return i32
  */
 #[no_mangle]
-export function driver_compile_parse_argv_impl_c(argc: i32, argv: **u8, state: *RtCompileState): i32 {
+export function driver_compile_parse_argv_impl_c(argc: i32, argv: *u8, state: *RtCompileState): i32 {
   if (argc < 2) {
     return 1;
   }

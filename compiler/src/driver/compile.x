@@ -20,7 +20,8 @@
 // See implementation.
 // See implementation.
 
-const ast = import("ast");
+/** compile.x does not name the ast module. The Windows tip egg segfaults
+ * if this file imports that module. PLATFORM: SHARED. */
 
 /** See implementation for details. */
 export struct DriverCompileState {
