@@ -7,9 +7,9 @@
 // Product PREFER_X_O: full .x + FROM_X rest is marker only (business H=0).
 // Cap residual (driver_abi): driver_print_usage_write (wave44 pure color orch + lit residual;
 //   .x forbids "\n" strings) and driver_exec_compiled_body.
-// Discipline: no argv == 0 as **u8 (null-check via *u8); no local u8[N]
+// Discipline: argv tables are *u8; null-check the table pointer; no local u8[N]
 //   (use malloc); diag via diag_report_with_code (no va); POSIX wait bit
-//   decode without WIF* macros.
+//   decode without WIF* macros. Slot load is driver_argv_at.
 // PLATFORM: SHARED — surface short names are the link-name contract (Track L).
 // Comment rule: never put star-slash sequences inside block comments.
 
@@ -20,7 +20,9 @@ export extern "C" function free(p: *u8): void;
 /* wave226 G.7: bash test shell via public pure thin link_abi_system (wave224 → _impl host system);
  * not raw libc system. Cap residual host system stays only link_abi_system_impl. */
 export extern "C" function link_abi_system(cmd: *u8): i32;
-export extern "C" function driver_get_argv_i(argc: i32, argv: **u8, i: i32, buf: *u8, max: i32): i32;
+export extern "C" function driver_get_argv_i(argc: i32, argv: *u8, i: i32, buf: *u8, max: i32): i32;
+/** Slot load: table is *u8, element is *u8. PLATFORM: SHARED. */
+export extern "C" function driver_argv_at(argv: *u8, i: i32): *u8;
 export extern "C" function runtime_diag_errno_path(file: *u8, kind: *u8, op: *u8, path: *u8): void;
 export extern "C" function diag_report_with_code(
   file: *u8, line: i32, col: i32, kind: *u8, code: *u8, msg: *u8, detail: *u8): void;
@@ -200,13 +202,13 @@ export function rt_exec_append_byte(dst: *u8, cap: i32, b: u8): i32 {
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED — link-name contract; dual-host prove. */
 #[no_mangle]
-export function driver_want_asm_emit_to_file(argc: i32, argv: **u8): i32 {
+export function driver_want_asm_emit_to_file(argc: i32, argv: *u8): i32 {
   let want_asm: i32 = 1;
   let i: i32 = 1;
   let cur: *u8 = 0 as *u8;
   let nx: *u8 = 0 as *u8;
   let rc: i32 = 0;
-  if ((argv as *u8) == 0 as *u8) {
+  if (argv == 0 as *u8) {
     return 0;
   }
   if (argc < 2) {
@@ -323,22 +325,25 @@ export function driver_print_target_cpu_features_c(features: i32): i32 {
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED — link-name contract. */
 #[no_mangle]
-export function driver_exec_scan_out_path(argc: i32, argv: **u8): *u8 {
+export function driver_exec_scan_out_path(argc: i32, argv: *u8): *u8 {
   let i: i32 = 1;
   let p: *u8 = 0 as *u8;
   let q: *u8 = 0 as *u8;
-  if ((argv as *u8) == 0 as *u8) {
+  if (argv == 0 as *u8) {
     return rt_exec_a_out();
   }
   if (argc < 1) {
     return rt_exec_a_out();
   }
   while (i < argc - 1) {
-    p = argv[i];
+    // Slot load stays in driver_argv_at. PLATFORM: SHARED.
+    unsafe {
+      p = driver_argv_at(argv, i);
+    }
     if (p != 0 as *u8) {
       unsafe {
         if (strcmp(p, "-o" as *u8) == 0) {
-          q = argv[i + 1];
+          q = driver_argv_at(argv, i + 1);
           if (q != 0 as *u8) {
             if (q[0] != 0) {
               return q;
@@ -368,8 +373,7 @@ export function driver_exec_path_is_non_exe(exe: *u8): i32 {
 }
 
 /** cmd_run: after successful compile, exec the product binary.
- * argv is *u8 opaque (seed ABI). Cap residual: *u8→**u8 cast + fork/exec body
- * (-E forbids let **u8 / cast drops body).
+ * argv is one *u8 table. Fork and exec stay in driver_exec_compiled_body.
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: SHARED entry; exec body Cap residual in driver_abi. */
 #[no_mangle]
@@ -392,16 +396,20 @@ export function driver_exec_compiled(argc: i32, argv_opaque: *u8): i32 {
  * Track-L: #[no_mangle] keeps public short name.
  * PLATFORM: POSIX system/shell; SHARED surface name. */
 #[no_mangle]
-export function driver_run_test(argc: i32, argv: **u8): i32 {
+export function driver_run_test(argc: i32, argv: *u8): i32 {
   let root: *u8 = 0 as *u8;
   let rel: *u8 = 0 as *u8;
   let script: *u8 = 0 as *u8;
   let cmd: *u8 = 0 as *u8;
   let a0: *u8 = 0 as *u8;
+  let a1: *u8 = 0 as *u8;
   let st: i32 = 0;
-  if ((argv as *u8) != 0 as *u8) {
+  if (argv != 0 as *u8) {
     if (argc > 0) {
-      a0 = argv[0];
+      // Slot load stays in driver_argv_at. PLATFORM: SHARED.
+      unsafe {
+        a0 = driver_argv_at(argv, 0);
+      }
     }
   }
   unsafe {
@@ -409,10 +417,13 @@ export function driver_run_test(argc: i32, argv: **u8): i32 {
   }
   rel = "tests/run-all.sh" as *u8;
   if (argc >= 2) {
-    if ((argv as *u8) != 0 as *u8) {
-      if (argv[1] != 0 as *u8) {
-        if (argv[1][0] != 45) {
-          rel = argv[1];
+    if (argv != 0 as *u8) {
+      unsafe {
+        a1 = driver_argv_at(argv, 1);
+      }
+      if (a1 != 0 as *u8) {
+        if (a1[0] != 45) {
+          rel = a1;
         }
       }
     }

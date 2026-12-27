@@ -25,7 +25,7 @@ export extern "C" function driver_x_emit_bind_c_path_to_buf(): void;
 export extern "C" function driver_x_emit_bind_lib_root(i: i32): void;
 export extern "C" function driver_x_emit_n_lib_roots_slot(): *i32;
 export extern "C" function driver_x_emit_want_extern_slot(): *i32;
-export extern "C" function driver_get_argv_i(argc: i32, argv: **u8, i: i32, buf: *u8, max: i32): i32;
+export extern "C" function driver_get_argv_i(argc: i32, argv: *u8, i: i32, buf: *u8, max: i32): i32;
 
 // w1493 (终局待办 5.4 rt_emit_state): the shared emit buffers moved here
 // from seeds/rt_emit_state.from_x.c, which is deleted. Each module let is
@@ -295,7 +295,7 @@ export function driver_run_x_emit_c_set_emit_extern(v: i32): i32 {
  * Track-L: #[no_mangle] keeps surface short name (not rt_emit_state_rt_scan_x_emit_argv).
  * PLATFORM: SHARED — Cap residual slot APIs + get_argv_i. */
 #[no_mangle]
-export function rt_scan_x_emit_argv(argc: i32, argv: **u8, i: i32): i32 {
+export function rt_scan_x_emit_argv(argc: i32, argv: *u8, i: i32): i32 {
   let sc_ab: *u8 = 0 as *u8;
   let sc_nx: *u8 = 0 as *u8;
   let sc_ln: i32 = 0;
@@ -396,11 +396,11 @@ export function rt_scan_x_emit_argv(argc: i32, argv: **u8, i: i32): i32 {
 /** Parse argv for -x -E <path> (and preceding -L roots).
  * Clears path and n_lib_roots first, then scans from argv index 1.
  * Returns 1 if a path was bound, 0 if argc < 4 or no match.
- * Do not write `argv == 0 as **u8` in .x — -E may drop the whole function symbol.
+ * Null-check the *u8 table pointer. A pointer-to-pointer compare drops the symbol.
  * Track-L: #[no_mangle] keeps surface short name for driver entry.
  * PLATFORM: SHARED — Cap residual slot APIs. */
 #[no_mangle]
-export function driver_argv_parse_x_emit_c(argc: i32, argv: **u8): i32 {
+export function driver_argv_parse_x_emit_c(argc: i32, argv: *u8): i32 {
   let pr_nslot: *i32 = 0 as *i32;
   unsafe {
     driver_x_emit_clear_c_path();
