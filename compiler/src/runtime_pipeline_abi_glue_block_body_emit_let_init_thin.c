@@ -127,6 +127,7 @@ int32_t glue_block_body_emit_let_init(uint8_t *arena, uint8_t *elf_ctx, int32_t 
   int32_t rc = 0;
   int32_t slot_off = 0;
   int32_t init_f32_lit = 0;
+  int32_t name_hit = 0;
   slot_off = backend_asm_ctx_slot_offset(ctx, slot);
   /* Prefer-M2: name-find when llen>0 (SoftCap index may be torn).
    * Prefer-M2 SoftCap ensure+fill (10.69 DIG2): if name-find misses, lazy-
@@ -142,13 +143,16 @@ int32_t glue_block_body_emit_let_init(uint8_t *arena, uint8_t *elf_ctx, int32_t 
     }
     if (found >= 0) {
       slot_off = found;
+      name_hit = 1;
     }
   }
   /* Prefer-M2 SoftCap A2 (10.84): bump-alloc distinct homes WITHOUT idx!=0.
    * Dig SoftCap Prefer scalar lets keep idx/edi=0; BSS counter yields
    * 24,32,40... for clamp18 or torn |off|>4096. Writeback Prefer-find.
-   * Dig SoftCap plant must thread remapped slot_off into i64 enc_store.
-   * PLATFORM: SHARED freestanding emit (Win SoftCap host). */
+   * A name-table hit of 24 is a real x86 home (rbp-0x18). Remapping it
+   * after an earlier function left the bump nonzero stores this let on
+   * the next local (fmt-wrap wrap_cases 6!=16). PLATFORM: WINDOWS host-cc.
+   */
   {
     int32_t abs_off = slot_off;
     int32_t need_home = 0;
@@ -158,7 +162,7 @@ int32_t glue_block_body_emit_let_init(uint8_t *arena, uint8_t *elf_ctx, int32_t 
     if (abs_off > 4096) {
       need_home = 1;
     }
-    if (slot_off == 24) {
+    if (slot_off == 24 && name_hit == 0) {
       need_home = 1;
     }
     if (need_home != 0) {

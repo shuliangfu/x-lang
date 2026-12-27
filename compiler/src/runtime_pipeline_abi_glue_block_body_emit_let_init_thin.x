@@ -142,6 +142,9 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
       }
       if (found >= 0) {
         slot_off = found;
+        // rc is the name-hit flag for the 24-sentinel below. A new local
+        // would shift this frame under the same sentinel. Reset before return.
+        rc = 1;
       }
     }
     // Torn frame offsets above 4096 are not a store immediate. Remap
@@ -155,14 +158,15 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
     if (abs_off > 4096) {
       need_home = 1;
     }
-    // SoftCap on x86 hands every scalar let idx 0, so every offset is
-    // the clamp18 singleton 24. The BSS counter then yields 24, 32, 40.
-    // On AAPCS64, 24 is a real second local at [x29, #0x18]. Treating
-    // that as the sentinel stores the next i64 at 32 while the load
-    // still reads the slot table at 24.
-    // PLATFORM: DARWIN — ta == 1 keeps offset 24. ta == 0 keeps the bump.
+    // SoftCap index fallback can hand every scalar idx 0, so the index
+    // home is the singleton 24. A name-table hit of 24 is a real x86
+    // slot (rbp-0x18). The BSS bump survives the previous function, so
+    // remapping that hit stores this let on top of the next one
+    // (fmt-wrap wrap_cases: both calls at rbp-0x20, 3+3=6).
+    // Darwin already keeps 24. Remap only a missed name.
+    // PLATFORM: LINUX|x86_64 and WINDOWS when ta != 1. MACOS|ARM64 unchanged.
     if (slot_off == 24) {
-      if (ta != 1) {
+      if (ta != 1 && rc == 0) {
         need_home = 1;
       }
     }
@@ -175,6 +179,7 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
         wb = wb;
       }
     }
+    rc = 0;
   }
 
   /* F7: TYPE_DYN let-init → 16-byte fat {data, vtable}. Authority lives in
