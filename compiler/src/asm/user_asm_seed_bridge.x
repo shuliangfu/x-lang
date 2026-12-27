@@ -98,6 +98,11 @@ const UASB_CODE_DATA: i32 = 41484336;
 const UASB_SYM_NAME_DATA: i32 = 51249200;
 /* CodegenOutBuf: i32 length @0 then data[9437184] @+4 (10.94). */
 const UASB_OUT_CAP: i32 = 9437184;
+/* Layout is length at byte 0 and data at byte 4. Call sites pass the
+ * literal 0 and a separate `out + 4`. Do not pass these consts into
+ * uasb_rd32 / uasb_wr32 or into a `ptr[const + i]` index: a named 0 is
+ * emitted as UASB_OUT_CAP, and the const addend is dropped.
+ * PLATFORM: SHARED. */
 const UASB_OUT_LEN_OFF: i32 = 0;
 const UASB_OUT_DATA_OFF: i32 = 4;
 
@@ -409,15 +414,22 @@ function uasb_out_append(out: *u8, ptr: *u8, n: i32): i32 {
   if (n > 0 && ptr == 0 as *u8) {
     return 0 - 1;
   }
-  let len: i32 = uasb_rd32(out, UASB_OUT_LEN_OFF);
+  /* Literal 0, not UASB_OUT_LEN_OFF. A named const whose value is 0 is
+   * emitted as the previous const (UASB_OUT_CAP, 0x900000). out+4 keeps
+   * the length word at byte 0, which driver_codegen_outbuf_data skips.
+   * ptr[const + i] drops the const, so the +4 is a separate pointer add.
+   * PLATFORM: SHARED. */
+  let len: i32 = uasb_rd32(out, 0);
   let i: i32 = 0;
-  while (i < n && len < UASB_OUT_CAP) {
+  let cap: i32 = 9437184;
+  while (i < n && len < cap) {
     let c: u8 = ptr[i];
-    out[UASB_OUT_DATA_OFF + len] = c;
+    let dest: *u8 = out + 4;
+    dest[len] = c;
     len = len + 1;
     i = i + 1;
   }
-  uasb_wr32(out, UASB_OUT_LEN_OFF, len);
+  uasb_wr32(out, 0, len);
   if (i < n) {
     return 0 - 1;
   }
@@ -660,7 +672,7 @@ export function seed_platform_coff_write_coff_o_to_buf(elf_ctx: *u8, out_buf: *u
     let ptr_reloc_data: i32 = ptr_reloc + n_text_rel * 10;
     let ptr_sym: i32 = ptr_reloc + reloc_size;
 
-    uasb_wr32(out, UASB_OUT_LEN_OFF, 0);
+    uasb_wr32(out, 0, 0);
 
     let hdr: u8[40] = [];
     let hp: *u8 = &hdr[0];
@@ -864,7 +876,7 @@ export function seed_platform_coff_write_coff_o_to_buf(elf_ctx: *u8, out_buf: *u
       s = s + 1;
     }
   }
-  return uasb_rd32(out, UASB_OUT_LEN_OFF);
+  return uasb_rd32(out, 0);
 }
 
 /**
@@ -1133,17 +1145,17 @@ export function asm_asm_codegen_elf_o(module: *u8, arena: *u8, ctx: *u8, elf_ctx
     if (use_coff != 0) {
       w = seed_platform_coff_write_coff_o_to_buf(elf_ctx, out_buf);
       if (seed_asm_debug_enabled() != 0) {
-        uasb_note2("asm debug: asm_codegen_elf_o coff_write=", w, " out_len=", uasb_rd32(out_buf, UASB_OUT_LEN_OFF));
+        uasb_note2("asm debug: asm_codegen_elf_o coff_write=", w, " out_len=", uasb_rd32(out_buf, 0));
       }
     } else if (use_macho != 0) {
       w = seed_platform_macho_write_macho_o_to_buf(elf_ctx, out_buf);
       if (seed_asm_debug_enabled() != 0) {
-        uasb_note2("asm debug: asm_codegen_elf_o macho_write=", w, " out_len=", uasb_rd32(out_buf, UASB_OUT_LEN_OFF));
+        uasb_note2("asm debug: asm_codegen_elf_o macho_write=", w, " out_len=", uasb_rd32(out_buf, 0));
       }
     } else {
       w = pipeline_elf_write_o_standard_to_buf_c(elf_ctx, out_buf);
       if (seed_asm_debug_enabled() != 0) {
-        uasb_note2("asm debug: asm_codegen_elf_o elf_write=", w, " out_len=", uasb_rd32(out_buf, UASB_OUT_LEN_OFF));
+        uasb_note2("asm debug: asm_codegen_elf_o elf_write=", w, " out_len=", uasb_rd32(out_buf, 0));
       }
     }
     pipeline_asm_wpo_reach_clear();
