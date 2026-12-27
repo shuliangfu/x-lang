@@ -1912,20 +1912,93 @@ case "$UNAME_S" in
       _PABI_ADDR_OF_CALL="build_asm/selfhost_pabi/addr_of_call.o"
       echo "g05_relink_env: 10.60 reinject addr_of_call.o (simd lane for call_spill)" >&2
     fi
+    # True-cold Track L egg defines glue_asm_sum_block_call_spill_bytes
+    # and not the four glue_asm_last_* readers. The readers and the sum
+    # share w1500_cs_st. Bodies match the mega (10.26 merge). Compile
+    # the thin when no leftover object carries the readers.
+    # PLATFORM: WINDOWS.
+    _cs_x=src/runtime_pipeline_abi_call_spill_thin.x
+    _cs_o=build_asm/selfhost_pabi/call_spill.o
+    if [ -f "$_cs_x" ]; then
+      _cs_have=0
+      if [ -s "$_cs_o" ] && nm "$_cs_o" 2>/dev/null \
+           | grep -qE " T glue_asm_last_struct_lit_temp_bytes_c$"; then
+        _cs_have=1
+      fi
+      if [ "$_cs_have" != "1" ]; then
+        rm -f "$_cs_o.tmp.o"
+        _cs_built=0
+        for _cs_bin in ./xlang_live.exe ./xlang_live ./xlang.exe ./xlang \
+            ./xlang_bi.exe ./xlang_bi ./xlang_asm.exe ./xlang_asm \
+            ./xlang_asm_thinT.exe; do
+          [ -x "$_cs_bin" ] || continue
+          _cs_rc=0
+          if command -v timeout >/dev/null 2>&1; then
+            timeout 120 env XLANG_PREFER_ASM_O=1 "$_cs_bin" -backend asm -c \
+              "$_cs_x" -o "$_cs_o.tmp.o" >/dev/null 2>&1 || _cs_rc=$?
+          else
+            XLANG_PREFER_ASM_O=1 "$_cs_bin" -backend asm -c \
+              "$_cs_x" -o "$_cs_o.tmp.o" >/dev/null 2>&1 || _cs_rc=$?
+          fi
+          if [ "$_cs_rc" -eq 0 ] && [ -s "$_cs_o.tmp.o" ] \
+            && nm "$_cs_o.tmp.o" 2>/dev/null \
+               | grep -qE " T glue_asm_last_struct_lit_temp_bytes_c$" \
+            && nm "$_cs_o.tmp.o" 2>/dev/null \
+               | grep -qE " T glue_asm_last_call_max_gp_units_c$" \
+            && nm "$_cs_o.tmp.o" 2>/dev/null \
+               | grep -qE " T glue_asm_last_binop_preserve_homes_c$" \
+            && nm "$_cs_o.tmp.o" 2>/dev/null \
+               | grep -qE " T glue_asm_last_sret_call_temp_bytes_c$" \
+            && nm "$_cs_o.tmp.o" 2>/dev/null \
+               | grep -qE " T glue_asm_sum_block_call_spill_bytes$"; then
+            mv -f "$_cs_o.tmp.o" "$_cs_o"
+            _cs_built=1
+            echo "g05_relink_env: call_spill thin via $_cs_bin" >&2
+            break
+          fi
+          rm -f "$_cs_o.tmp.o"
+        done
+        if [ "$_cs_built" != "1" ]; then
+          echo "g05_relink_env: WARNING call_spill thin did not build" >&2
+        fi
+        unset _cs_built _cs_rc _cs_bin
+      fi
+      unset _cs_have
+    fi
+    unset _cs_x
     if [ -s build_asm/selfhost_pabi/call_spill.o ] \
       && nm build_asm/selfhost_pabi/call_spill.o 2>/dev/null \
            | grep -qE " T glue_asm_last_struct_lit_temp_bytes_c$"; then
-      if [ -n "$_cs_oc" ] \
-        && nm build_asm/selfhost_pabi/call_spill.o 2>/dev/null \
-             | grep -qE " T glue_asm_sum_block_call_spill_bytes$"; then
-        "$_cs_oc" --weaken-symbol=glue_asm_sum_block_call_spill_bytes \
-          build_asm/selfhost_pabi/call_spill.o 2>/dev/null \
-          && echo "g05_relink_env: 10.60 weaken call_spill sum_block (egg wins)" >&2 \
-          || true
+      _cs_egg_readers=0
+      for _cs_egg in src/runtime_pipeline_abi.o \
+          build_asm/selfhost_pabi/pabi_weak.o; do
+        [ -s "$_cs_egg" ] || continue
+        if nm "$_cs_egg" 2>/dev/null \
+             | grep -qE " T glue_asm_last_struct_lit_temp_bytes_c$"; then
+          _cs_egg_readers=1
+        fi
+      done
+      # Egg already has the readers: weaken the thin sum so that egg
+      # wins (shared w1500_cs_st). Track L egg has no readers: keep the
+      # thin sum strong and let the later pabi_weak weaken drop the egg.
+      # PLATFORM: WINDOWS.
+      if [ "$_cs_egg_readers" = "1" ]; then
+        if [ -n "$_cs_oc" ] \
+          && nm build_asm/selfhost_pabi/call_spill.o 2>/dev/null \
+               | grep -qE " T glue_asm_sum_block_call_spill_bytes$"; then
+          "$_cs_oc" --weaken-symbol=glue_asm_sum_block_call_spill_bytes \
+            build_asm/selfhost_pabi/call_spill.o 2>/dev/null \
+            && echo "g05_relink_env: 10.60 weaken call_spill sum_block (egg wins)" >&2 \
+            || true
+        fi
+      else
+        echo "g05_relink_env: call_spill thin keeps sum (egg has no last_* readers)" >&2
       fi
+      unset _cs_egg_readers _cs_egg
       _PABI_CALL_SPILL="build_asm/selfhost_pabi/call_spill.o"
       echo "g05_relink_env: 10.60 reinject call_spill.o" >&2
     fi
+    unset _cs_o
     mkdir -p build_asm/selfhost_pabi
     # assign_var_compound U faces — full av_assign satellite set.
     for _av in build_asm/selfhost_pabi/av_assign_*.o; do
@@ -15791,6 +15864,50 @@ case "$UNAME_S" in
         exit 1
       fi
       unset _oc _lor_egg _lor_sym
+    fi
+    ;;
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    # s213 host-cc calls glue_emit_assign_rhs_elf_c_mega. Darwin renames
+    # the egg short name. The Track L egg has no assign_rhs symbol.
+    # assign_win.o is assign_thin.x; the tip spelled that body
+    # pipeline_glue_emit_assign_rhs_elf_c. Rename only that symbol so
+    # the existing fallthrough reaches it. Do not add a second function.
+    # PLATFORM: WINDOWS.
+    if [ "${XLANG_G05_PRODUCT_LINK:-}" = "1" ] \
+      && [ -n "${_G05_W213_ASSIGN_RHS:-}" ] \
+      && [ -s "${_G05_W213_ASSIGN_RHS}" ] \
+      && nm "${_G05_W213_ASSIGN_RHS}" 2>/dev/null \
+        | grep -qE ' U [_]?glue_emit_assign_rhs_elf_c_mega$' \
+      && [ -s build_asm/selfhost_pabi/assign_win.o ] \
+      && nm build_asm/selfhost_pabi/assign_win.o 2>/dev/null \
+        | grep -qE ' T pipeline_glue_emit_assign_rhs_elf_c$'; then
+      _arh_egg_short=0
+      for _arh_egg in src/runtime_pipeline_abi.o \
+          build_asm/selfhost_pabi/pabi_weak.o; do
+        [ -s "$_arh_egg" ] || continue
+        if nm "$_arh_egg" 2>/dev/null \
+             | grep -qE ' T [_]?glue_emit_assign_rhs_elf_c$'; then
+          _arh_egg_short=1
+        fi
+      done
+      if [ "$_arh_egg_short" != "1" ]; then
+        _oc=""
+        if command -v llvm-objcopy >/dev/null 2>&1; then _oc=llvm-objcopy
+        elif command -v objcopy >/dev/null 2>&1; then _oc=objcopy
+        fi
+        if [ -n "$_oc" ]; then
+          "$_oc" \
+            --redefine-sym=pipeline_glue_emit_assign_rhs_elf_c=glue_emit_assign_rhs_elf_c_mega \
+            build_asm/selfhost_pabi/assign_win.o 2>/dev/null \
+            && echo "g05_relink_env: s213 Windows assign_rhs thin renamed to _mega" >&2 \
+            || echo "g05_relink_env: WARNING s213 Windows assign_rhs rename failed" >&2
+        else
+          echo "g05_relink_env: ERROR s213 Windows assign_rhs rename needs objcopy" >&2
+          exit 1
+        fi
+        unset _oc
+      fi
+      unset _arh_egg_short _arh_egg
     fi
     ;;
 esac

@@ -24,6 +24,7 @@
  * 87e06f04 is g_aw_pgo_emit_n, not valid. root_id has no Lxml;
  * aw_hostcc_root_id is defined by the reach_clear twin.
  * Linux keeps its own #else map.
+ * Windows Nov 5 tip uses cookie edf5c0f6 (valid c32abd59, root eeba97b0).
  * PLATFORM: SHARED host-cc; label shape is per-OS typool.
  */
 #if defined(__APPLE__)
@@ -38,6 +39,23 @@ extern int64_t aw_hostcc_root_id;
 #define g_aw_valid_slot (Lxml_c22abbc66bd41d3b)
 #define g_aw_reachable (Lxml_97c78f2f6bd41d3b)
 #define g_aw_root_id (aw_hostcc_root_id)
+#elif defined(_WIN32)
+/* Nov 5 tip reach_clear relocs, cookie edf5c0f6, movq stores.
+ * nmods/nfuncs/reachable prefixes match the Dec 25 map.
+ * valid is c32abd59 and root_id is eeba97b0 (.data, movabs -1).
+ * 87e06f04 and c22abbc6 are not in this object. Do not change the
+ * Linux #else map. PLATFORM: WINDOWS. */
+extern int64_t Lxml_47de0326edf5c0f6; /* g_aw_nmods */
+extern int64_t Lxml_5f00fba9edf5c0f6; /* g_aw_nfuncs */
+extern int64_t Lxml_c32abd59edf5c0f6; /* g_aw_valid */
+extern uint8_t Lxml_97c78f2fedf5c0f6[]; /* g_aw_reachable, 4096 start */
+extern int64_t Lxml_eeba97b0edf5c0f6; /* g_aw_root_id */
+
+#define g_aw_nmods (Lxml_47de0326edf5c0f6)
+#define g_aw_nfuncs (Lxml_5f00fba9edf5c0f6)
+#define g_aw_valid_slot (Lxml_c32abd59edf5c0f6)
+#define g_aw_reachable (Lxml_97c78f2fedf5c0f6)
+#define g_aw_root_id (Lxml_eeba97b0edf5c0f6)
 #else
 extern int32_t Lxml_47de03266bd41d3b; /* g_aw_nmods */
 extern int32_t Lxml_5f00fba96bd41d3b; /* g_aw_nfuncs */
