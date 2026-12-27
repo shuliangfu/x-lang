@@ -389,15 +389,28 @@ unset XLANG_PREFER_ASM_O
 
 log "log file: $LOG"
 
+# PLATFORM: WINDOWS — Git Bash puts C:/w64devkit/bin/find (find.exe) ahead of
+# /usr/bin/find. find.exe ignores -name/-delete and prints nothing, so the
+# wipe is a no-op and remaining_o prints 0 while the previous g05 objects
+# stay. Those objects rename parser_parse_one_function_impl to _tip, and
+# the next phase1 link then fails. /usr/bin/find is the POSIX one.
+# macOS and Ubuntu resolve find to POSIX already; prefer /usr/bin/find when
+# it exists so the same recipe is a real wipe. PLATFORM: SHARED.
+if [ -x /usr/bin/find ]; then
+  L4_FIND=/usr/bin/find
+else
+  L4_FIND=find
+fi
+
 # --- 1) Full wipe .o ---
 _l4_step_begin "1_wipe_o"
-log "step1: wipe ALL .o under compiler/ std/ core/"
-find compiler std core -name '*.o' -type f -delete 2>/dev/null || true
+log "step1: wipe ALL .o under compiler/ std/ core/ (find=$L4_FIND)"
+"$L4_FIND" compiler std core -name '*.o' -type f -delete 2>/dev/null || true
 # knife256 / 10.2: also drop frontend pure-asm stamps. L4 wipe left
 # parser_x.pure_asm / typeck_x.pure_asm / codegen_x.pure_asm while replacing
 # .o via Track L cold seed → g05_frontend_x_needs_host_cc rc=2 refuse.
 # PLATFORM: SHARED tip cold.
-find compiler -name '*.pure_asm' -type f -delete 2>/dev/null || true
+"$L4_FIND" compiler -name '*.pure_asm' -type f -delete 2>/dev/null || true
 # Flush directory entries before migrate so a late unlink cannot race phase1.
 sync 2>/dev/null || true
 _l4_step_end
@@ -427,7 +440,7 @@ _l4_step_end
 _l4_step_begin "3_check_clean"
 # PLATFORM: WINDOWS tip — BusyBox find can exit 1 on reserved names (compiler/nul)
 # while still listing; pipefail would abort L4 with no fail() line. Tolerate status.
-REMAINING_O="$(find compiler std core -name '*.o' -type f 2>/dev/null | wc -l | tr -d ' ' || true)"
+REMAINING_O="$("$L4_FIND" compiler std core -name '*.o' -type f 2>/dev/null | wc -l | tr -d ' ' || true)"
 if [ "$REMAINING_O" != "0" ]; then
   fail "remaining_o=$REMAINING_O after wipe (expected 0)"
 fi
