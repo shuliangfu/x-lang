@@ -441,6 +441,46 @@ g05_binop_set_pure() {
   return 0
 }
 
+# Nov 5 egg keeps linux/macos/freebsd cfg twins and P012s on the second let.
+# On Windows, compile the x_strip_not_windows_cfg view. The temp basename
+# stays the raw basename so no_mangle faces are unchanged. Other hosts
+# compile the raw file. Sets _g05_cfg_src. Sets _g05_cfg_dir when a temp
+# view exists; g05_win_egg_cfg_clear removes it. Call directly, not in $().
+# PLATFORM: WINDOWS.
+g05_win_egg_cfg_src() {
+  if [ -n "${_g05_cfg_dir:-}" ]; then
+    rm -rf "$_g05_cfg_dir"
+  fi
+  _g05_cfg_dir=""
+  _g05_cfg_src="${1:-}"
+  [ -n "$_g05_cfg_src" ] && [ -f "$_g05_cfg_src" ] || return 1
+  _g05_cfg_os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$_g05_cfg_os" in
+    Windows_NT*|MINGW*|MSYS*|CYGWIN*) ;;
+    *) return 0 ;;
+  esac
+  _g05_cfg_dir="$(mktemp -d "${TMPDIR:-/tmp}/g05_cfg.XXXXXX")" || {
+    _g05_cfg_dir=""
+    return 1
+  }
+  _g05_cfg_dst="${_g05_cfg_dir}/$(basename "$_g05_cfg_src")"
+  if ! bash scripts/ensure_host_cc_seed_o.sh strip-not-windows-cfg \
+      "$_g05_cfg_src" "$_g05_cfg_dst"; then
+    rm -rf "$_g05_cfg_dir"
+    _g05_cfg_dir=""
+    return 1
+  fi
+  _g05_cfg_src="$_g05_cfg_dst"
+  return 0
+}
+
+g05_win_egg_cfg_clear() {
+  if [ -n "${_g05_cfg_dir:-}" ]; then
+    rm -rf "$_g05_cfg_dir"
+    _g05_cfg_dir=""
+  fi
+}
+
 # w1535: ten by-value slice faces, the cast shim, and the marker.
 # One pure-asm emit. No -E fallback and no host cc of the seed.
 # PLATFORM: SHARED. $1 = output object. cwd is compiler/.
@@ -457,6 +497,12 @@ g05_binop_tramp_pure() {
     return 1
   fi
   rm -f "$_bo"
+  # Nov 5 egg P012s on linux/macos/freebsd cfg twins. Windows compiles
+  # the stripped view. Other hosts keep the raw path. PLATFORM: WINDOWS.
+  if ! g05_win_egg_cfg_src "$_bx"; then
+    echo "g05_ensure: P4 binop trampoline cfg-strip failed" >&2
+    return 1
+  fi
   # DIG tip_l4 Win: PE tip P012 on multi-cfg tramp; bi-first + .o-out.
   # Win bi keys -c off a .o suffix (mktemp paths without .o → BLD001 ld).
   # PLATFORM: WINDOWS.
@@ -470,7 +516,7 @@ g05_binop_tramp_pure() {
       for _xl in ./xlang_bi.exe ./xlang_bi; do
         [ -x "$_xl" ] || continue
         rm -f "$_bi_out"
-        if "$_xl" -backend asm -c "$_bx" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
+        if "$_xl" -backend asm -c "$_g05_cfg_src" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
           if [ "$_bi_out" != "$_bo" ]; then
             mv -f "$_bi_out" "$_bo" || cp -f "$_bi_out" "$_bo"
             rm -f "$_bi_out"
@@ -488,10 +534,11 @@ g05_binop_tramp_pure() {
     if ! (
       export XLANG_PREFER_ASM_O=1
       unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-      pure_asm_x_to_o_or_pin_egg "$_bo" "$_bx"
+      pure_asm_x_to_o_or_pin_egg "$_bo" "$_g05_cfg_src"
     ) || [ ! -s "$_bo" ]; then
       echo "g05_ensure: P4 binop trampoline pure-asm failed" >&2
       rm -f "$_bo"
+      g05_win_egg_cfg_clear
       return 1
     fi
   fi
@@ -502,8 +549,10 @@ g05_binop_tramp_pure() {
     || ! g05_obj_defines "$_bo" "pthin_expr_binop_tramp_w1535_anchor"; then
     echo "g05_ensure: P4 binop trampoline missing symbols" >&2
     rm -f "$_bo"
+    g05_win_egg_cfg_clear
     return 1
   fi
+  g05_win_egg_cfg_clear
   return 0
 }
 
@@ -556,6 +605,12 @@ g05_unary_tramp_pure() {
     return 1
   fi
   rm -f "$_bo"
+  # Nov 5 egg P012s on linux/macos/freebsd cfg twins. Windows compiles
+  # the stripped view. Other hosts keep the raw path. PLATFORM: WINDOWS.
+  if ! g05_win_egg_cfg_src "$_bx"; then
+    echo "g05_ensure: P4 unary trampoline cfg-strip failed" >&2
+    return 1
+  fi
   # DIG tip_l4 Win: PE tip P012 on multi-cfg tramp; pin_egg may skip bi when
   # uname/path odd under g05 — try xlang_bi.exe first. PLATFORM: WINDOWS.
   # Win bi keys -c off a .o suffix: mktemp paths without .o go through ld
@@ -570,7 +625,7 @@ g05_unary_tramp_pure() {
       for _xl in ./xlang_bi.exe ./xlang_bi; do
         [ -x "$_xl" ] || continue
         rm -f "$_bi_out"
-        if "$_xl" -backend asm -c "$_bx" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
+        if "$_xl" -backend asm -c "$_g05_cfg_src" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
           if [ "$_bi_out" != "$_bo" ]; then
             mv -f "$_bi_out" "$_bo" || cp -f "$_bi_out" "$_bo"
             rm -f "$_bi_out"
@@ -588,10 +643,11 @@ g05_unary_tramp_pure() {
     if ! (
       export XLANG_PREFER_ASM_O=1
       unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-      pure_asm_x_to_o_or_pin_egg "$_bo" "$_bx"
+      pure_asm_x_to_o_or_pin_egg "$_bo" "$_g05_cfg_src"
     ) || [ ! -s "$_bo" ]; then
       echo "g05_ensure: P4 unary trampoline pure-asm failed" >&2
       rm -f "$_bo"
+      g05_win_egg_cfg_clear
       return 1
     fi
   fi
@@ -601,8 +657,10 @@ g05_unary_tramp_pure() {
     || ! g05_obj_defines "$_bo" "pthin_expr_unary_tramp_w1536_anchor"; then
     echo "g05_ensure: P4 unary trampoline missing symbols" >&2
     rm -f "$_bo"
+    g05_win_egg_cfg_clear
     return 1
   fi
+  g05_win_egg_cfg_clear
   return 0
 }
 
@@ -655,6 +713,12 @@ g05_as_suffix_tramp_pure() {
     return 1
   fi
   rm -f "$_bo"
+  # Nov 5 egg P012s on linux/macos/freebsd cfg twins. Windows compiles
+  # the stripped view. Other hosts keep the raw path. PLATFORM: WINDOWS.
+  if ! g05_win_egg_cfg_src "$_bx"; then
+    echo "g05_ensure: P4 as_suffix trampoline cfg-strip failed" >&2
+    return 1
+  fi
   # DIG tip_l4 Win: PE tip P012 on multi-cfg tramp; bi-first + .o-out.
   # Win bi keys -c off a .o suffix (mktemp paths without .o → BLD001 ld).
   # PLATFORM: WINDOWS.
@@ -668,7 +732,7 @@ g05_as_suffix_tramp_pure() {
       for _xl in ./xlang_bi.exe ./xlang_bi; do
         [ -x "$_xl" ] || continue
         rm -f "$_bi_out"
-        if "$_xl" -backend asm -c "$_bx" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
+        if "$_xl" -backend asm -c "$_g05_cfg_src" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
           if [ "$_bi_out" != "$_bo" ]; then
             mv -f "$_bi_out" "$_bo" || cp -f "$_bi_out" "$_bo"
             rm -f "$_bi_out"
@@ -686,10 +750,11 @@ g05_as_suffix_tramp_pure() {
     if ! (
       export XLANG_PREFER_ASM_O=1
       unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-      pure_asm_x_to_o_or_pin_egg "$_bo" "$_bx"
+      pure_asm_x_to_o_or_pin_egg "$_bo" "$_g05_cfg_src"
     ) || [ ! -s "$_bo" ]; then
       echo "g05_ensure: P4 as_suffix trampoline pure-asm failed" >&2
       rm -f "$_bo"
+      g05_win_egg_cfg_clear
       return 1
     fi
   fi
@@ -699,8 +764,10 @@ g05_as_suffix_tramp_pure() {
     || ! g05_obj_defines "$_bo" "pthin_expr_as_suffix_tramp_w1537_anchor"; then
     echo "g05_ensure: P4 as_suffix trampoline missing symbols" >&2
     rm -f "$_bo"
+    g05_win_egg_cfg_clear
     return 1
   fi
+  g05_win_egg_cfg_clear
   return 0
 }
 
@@ -721,6 +788,12 @@ g05_ternary_tramp_pure() {
     return 1
   fi
   rm -f "$_bo"
+  # Nov 5 egg P012s on linux/macos/freebsd cfg twins. Windows compiles
+  # the stripped view. Other hosts keep the raw path. PLATFORM: WINDOWS.
+  if ! g05_win_egg_cfg_src "$_bx"; then
+    echo "g05_ensure: P4 ternary trampoline cfg-strip failed" >&2
+    return 1
+  fi
   # DIG tip_l4 Win: PE tip P012 on multi-cfg tramp; bi-first + .o-out.
   # Win bi keys -c off a .o suffix (mktemp paths without .o → BLD001 ld).
   # PLATFORM: WINDOWS.
@@ -734,7 +807,7 @@ g05_ternary_tramp_pure() {
       for _xl in ./xlang_bi.exe ./xlang_bi; do
         [ -x "$_xl" ] || continue
         rm -f "$_bi_out"
-        if "$_xl" -backend asm -c "$_bx" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
+        if "$_xl" -backend asm -c "$_g05_cfg_src" -o "$_bi_out" >/dev/null 2>&1 && [ -s "$_bi_out" ]; then
           if [ "$_bi_out" != "$_bo" ]; then
             mv -f "$_bi_out" "$_bo" || cp -f "$_bi_out" "$_bo"
             rm -f "$_bi_out"
@@ -752,10 +825,11 @@ g05_ternary_tramp_pure() {
     if ! (
       export XLANG_PREFER_ASM_O=1
       unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-      pure_asm_x_to_o_or_pin_egg "$_bo" "$_bx"
+      pure_asm_x_to_o_or_pin_egg "$_bo" "$_g05_cfg_src"
     ) || [ ! -s "$_bo" ]; then
       echo "g05_ensure: P4 ternary trampoline pure-asm failed" >&2
       rm -f "$_bo"
+      g05_win_egg_cfg_clear
       return 1
     fi
   fi
@@ -766,8 +840,10 @@ g05_ternary_tramp_pure() {
     || ! g05_obj_defines "$_bo" "pthin_expr_ternary_tramp_w1538_anchor"; then
     echo "g05_ensure: P4 ternary trampoline missing symbols" >&2
     rm -f "$_bo"
+    g05_win_egg_cfg_clear
     return 1
   fi
+  g05_win_egg_cfg_clear
   return 0
 }
 
