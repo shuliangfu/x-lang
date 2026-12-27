@@ -16399,7 +16399,7 @@ ensure_parser_asm_thin_glue_prefer() {
     Windows_NT*|MINGW*|MSYS*|CYGWIN*)
       if _pthin_u_tramp_hole "$nmfile"; then
         echo "ensure_parser_asm_thin_glue_prefer: Win tramp/P6b U hole after g05 (T=$n; log=$g05log)" >&2
-        grep -E " U _?(parser_asm_parse_type_ref_ptr_into_c|parser_lex_from_next_into_glue|parser_asm_empty_ident|parser_asm_string_lit_append|parser_asm_struct_lit_append|parser_finish_struct_lit|parser_parse_expr_ptr)" "$nmfile" | head -20 >&2 || true
+        grep -E " U _?(parser_asm_parse_type_ref_ptr_into_c|parser_lex_from_next_into_glue|parser_asm_empty_ident|parser_asm_string_lit_append|parser_asm_struct_lit_append|parser_finish_struct_lit|parser_asm_finish_struct_lit_from_type_ident|parser_parse_expr_ptr|lexer_src_data_store|lexer_src_len_store|parser_asm_stretch_skip_ws_and_comments_c|parser_asm_stretch_token_run_len_c)" "$nmfile" | head -20 >&2 || true
         rm -f "$nmfile"
         return 1
       fi

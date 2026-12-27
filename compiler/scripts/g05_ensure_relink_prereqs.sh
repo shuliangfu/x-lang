@@ -4083,6 +4083,32 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
               ;;
           esac
         fi
+        # P9a inside this glue U-refs lexer_src_*_store. The park TU is
+        # assembled for the later product relink, which is after the
+        # thin_glue nm gate. Merge that same .o here so the gate sees T.
+        # Do not use pthin_stretch_win_stubs (those stores are no-ops).
+        # PLATFORM: WINDOWS.
+        _park_os="$(uname -s 2>/dev/null || echo Unknown)"
+        case "$_park_os" in
+          Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+            if [ -f src/asm/lexer_src_park_pe.s ]; then
+              _park_o="build_asm/selfhost_pabi/lexer_src_park_pe.o"
+              mkdir -p build_asm/selfhost_pabi
+              if [ ! -s "$_park_o" ] || [ src/asm/lexer_src_park_pe.s -nt "$_park_o" ]; then
+                ${CC:-gcc} -c -o "$_park_o" src/asm/lexer_src_park_pe.s 2>/dev/null \
+                  || rm -f "$_park_o"
+              fi
+              if [ -s "$_park_o" ] \
+                && nm "$_park_o" 2>/dev/null | grep -qE " T _?lexer_src_data_store$" \
+                && nm "$_park_o" 2>/dev/null | grep -qE " T _?lexer_src_len_store$"; then
+                _pthin_link="$_pthin_link $_park_o"
+                echo "g05_ensure: lexer_src_park_pe.o → thin_glue (Win store; P9a U)"
+              else
+                echo "g05_ensure: lexer_src_park_pe.o missing T store (Win thin_glue)" >&2
+              fi
+            fi
+            ;;
+        esac
         if [ "$_pthin_full" = "1" ] && [ "$_pthin_full_gate" = "1" ]; then
           # shellcheck disable=SC2086
           if pure_ld_partial_merge parser_asm_thin_glue.o $_pthin_link 2>/dev/null; then
