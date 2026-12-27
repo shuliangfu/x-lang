@@ -38,6 +38,8 @@
  * + offsetof for slot/param i32). P12r dest-extras elem_array_dim
  * trampolines live in the .inc (same table). P12s method_on_param
  * trampoline lives in the .inc (pass g_fn_bound_* + fat trait-reg).
+ * Darwin cc packs the trailing stride,n i32 pair; the inc passes
+ * them as int64 so the .x into_c sees n in its own stack slot.
  * P12t hoist trampoline lives in the .inc (pass g_xlang_skip_impl_*
  * + fat trait-reg + g_w439_src_* + hold gnm[64]); inject_one stays C
  * (onefunc_result by-value). P12u trait_check trampoline lives in

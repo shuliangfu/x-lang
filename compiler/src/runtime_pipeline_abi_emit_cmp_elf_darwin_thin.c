@@ -19,6 +19,17 @@
  * Clean 16 before the pop when the right side leaves 16.
  * Kinds on that walk are the div leaf, add, shl, mul, and xor.
  * Do not add kind 10 here. Do not edit the .x.
+ * VAR > SUB. The egg loads the left var into x1 and treats a
+ * right-side subtract as already in x0. `1 > len - pi` then
+ * compares against the previous immediate (often 0) and takes
+ * the true arm. emit_expr of that subtract is the difference.
+ * Kind 5 is sub. Do not force this for add (kind 4): `n > a + b`
+ * already compares the sum. Do not edit the .x.
+ * Nested field on either side. `it.slot < it.inner.cap` and
+ * `s.hdr.magic != MAGIC` fast-load the other operand, then
+ * emit_expr of the nested field returns -1. A subtract wrapper
+ * already takes this push/pop and compiles. A field whose base
+ * is a VAR stays on the egg. Do not edit the .x.
  * Does not claim three-end L4 / STEP7.
  * PLATFORM: MACOS|DARWIN — official first-wins / LINK_WINNERS.
  */
@@ -457,7 +468,97 @@ int32_t pipeline_asm_emit_cmp_elf(void *arena, void *elf_ctx, int32_t cmp_expr_r
         }
     }
     left_ref2 = pipeline_expr_binop_left_ref_at(arena, cmp_expr_ref);
-    vr = glue_try_binop_cmp_rbx_rax_elf_c(arena, elf_ctx, left_ref2, right_ref, ctx, ta);
+    /* INDEX < ADD. The egg try returns 0 after loading only the left
+     * index, so `arr[1] < arr[0] + arr[1]` compares 10 with 10.
+     * emit_expr of that add is the sum. The slow path below already
+     * emits both sides. An add whose left is FIELD stays on the egg:
+     * emit_expr CG002s on FIELD + CALL.
+     * PLATFORM: MACOS|DARWIN. */
+    vr = 0;
+    if (pipeline_expr_kind_ord_at(arena, left_ref2) == 47
+        && pipeline_expr_kind_ord_at(arena, right_ref) == 4) {
+        int32_t add_l;
+        int32_t add_lk;
+
+        add_l = pipeline_expr_binop_left_ref_at(arena, right_ref);
+        add_lk = 0;
+        if (add_l > 0) {
+            add_lk = pipeline_expr_kind_ord_at(arena, add_l);
+        }
+        if (add_lk != 44) {
+            vr = -2;
+        }
+    }
+    /* ADD <= VAR. The egg try loads the right slot twice, so
+     * `si + 3 <= n` is `n <= n` and a while on that compare never
+     * exits. emit_expr of that add is the sum. FIELD + CALL stays
+     * on the egg: emit_expr CG002s on that shape. FIELD + a literal
+     * or cast (`out.pos + 1 < n`) must take the slow path; leaving
+     * it on the egg makes `//` and block comments compare `n < n`.
+     * PLATFORM: MACOS|DARWIN. */
+    if (vr != -2 && pipeline_expr_kind_ord_at(arena, left_ref2) == 4) {
+        int32_t add_l;
+        int32_t add_lk;
+        int32_t add_r;
+        int32_t add_rk;
+
+        add_l = pipeline_expr_binop_left_ref_at(arena, left_ref2);
+        add_lk = 0;
+        if (add_l > 0) {
+            add_lk = pipeline_expr_kind_ord_at(arena, add_l);
+        }
+        add_r = 0;
+        add_rk = 0;
+        if (add_lk == 44) {
+            add_r = pipeline_expr_binop_right_ref_at(arena, left_ref2);
+            if (add_r > 0) {
+                add_rk = pipeline_expr_kind_ord_at(arena, add_r);
+            }
+        }
+        /* Kind 48 is CALL. Every other right side, including a
+         * field plus a one-immediate, emits the sum. */
+        if (add_lk != 44 || add_rk != 48) {
+            vr = -2;
+        }
+    }
+    /* VAR > SUB. The egg loads the left var into x1 and treats a
+     * right-side subtract as already in x0. `1 > len - pi` then
+     * compares against the previous immediate (often 0) and takes
+     * the true arm. emit_expr of that subtract is the difference.
+     * Kind 5 is sub. Add (kind 4) stays on the egg.
+     * PLATFORM: MACOS|DARWIN. */
+    if (vr != -2 && pipeline_expr_kind_ord_at(arena, right_ref) == 5) {
+        vr = -2;
+    }
+    /* Nested field (its base is a field) on either side.
+     * The egg fast-loads the other operand, then emit_expr of the
+     * nested field returns -1. Push the left and emit the right.
+     * A field whose base is a VAR stays on the egg.
+     * PLATFORM: MACOS|DARWIN. */
+    if (vr != -2) {
+        int32_t base;
+        int32_t nested;
+
+        nested = 0;
+        if (pipeline_expr_kind_ord_at(arena, left_ref2) == 44) {
+            base = pipeline_expr_field_access_base_ref(arena, left_ref2);
+            if (base > 0 && pipeline_expr_kind_ord_at(arena, base) == 44) {
+                nested = 1;
+            }
+        }
+        if (nested == 0 && pipeline_expr_kind_ord_at(arena, right_ref) == 44) {
+            base = pipeline_expr_field_access_base_ref(arena, right_ref);
+            if (base > 0 && pipeline_expr_kind_ord_at(arena, base) == 44) {
+                nested = 1;
+            }
+        }
+        if (nested != 0) {
+            vr = -2;
+        }
+    }
+    if (vr != -2) {
+        vr = glue_try_binop_cmp_rbx_rax_elf_c(arena, elf_ctx, left_ref2, right_ref, ctx, ta);
+    }
     if (vr == -1) {
         return -1;
     }

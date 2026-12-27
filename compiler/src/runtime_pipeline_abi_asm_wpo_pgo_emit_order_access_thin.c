@@ -1,27 +1,23 @@
 /* Host-gcc twin of pipeline_asm_wpo_pgo_emit_order_count and
  * pipeline_asm_wpo_pgo_emit_order_at (runtime_pipeline_abi_asm_wpo_thin.x).
  * After the s303 prepare keeper writes n into the live Lxml slot
- * (Lxml_8ae073bdedf5c0f6 - 8), the landed asm_wpo_thin.o count / at
- * bodies load the end label itself (no minus size). Official run /
- * -backend asm -c then sees emit_n = 0, skips mega emit, and
- * seed_asm_reject_empty_elf_text returns -2 (empty text, nf > 0)
- * which rt_ab_step_finish reports as CG002. Official source returns
+ * Dec 25 asm_wpo_thin.o count / at load cookie 6bd41d3b at the
+ * common start: 87e06f04 is g_aw_pgo_emit_n (count's only reloc)
+ * and 4d9e25b9 is g_aw_pgo_emit_order. Official source returns
  * g_aw_pgo_emit_n and indexes g_aw_pgo_emit_order, which must share
- * the same live Darwin Lxml slots as the s249 / s302 / s303 twins
- * (cookie edf5c0f6; symbol - size for COMMON). Do not rebuild the
- * whole thin via pin-egg (different Lxml cookie / short names).
- * Do not unwind s285 or s303. Official lazy-prepare must call the
- * short name pipeline_asm_wpo_pgo_emit_order_prepare, not a G.7
- * loser of that name. PLATFORM: Darwin official first-wins /
- * LINK_WINNERS. */
+ * those slots with the s249 / s302 / s303 twins. Do not rebuild the
+ * whole thin via pin-egg. Do not unwind s285 or s303. Official
+ * lazy-prepare must call the short name
+ * pipeline_asm_wpo_pgo_emit_order_prepare, not a G.7 loser of that
+ * name. PLATFORM: Darwin official first-wins / LINK_WINNERS. */
 #include <stdint.h>
 
 #if defined(__APPLE__)
-extern uint8_t Lxml_8ae073bdedf5c0f6[]; /* g_aw_pgo_emit_n, 8 */
-extern uint8_t Lxml_4c9e2426edf5c0f6[]; /* g_aw_pgo_emit_order, 16384 */
+extern int64_t Lxml_87e06f046bd41d3b;  /* g_aw_pgo_emit_n */
+extern uint8_t Lxml_4d9e25b96bd41d3b[]; /* g_aw_pgo_emit_order, 16384 start */
 
-#define g_aw_pgo_emit_n (*(int32_t *)(Lxml_8ae073bdedf5c0f6 - 8))
-#define g_aw_pgo_emit_order ((int32_t *)(Lxml_4c9e2426edf5c0f6 - 16384))
+#define g_aw_pgo_emit_n (Lxml_87e06f046bd41d3b)
+#define g_aw_pgo_emit_order ((int32_t *)Lxml_4d9e25b96bd41d3b)
 
 uint8_t *pipeline_asm_wpo_get_emit_mod(void);
 void pipeline_asm_wpo_pgo_emit_order_prepare(uint8_t *m);

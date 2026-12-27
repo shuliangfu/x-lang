@@ -276,11 +276,14 @@ export function diag_report(file: *u8, line: i32, col: i32, kind: *u8, msg: *u8,
 // See implementation.
 // diag_store_ptr_le: see function docblock below.
 
-/** Exported function `diag_store_ptr_le`.
- * Implements `diag_store_ptr_le`.
- * @param p *u8
- * @param val *u8
+/**
+ * Store 8 little-endian bytes of a pointer.
+ * usize `/` and `%` in this product are 32-bit, so they drop the half above 4GB.
+ * Shifts stay in x registers and keep every byte.
+ * @param p *u8 — destination; null is a no-op; caller owns 8 bytes
+ * @param val *u8 — pointer bits to store
  * @return void
+ * PLATFORM: SHARED — LE hosts (Darwin arm64, Linux x86_64, Windows x64).
  */
 #[no_mangle]
 export function diag_store_ptr_le(p: *u8, val: *u8): void {
@@ -289,38 +292,24 @@ export function diag_store_ptr_le(p: *u8, val: *u8): void {
   }
   unsafe {
     let a: usize = val as usize;
-    let m: usize = 256;
-    let b0: usize = a % m;
-    let a1: usize = a / m;
-    let b1: usize = a1 % m;
-    let a2: usize = a1 / m;
-    let b2: usize = a2 % m;
-    let a3: usize = a2 / m;
-    let b3: usize = a3 % m;
-    let a4: usize = a3 / m;
-    let b4: usize = a4 % m;
-    let a5: usize = a4 / m;
-    let b5: usize = a5 % m;
-    let a6: usize = a5 / m;
-    let b6: usize = a6 % m;
-    let a7: usize = a6 / m;
-    let b7: usize = a7 % m;
-    p[0] = b0 as u8;
-    p[1] = b1 as u8;
-    p[2] = b2 as u8;
-    p[3] = b3 as u8;
-    p[4] = b4 as u8;
-    p[5] = b5 as u8;
-    p[6] = b6 as u8;
-    p[7] = b7 as u8;
+    p[0] = (a & 255) as u8;
+    p[1] = ((a >> 8) & 255) as u8;
+    p[2] = ((a >> 16) & 255) as u8;
+    p[3] = ((a >> 24) & 255) as u8;
+    p[4] = ((a >> 32) & 255) as u8;
+    p[5] = ((a >> 40) & 255) as u8;
+    p[6] = ((a >> 48) & 255) as u8;
+    p[7] = ((a >> 56) & 255) as u8;
   }
 }
 
-/** Exported function `diag_store_usize_le`.
- * Implements `diag_store_usize_le`.
- * @param p *u8
- * @param val usize
+/**
+ * Store 8 little-endian bytes of a usize.
+ * Same shift codec as diag_store_ptr_le. `/` and `%` would drop bits above 4GB.
+ * @param p *u8 — destination; null is a no-op; caller owns 8 bytes
+ * @param val usize — bits to store
  * @return void
+ * PLATFORM: SHARED — LE hosts.
  */
 #[no_mangle]
 export function diag_store_usize_le(p: *u8, val: usize): void {
@@ -329,30 +318,14 @@ export function diag_store_usize_le(p: *u8, val: usize): void {
   }
   unsafe {
     let a: usize = val;
-    let m: usize = 256;
-    let b0: usize = a % m;
-    let a1: usize = a / m;
-    let b1: usize = a1 % m;
-    let a2: usize = a1 / m;
-    let b2: usize = a2 % m;
-    let a3: usize = a2 / m;
-    let b3: usize = a3 % m;
-    let a4: usize = a3 / m;
-    let b4: usize = a4 % m;
-    let a5: usize = a4 / m;
-    let b5: usize = a5 % m;
-    let a6: usize = a5 / m;
-    let b6: usize = a6 % m;
-    let a7: usize = a6 / m;
-    let b7: usize = a7 % m;
-    p[0] = b0 as u8;
-    p[1] = b1 as u8;
-    p[2] = b2 as u8;
-    p[3] = b3 as u8;
-    p[4] = b4 as u8;
-    p[5] = b5 as u8;
-    p[6] = b6 as u8;
-    p[7] = b7 as u8;
+    p[0] = (a & 255) as u8;
+    p[1] = ((a >> 8) & 255) as u8;
+    p[2] = ((a >> 16) & 255) as u8;
+    p[3] = ((a >> 24) & 255) as u8;
+    p[4] = ((a >> 32) & 255) as u8;
+    p[5] = ((a >> 40) & 255) as u8;
+    p[6] = ((a >> 48) & 255) as u8;
+    p[7] = ((a >> 56) & 255) as u8;
   }
 }
 
@@ -433,66 +406,61 @@ export function diag_snap_store_i32(snap: *u8, off: i32, val: i32): void {
   }
 }
 
-/** Exported function `diag_snap_load_ptr`.
- * Implements `diag_snap_load_ptr`.
- * @param snap *u8
- * @param off i32
- * @return i64 — pointer bits in rax; link name unchanged
+/**
+ * Load a pointer stored as 8 little-endian bytes.
+ * 256^4 does not fit in the product's 32-bit multiply, so bytes 4..7 used to vanish.
+ * Each byte is shifted into its place with a 64-bit lsl.
+ * @param snap *u8 — base; null returns 0
+ * @param off i32 — byte offset of the 8-byte slot
+ * @return i64 — pointer bits; 0 when snap is null
+ * PLATFORM: SHARED — LE hosts.
  */
 #[no_mangle]
 export function diag_snap_load_ptr(snap: *u8, off: i32): i64 {
-  // The eight live multiplies store past a short frame. The pad widens it.
-  let pad: u8[128] = [];
-  pad[0] = 0;
   if (snap == 0 as *u8) {
     return (0 as *u8) as i64;
   }
   unsafe {
     let q: *u8 = snap + off;
-    let m: usize = 256;
-    let m2: usize = m * m;
-    let m4: usize = m2 * m2;
-    let a0: usize = q[0] as usize;
-    let a1: usize = a0 + (q[1] as usize) * m;
-    let a2: usize = a1 + (q[2] as usize) * m2;
-    let a3: usize = a2 + (q[3] as usize) * (m2 * m);
-    let a4: usize = a3 + (q[4] as usize) * m4;
-    let a5: usize = a4 + (q[5] as usize) * (m4 * m);
-    let a6: usize = a5 + (q[6] as usize) * (m4 * m2);
-    let a7: usize = a6 + (q[7] as usize) * (m4 * m2 * m);
-    return (a7 as *u8) as i64;
+    let b0: usize = q[0] as usize;
+    let b1: usize = q[1] as usize;
+    let b2: usize = q[2] as usize;
+    let b3: usize = q[3] as usize;
+    let b4: usize = q[4] as usize;
+    let b5: usize = q[5] as usize;
+    let b6: usize = q[6] as usize;
+    let b7: usize = q[7] as usize;
+    let a: usize = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56);
+    return (a as *u8) as i64;
   }
   return (0 as *u8) as i64;
 }
 
-/** Exported function `diag_snap_load_usize`.
- * Implements `diag_snap_load_usize`.
- * @param snap *u8
- * @param off i32
- * @return i64 — usize bits in rax; link name unchanged
+/**
+ * Load a usize stored as 8 little-endian bytes.
+ * Same shift rebuild as diag_snap_load_ptr. A 32-bit multiply drops bytes 4..7.
+ * @param snap *u8 — base; null returns 0
+ * @param off i32 — byte offset of the 8-byte slot
+ * @return i64 — usize bits; 0 when snap is null
+ * PLATFORM: SHARED — LE hosts.
  */
 #[no_mangle]
 export function diag_snap_load_usize(snap: *u8, off: i32): i64 {
-  // Same frame widen as diag_snap_load_ptr. PLATFORM: SHARED.
-  let pad: u8[128] = [];
-  pad[0] = 0;
   if (snap == 0 as *u8) {
     return (0) as i64;
   }
   unsafe {
     let q: *u8 = snap + off;
-    let m: usize = 256;
-    let m2: usize = m * m;
-    let m4: usize = m2 * m2;
-    let a0: usize = q[0] as usize;
-    let a1: usize = a0 + (q[1] as usize) * m;
-    let a2: usize = a1 + (q[2] as usize) * m2;
-    let a3: usize = a2 + (q[3] as usize) * (m2 * m);
-    let a4: usize = a3 + (q[4] as usize) * m4;
-    let a5: usize = a4 + (q[5] as usize) * (m4 * m);
-    let a6: usize = a5 + (q[6] as usize) * (m4 * m2);
-    let a7: usize = a6 + (q[7] as usize) * (m4 * m2 * m);
-    return (a7) as i64;
+    let b0: usize = q[0] as usize;
+    let b1: usize = q[1] as usize;
+    let b2: usize = q[2] as usize;
+    let b3: usize = q[3] as usize;
+    let b4: usize = q[4] as usize;
+    let b5: usize = q[5] as usize;
+    let b6: usize = q[6] as usize;
+    let b7: usize = q[7] as usize;
+    let a: usize = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56);
+    return (a) as i64;
   }
   return (0) as i64;
 }

@@ -15,7 +15,8 @@
 //     has a call (gp from glue_asm_last_call_max_gp_units_c). The host check
 //     is link_abi_host_is_windows() at run time instead of #ifdef _WIN32.
 // src/runtime_pipeline_abi.x is not edited (pabi is not rebuilt).
-// 10.22: +512 pad when size>=2048 (method_sig expr-temp smash of caller LR).
+// 10.22: when size>=2048, pad by max(2048, size/2) so expr temps stay
+// below the arm64 x19 save (method_sig was +512; w1009 still overflowed).
 // g05_relink_env.sh compiles this with the current product (pure asm, no host
 // cc) and links it ahead of pabi; Windows weakens the pabi_weak T.
 // PLATFORM: SHARED freestanding frame-size · MACOS|ARM64 · LINUX x86_64 · WINDOWS x86_64.
@@ -645,14 +646,23 @@ export function pipeline_asm_compute_frame_size_c(num_params: i32, arena: *u8, b
       size = size + out;
     }
   }
-  // 10.22: large bodies (e.g. parser_asm_skip_one_trait_method_sig_into_c)
-  // bump next_offset past the prologue frame during expr temps; the first
-  // overrun lands on the caller saved LR (Darwin watch: str [x29,#0xe68]
-  // with frame 0xe60 → EXC_BAD_ACCESS address=0x1 on boundary dyn_*).
-  // Pad when the core frame is already large so emit temps stay inside.
-  // PLATFORM: SHARED.
+  // 10.22: large bodies bump next_offset past the prologue during expr
+  // temps. The first overrun lands on the caller saved LR (Darwin watch:
+  // str [x29,#0xe68] with frame 0xe60). A flat +512 covered that case.
+  // w1009_body_sync_level still stores through [x29,#0x1418] while the
+  // request is 0x1010; the arm64 prologue parks x19 at that request and
+  // allocates request+16, so the high slots smash the caller's saved
+  // frame (g_w1009_depth). Half the core was not enough for
+  // lexer_next_body_into: product emit stored [x29,#0x2050] while the
+  // prologue request was 0x1eb0 (alloc 0x1ec0) and the epilogue restored
+  // x29 as 0. Match the core again, and at least 2048, so x19 sits above
+  // that slot. PLATFORM: SHARED.
   if (size >= 2048) {
-    size = size + 512;
+    let bump: i32 = size;
+    if (bump < 2048) {
+      bump = 2048;
+    }
+    size = size + bump;
     rem = size % 16;
     if (rem != 0) {
       size = size + (16 - rem);

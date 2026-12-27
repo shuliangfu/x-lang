@@ -149,6 +149,10 @@ PYEOF
 fi
 
 echo "g05_prepare_and_relink: ensure prereqs (shell, no make)"
+# Egg renames (assign_rhs → _mega, logor/logand → _pabi_stubdead) run
+# only under this flag. Bootstrap phase1 also sources g05_relink_env via
+# pthin prefer and must keep the short names. PLATFORM: SHARED.
+export XLANG_G05_PRODUCT_LINK=1
 bash scripts/g05_ensure_relink_prereqs.sh
 
 echo "g05_prepare_and_relink: export link env (shell) + final link"

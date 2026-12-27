@@ -38,17 +38,24 @@ export function typeck_check_expr_binop_cmp(
     let lk_cmp: i32 = 0;
     let rk_cmp: i32 = 0;
     let ord_lit: i32 = 0;
+    let ord_float: i32 = 1;
     let ord_f32: i32 = 14;
+    let ord_f64: i32 = 15;
     let ord_logand: i32 = 20;
     let ord_logor: i32 = 21;
     let expr_kind_cmp: i32 = 0;
     let line_ac: i32 = 0;
     let col_ac: i32 = 0;
     let is_logical: i32 = 0;
-    if (typeck_check_expr(module, arena, bop_l, return_type_ref, ctx) != 0) {
+    // Operands of a compare are not the function result. Passing the
+    // caller return type (i32) into a float lit on the right restamps
+    // an f64 formal, and a later call with an f64 variable fails.
+    // Peer f32/f64 lit coerce below still stamps the literal.
+    // PLATFORM: SHARED.
+    if (typeck_check_expr(module, arena, bop_l, 0, ctx) != 0) {
       return 0 - 1;
     }
-    if (typeck_check_expr(module, arena, bop_r, return_type_ref, ctx) != 0) {
+    if (typeck_check_expr(module, arena, bop_r, 0, ctx) != 0) {
       return 0 - 1;
     }
     if (typeck_expr_is_null_keyword(arena, bop_l) != 0
@@ -112,6 +119,10 @@ export function typeck_check_expr_binop_cmp(
         typeck_coerce_init_float_lit_to_decl(arena, bop_r, lt_cmp, ord_f32, rk_cmp);
       } else if (rko_cmp == ord_f32) {
         typeck_coerce_init_float_lit_to_decl(arena, bop_l, rt_cmp, ord_f32, lk_cmp);
+      } else if (lko_cmp == ord_f64 && rk_cmp == ord_float) {
+        typeck_coerce_init_float_lit_to_decl(arena, bop_r, lt_cmp, ord_f64, rk_cmp);
+      } else if (rko_cmp == ord_f64 && lk_cmp == ord_float) {
+        typeck_coerce_init_float_lit_to_decl(arena, bop_l, rt_cmp, ord_f64, lk_cmp);
       }
       if (typeck_type_is_aggregate_cmp_operand(module, arena, lt_cmp) != 0
       || typeck_type_is_aggregate_cmp_operand(module, arena, rt_cmp) != 0) {

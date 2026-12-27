@@ -210,8 +210,9 @@ int labi_od_simple_group_sym_count(int g) {
     return 5;
   if (g == 5)
     return 3;
+  /* PLATFORM: SHARED — full core/option/option.o export surface (mirror list.x; was 4). */
   if (g == 6)
-    return 4;
+    return 30;
   /* PLATFORM: SHARED — core.result short API + *_i32 aliases (mirror list.x; was 4). */
   if (g == 7)
     return 10;

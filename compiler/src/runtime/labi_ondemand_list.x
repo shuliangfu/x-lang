@@ -320,8 +320,11 @@ export function labi_od_simple_group_sym_count(g: i32): i32 {
   if (g == 5) {
     return 3;
   }
+  /* PLATFORM: SHARED — full core/option/option.o export surface.
+   * Was 4 (*_i32 only). u8 / ptr_u8 / u64 callers never opened the gate
+   * (tests/option/main.x BLD001). Exact matcher; one table. */
   if (g == 6) {
-    return 4;
+    return 30;
   }
   // PLATFORM: SHARED — core.result short API (is_ok/is_err/unwrap_or/err/ok) + *_i32 aliases.
   // Was 4 (ok_i32/is_ok_i32/err_i32/ok): sole is_err/unwrap_or/err never opened gate → BLD001.

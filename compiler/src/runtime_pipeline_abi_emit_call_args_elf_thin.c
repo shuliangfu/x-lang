@@ -9,8 +9,38 @@
  * CALL core_result_ok path (SET_FUNC n=12 map, w1545_pend=1 so the
  * already-folded sysv_f32 early return is skipped). Same class as typool
  * sysv_f32_xmm i32[96] shallow-lea (writer 0x1403fdba3, already folded).
- * Do not idx8 the documentation .x twin. */
+ * Do not idx8 the documentation .x twin.
+ *
+ * PLATFORM: LINUX — x86_64 self-host writes `let i = 0` at one frame
+ * slot and indexes is_sse[i] through another, so the classify loop
+ * SIGSEGVs on a call that returns a >16-byte struct (std/error
+ * ErrorChain). Darwin host-cc objects export the
+ * backend_call_dispatch_* spellings; the Linux .x exports the short
+ * names. The map is non-Apple only, so the Darwin s381 object is
+ * unchanged.
+ */
 #include <stdint.h>
+
+#ifndef __APPLE__
+#define backend_call_dispatch_glue_aapcs64_arg_is_byref_c glue_aapcs64_arg_is_byref_c
+#define backend_call_dispatch_glue_aapcs64_call_n_stack_c glue_aapcs64_call_n_stack_c
+#define backend_call_dispatch_glue_aapcs64_hfa_nregs_c glue_aapcs64_hfa_nregs_c
+#define backend_call_dispatch_glue_apple_va_force_stack_c glue_apple_va_force_stack_c
+#define backend_call_dispatch_glue_arg_ref_is_f64_width_c glue_arg_ref_is_f64_width_c
+#define backend_call_dispatch_glue_arg_ref_is_sse_float_c glue_arg_ref_is_sse_float_c
+#define backend_call_dispatch_glue_call_stk_extra_advance glue_call_stk_extra_advance
+#define backend_call_dispatch_glue_call_stk_extra_align glue_call_stk_extra_align
+#define backend_call_dispatch_glue_emit_arm64_host_mem_arg_addr_to_rax_c glue_emit_arm64_host_mem_arg_addr_to_rax_c
+#define backend_call_dispatch_glue_sysv_arg_is_memory_by_value_c glue_sysv_arg_is_memory_by_value_c
+#define backend_call_dispatch_glue_sysv_load_spill_to_arg_regs_elf_c glue_sysv_load_spill_to_arg_regs_elf_c
+#define backend_call_dispatch_glue_sysv_push_int_stack_arg_elf_c glue_sysv_push_int_stack_arg_elf_c
+#define backend_call_dispatch_glue_sysv_spill_rax_rdx_to_frame_c glue_sysv_spill_rax_rdx_to_frame_c
+#define backend_call_dispatch_w1521_win_mem_byref_sz w1521_win_mem_byref_sz
+#define backend_call_dispatch_w1545_pend_is w1545_pend_is
+#define backend_call_dispatch_w1545_pend_rcx_emit w1545_pend_rcx_emit
+#define backend_call_dispatch_w1546_park_call_sret_arg0 w1546_park_call_sret_arg0
+#define backend_call_dispatch_w1546_reload_call_sret_arg0 w1546_reload_call_sret_arg0
+#endif
 
 extern int32_t glue_asm_call_reg_max(int32_t ta);
 extern int32_t pipeline_asm_abi_f32_xmm_enabled_c(void);

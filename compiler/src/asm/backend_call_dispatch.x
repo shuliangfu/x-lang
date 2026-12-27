@@ -283,6 +283,7 @@ export extern function codegen_find_impl_method_for_type(module: *u8, arena: *u8
 export extern function pipeline_module_func_num_params_at(m: *u8, fi: i32): i32;
 export extern function pipeline_module_func_is_variadic_at(m: *u8, fi: i32): i32;
 export extern function pipeline_module_func_param_type_ref_at(m: *u8, fi: i32, pi: i32): i32;
+export extern function glue_call_arg_resolve_var_stack_off_elf_c(arena: *u8, ctx: *u8, var_expr_ref: i32): i32;
 export extern function pipeline_type_elem_ref_at(a: *u8, tr: i32): i32;
 /** TYPE_ARRAY size (N in T[N]) for mid suffix `_aN`. PLATFORM: SHARED. */
 export extern function pipeline_type_array_size_at(a: *u8, tr: i32): i32;
@@ -5523,18 +5524,83 @@ function w1521_try_emit_import_method(arena: *u8, elf_ctx: *u8, expr_ref: i32, c
 // Import METHOD must not stay in the large tail either: typool compared
 // the wrong mod_ref / base_len slots and skipped mangle/call emit.
 /**
- * METHOD_CALL dispatch: early builtins, field fn, import method, then tail.
+ * Emit METHOD_CALL p.m() when self is one by-value local of at most 8 bytes.
+ * The UFCS tail keeps spill_off in i32[96]. Typool writes that slot in one
+ * place and reads another, so the reload is mov 0(%rbp), %rax; mov %rax, %rdi.
+ * [rbp+0] is the saved frame pointer. primary_ident_heads then exits with a
+ * stack address instead of 106. Field loads of the same local already use the
+ * real positive slot (p at 0x20, q at 0x50). This helper loads that slot.
+ * Extra args, pointer self, sret, and dep callees return 0 so the tail owns them.
+ * ta other than 0 returns 0 before any emit. ARM64 already exits 106 via the tail.
+ * Linux cold host-cc mirrors this body. Do not grow a second algorithm.
+ * @param arena *u8 — AST arena; null returns 0
+ * @param elf_ctx *u8 — ELF emit context; null returns 0
+ * @param expr_ref i32 — METHOD_CALL expression
+ * @param ctx *u8 — asm function context; null returns 0
+ * @param ta i32 — 0 x86_64, 1 arm64, 2 riscv64
+ * @return i32 — 1 emitted, 0 not this shape, -1 emit failed
+ * PLATFORM: LINUX|x86_64 SysV (rdi). ARM64 and other ta keep the tail.
+ */
+function w1521_emit_var_self_zero_arg(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
+  if (arena == 0 as *u8) { return 0; }
+  if (elf_ctx == 0) { return 0; }
+  if (ctx == 0 as *u8) { return 0; }
+  // Spill-0 is the Linux x86_64 UFCS reload. Other targets keep the tail.
+  if (ta != 0) { return 0; }
+  unsafe {
+    let nargs: i32 = pipeline_expr_method_call_num_args_at(arena, expr_ref);
+    if (nargs != 0) { return 0; }
+    if (w1521_method_base_kind_is_var(arena, expr_ref) == 0) { return 0; }
+    if (w1521_method_dep_is_dyn(arena, expr_ref) != 0) { return 0; }
+    let r_fn: i32 = w1521_method_rfn(arena, expr_ref);
+    if (r_fn < 0) { return 0; }
+    let r_dep: i32 = pipeline_expr_call_resolved_dep_index_at(arena, expr_ref);
+    if (r_dep >= 0) { return 0; }
+    let mod_ref: *u8 = w1521_method_mod_ref(ctx);
+    if (mod_ref == 0 as *u8) { return 0; }
+    let np: i32 = pipeline_module_func_num_params_at(mod_ref, r_fn);
+    if (np != 1) { return 0; }
+    let p0: i32 = pipeline_module_func_param_type_ref_at(mod_ref, r_fn, 0);
+    if (p0 <= 0) { return 0; }
+    // TYPE_PTR = 9. A pointer self is the slot address, not the qword in it.
+    if (pipeline_type_kind_ord_at(arena, p0) == 9) { return 0; }
+    let base: i32 = w1521_method_base_ref(arena, expr_ref);
+    if (base <= 0) { return 0; }
+    let sz: i32 = glue_sysv_arg_byte_size_c(arena, ctx, p0, base);
+    if (sz <= 0) { return 0; }
+    if (sz > 8) { return 0; }
+    if (pipeline_asm_emit_call_sret_reg_shift_c() != 0) { return 0; }
+    let off: i32 = glue_call_arg_resolve_var_stack_off_elf_c(arena, ctx, base);
+    // 0 is [rbp+0], the saved frame. Locals start at a positive slot.
+    if (off <= 0) { return 0; }
+    if (backend_enc_load_rbp_to_rax_arch(elf_ctx, off, ta) != 0) { return 0 - 1; }
+    if (ta == 0) {
+      if (backend_enc_mov_rax_to_arg_reg_arch(elf_ctx, 0, ta) != 0) { return 0 - 1; }
+    }
+    let sym: u8[256] = [];
+    let sym_len: i32 = glue_asm_build_func_export_sym_c(mod_ref, arena, r_fn, &sym[0], 256);
+    if (sym_len <= 0) { return 0 - 1; }
+    if (glue_asm_enc_call_redirected(elf_ctx, &sym[0], sym_len, ta) != 0) { return 0 - 1; }
+    if (glue_asm_harvest_call_ret_to_gpr_c(arena, elf_ctx, expr_ref, ta) != 0) { return 0 - 1; }
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * METHOD_CALL dispatch: early builtins, field fn, import method, var self, tail.
  * Darwin s372 host-cc twin is backend_call_dispatch_w1521_emit_method_body.
- * The linked body calls early and then the tail.
- * try_emit_method_field_fn and try_emit_import_method are missing,
- * so fmt.println falls into the tail and hello -o returns CG002.
+ * That twin calls early and then the tail. try_emit_method_field_fn and
+ * try_emit_import_method were missing, so fmt.println fell into the tail.
+ * Linux cold host-cc calls w1521_emit_var_self_zero_arg before the tail.
+ * The large tail still owns every shape this helper returns 0 for.
  * @param arena *u8 — AST arena; null returns -1
  * @param elf_ctx *u8 — ELF emit context; null returns -1
  * @param expr_ref i32 — METHOD_CALL expression ref
  * @param ctx *u8 — asm function context; null returns -1
- * @param ta i32 — 0 x86_64, 1 arm64
+ * @param ta i32 — 0 x86_64, 1 arm64, 2 riscv64
  * @return i32 — 0 ok, -1 fail
- * PLATFORM: SHARED dispatch. The Darwin twin is the linked body.
+ * PLATFORM: SHARED dispatch. LINUX cold twin calls the var-self helper.
  */
 function w1521_emit_method_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
@@ -5547,6 +5613,9 @@ function w1521_emit_method_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u
   if (st < 0) { return 0 - 1; }
   if (st > 0) { return 0; }
   st = w1521_try_emit_import_method(arena, elf_ctx, expr_ref, ctx, ta);
+  if (st < 0) { return 0 - 1; }
+  if (st > 0) { return 0; }
+  st = w1521_emit_var_self_zero_arg(arena, elf_ctx, expr_ref, ctx, ta);
   if (st < 0) { return 0 - 1; }
   if (st > 0) { return 0; }
   return w1521_emit_method_body_tail(arena, elf_ctx, expr_ref, ctx, ta);

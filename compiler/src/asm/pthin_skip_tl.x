@@ -686,6 +686,1310 @@ function p12g_load_i32(base: *u8, off: i32): i32 {
 }
 
 /**
+ * Zero one method row in the trait ent image before the name is copied.
+ * The walker's own frame is already past what the pin-egg prologue can
+ * cover; these reset loops are the spill that used to land in the caller.
+ * @param ent_img *u8 — ent image; caller has checked non-null
+ * @param mi i32 — method index, already in range
+ * PLATFORM: SHARED.
+ */
+function p12g_reset_method_row(ent_img: *u8, mi: i32): void {
+  let k: i32 = 0;
+  let di: i32 = 0;
+  let pii: i32 = 0;
+  // Keep the last slot inside the pin-egg frame.
+  let pad: u8[64] = [];
+  pad[0] = 0;
+  unsafe {
+  k = 0;
+  while (k < 64) {
+    ent_img[P12G_OFF_METHODS + mi * P12G_METHOD_NAME_ROW + k] = 0;
+    k = k + 1;
+  }
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_HAS_DEFAULT + mi * 4, 0);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, -1);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_NAME_LENS + mi * 4, 0);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, -1);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, -1);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, 0);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, 0);
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, -1);
+  di = 0;
+  while (di < P12G_DIM_MAX) {
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
+    di = di + 1;
+  }
+  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_COUNTS + mi * 4, -1);
+  pii = 0;
+  while (pii < P12G_PARAM_MAX) {
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pii * 4, -1);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_NAME_LENS + mi * P12G_PARAM_LENS_ROW + pii * 4, 0);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pii * 4, -1);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pii * 4, 0);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pii * 4, 0);
+    p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pii * 4, -1);
+    // Zero unused-slot dim counts. eand==0 walk reads dims[0] as extra PTR wrap.
+    di = 0;
+    while (di < P12G_DIM_MAX) {
+      p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pii * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
+      p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pii * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
+      di = di + 1;
+    }
+    pii = pii + 1;
+  }
+  }
+}
+
+/**
+ * One token of a trait method parameter type.
+ * The walker's frame is past what the pin-egg prologue covers; this
+ * state machine used to spill into the caller. State lives in pst.
+ * @param ent_img *u8 — ent image; caller has checked non-null
+ * @param mi i32 — method index
+ * @param lex_inout *u8 — lexer cursor
+ * @param source *u8 — source slice
+ * @param kind i32 — peeked token kind
+ * @param iv i32 — peeked int value
+ * @param pst *i32 — param flag row (20)
+ * @param pd *i32 — param dim buffer
+ * @param ped *i32 — param elem dim buffer
+ * PLATFORM: MACOS|ARM64.
+ */
+function p12g_method_sig_param_token(ent_img: *u8, mi: i32, lex_inout: *u8, source: *u8, kind: i32, iv: i32, pst: *i32, pd: *i32, ped: *i32): void {
+  let di: i32 = 0;
+  let leaf2: i32 = 0;
+  let b0: i32 = 0;
+  let bk6: i32 = 0;
+  let nd: i32 = 0;
+  let extra: i32 = 0;
+  unsafe {
+        if (pst[9] != 0) {
+          if (kind == TOKEN_RBRACKET) {
+            // wave433: after T[N], stay open for further [M] dims.
+            pst[9] = 0;
+            pst[7] = 1;
+          } else {
+            pst[9] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[8] != 0) {
+          if (kind == TOKEN_RBRACKET) {
+            // Suffix T[] -> SLICE with the prior base as elem (no multi after).
+            b0 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, b0);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_SLICE);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, 0);
+            pst[8] = 0;
+            pst[10] = 0;
+            pst[2] = 0;
+            pst[1] = 1;
+          } else if (kind == TOKEN_INT && iv > 0) {
+            // Collect one dim; finalize on non-`[` after the closing `]`.
+            if (pst[10] < P12G_DIM_MAX) {
+              pd[pst[10]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+              pst[10] = pst[10] + 1;
+            }
+            pst[8] = 0;
+            pst[9] = 1;
+          } else {
+            pst[8] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[7] != 0) {
+          if (kind == TOKEN_LBRACKET) {
+            pst[7] = 0;
+            pst[8] = 1;
+          } else {
+            if (pst[10] > 0) {
+              leaf2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, leaf2);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[10]);
+              di = 0;
+              while (di < pst[10] && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, pd[di]);
+                di = di + 1;
+              }
+            }
+            pst[7] = 0;
+            pst[10] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[3] != 0) {
+          // Prefix `[...`T after the opening `[` (kind tentatively SLICE):
+          // `]` -> []T (SLICE; capture pointee next); INT N -> [N]T ARRAY.
+          if (kind == TOKEN_RBRACKET) {
+            pst[3] = 0;
+            pst[11] = 1;
+          } else if (kind == TOKEN_INT && iv > 0) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+            pst[10] = 0;
+            if (pst[10] < P12G_DIM_MAX) {
+              pd[pst[10]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+              pst[10] = pst[10] + 1;
+            }
+            pst[3] = 0;
+            pst[4] = 1;
+          } else {
+            pst[2] = 0;
+            pst[3] = 0;
+          }
+        } else if (pst[4] != 0) {
+          // Prefix `[N` — want `]` then leaf T or another `[`.
+          if (kind == TOKEN_RBRACKET) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[10]);
+            di = 0;
+            while (di < pst[10] && di < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, pd[di]);
+              di = di + 1;
+            }
+            pst[4] = 0;
+            pst[6] = 1;
+          } else {
+            pst[4] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[5] != 0) {
+          // Prefix `[N][` — next dim INT (`[N][M]T`) or `]` (`[N][]T` = ARRAY
+          // of SLICE of T; leaf T captured via param_elem_elem_pending).
+          if (kind == TOKEN_INT && iv > 0) {
+            if (pst[10] < P12G_DIM_MAX) {
+              pd[pst[10]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+              pst[10] = pst[10] + 1;
+            }
+            pst[5] = 0;
+            pst[4] = 1;
+          } else if (kind == TOKEN_RBRACKET) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_SLICE);
+            pst[10] = 0;
+            pst[5] = 0;
+            pst[19] = 1;
+          } else {
+            pst[5] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[6] != 0) {
+          // After `[N]` / `[N][M]…` — capture the leaf T, or another `[`.
+          if (kind == TOKEN_LBRACKET) {
+            pst[6] = 0;
+            pst[5] = 1;
+          } else if (kind == TOKEN_STAR) {
+            // Prefix `[N]*T` — STAR is a PTR elem, not a scalar builtin kind.
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_PTR);
+            pst[6] = 0;
+            pst[19] = 1;
+            pst[1] = 1;
+          } else if (kind == TOKEN_IDENT) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_NAMED);
+            p12g_param_copy_name(ent_img, mi, pst[0], source, lex_inout);
+            pst[10] = 0;
+            pst[6] = 0;
+            pst[2] = 0;
+            pst[1] = 1;
+          } else {
+            unsafe {
+            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+            }
+            if (bk6 >= 0) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk6);
+              pst[10] = 0;
+              pst[6] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            } else {
+              pst[6] = 0;
+              pst[2] = 0;
+            }
+          }
+        } else if (pst[12] != 0) {
+          // wave435/436: `*[...` — saw `[` after PTR. `]` -> *[]T (PTR to
+          // SLICE; capture base T next); INT N -> *[N]T (PTR to ARRAY).
+          if (kind == TOKEN_RBRACKET) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_SLICE);
+            pst[12] = 0;
+            pst[19] = 1;
+          } else if (kind == TOKEN_INT && iv > 0) {
+            // wave436: *[N]T -> PTR to ARRAY of N T. Capture N, expect `]`.
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+            if (pst[18] < P12G_DIM_MAX) {
+              ped[pst[18]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+              pst[18] = pst[18] + 1;
+            }
+            pst[12] = 0;
+            pst[13] = 1;
+          } else {
+            pst[12] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[13] != 0) {
+          // wave436/437: `*[N` — want `]` then base T. Dims stay in the local
+          // buffer until base T capture commits them (multi-dim *[N][M]T).
+          if (kind == TOKEN_RBRACKET) {
+            pst[13] = 0;
+            pst[19] = 1;
+          } else {
+            pst[13] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[19] != 0) {
+          // wave435/436/437: slice/array closed; capture base T (NAMED name
+          // or builtin) and commit accumulated ARRAY dims from the buffer.
+          if (kind == TOKEN_IDENT) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_NAMED);
+            p12g_param_copy_name(ent_img, mi, pst[0], source, lex_inout);
+            // Commit accumulated dims (*[N] or *[N][M]…). Reset elem_dim_n so
+            // the wave434 *T[N] postfix lift at `,`/`)` does not re-fire and
+            // overwrite the PTR-of-ARRAY shape.
+            if (pst[18] > 0) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[18]);
+              di = 0;
+              while (di < pst[18] && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                di = di + 1;
+              }
+              pst[18] = 0;
+            }
+            pst[19] = 0;
+            pst[2] = 0;
+            pst[1] = 1;
+          } else if (kind == TOKEN_LBRACKET) {
+            // wave437: *[N][M]T multi-dim — collect the next dim, return here.
+            pst[19] = 0;
+            pst[14] = 1;
+            pst[15] = 1;
+          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) {
+            // Extra STAR after a PTR elem (`[]*[2]*T` / `[2]*[2]*T` / `**[2]*T`
+            // family and bare `***T`): commit pending dims first, then bump
+            // the extra-PTR wrap COUNT in the unused slot dims[nd+1] (ndims>=1
+            // or ndims staying 0 -> dims[1]). Stay pending to capture leaf T.
+            if (pst[18] > 0) {
+              nd = pst[18];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                di = di + 1;
+              }
+              pst[18] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4);
+            }
+            if (nd >= 0 && nd + 1 < P12G_DIM_MAX) {
+              // Byte offset of dims[nd+1]. `nd + 1 * 4` is nd+4.
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+              }
+              // stay param_elem_elem_pending to capture leaf T
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+              pst[19] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            }
+          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) {
+            // Extra STAR after an ARRAY elem (`[][2]*T` family; PTR-outer
+            // `*[2]*T`): same unused-slot encoding at dims[nd+1], nd>0.
+            if (pst[18] > 0) {
+              nd = pst[18];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                di = di + 1;
+              }
+              pst[18] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4);
+            }
+            if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
+              // `[][2]*T` extra STAR is dims[nd+1]. `nd + 1 * 4`
+              // wrote into dims[nd], so the dyn arg stayed an array
+              // address and `*p[0][0]` loaded the i32 as a pointer.
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+              }
+              // stay param_elem_elem_pending to capture leaf T
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+              pst[19] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            }
+          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) {
+            // Extra STAR after a SLICE elem (`[2][]*T` / `[][]*T` / `*[]*T`
+            // family): slot depends on nd — 0 -> dims[0]; -2 sentinel ->
+            // dims[1]; >0 -> dims[nd]. Stay pending to capture leaf T.
+            if (pst[18] > 0) {
+              nd = pst[18];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                di = di + 1;
+              }
+              pst[18] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4);
+            }
+            if (nd == 0) {
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+              }
+              // stay param_elem_elem_pending to capture leaf T
+            } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
+              }
+              // stay param_elem_elem_pending to capture leaf T
+            } else if (nd > 0 && nd < P12G_DIM_MAX) {
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
+              }
+              // stay param_elem_elem_pending to capture leaf T
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+              pst[19] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            }
+          } else {
+            unsafe {
+            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+            }
+            if (bk6 >= 0) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk6);
+              // Commit accumulated dims (*[N] or *[N][M]…); same wave437 reset.
+              if (pst[18] > 0) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[18]);
+                di = 0;
+                while (di < pst[18] && di < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                  di = di + 1;
+                }
+                pst[18] = 0;
+              }
+              pst[19] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            } else {
+              pst[19] = 0;
+              pst[2] = 0;
+            }
+          }
+        } else if (pst[16] != 0) {
+          if (kind == TOKEN_RBRACKET) {
+            pst[16] = 0;
+            if (pst[14] != 0) {
+              // wave437: *[N][M]T — return to base T capture for more dims.
+              pst[14] = 0;
+              pst[19] = 1;
+            } else {
+              // wave434: after elem T[N], stay open for further [M] dims.
+              pst[17] = 1;
+            }
+          } else {
+            pst[16] = 0;
+            pst[14] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[15] != 0) {
+          if (kind == TOKEN_RBRACKET) {
+            // Extra empty `[]` after a PTR/SLICE elem: three encodings — the
+            // ndims=-2 sentinel (dims[0] counts wraps), an unused-slot count
+            // at dims[nd], or dims[nd+1] for SLICE-elem with committed dims.
+            if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE) && pst[18] == 0 && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4) == p12g_elem_ptr_to_slice_ndims() || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4) <= 0) && !(p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) {
+              if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4) == p12g_elem_ptr_to_slice_ndims()) {
+                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+                if (extra <= 0) {
+                  extra = 1;
+                }
+                extra = extra + 1;
+                if (extra < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+                }
+              } else {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, p12g_elem_ptr_to_slice_ndims());
+              }
+              pst[15] = 0;
+              pst[14] = 0;
+              pst[18] = 0;
+              pst[19] = 1;
+            } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) || (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY))) {
+              // ARRAY elem (SLICE/PTR outer) or PTR elem (any outer): extra
+              // wrap COUNT in the first unused dim slot dims[nd] (nd>=0).
+              if (pst[18] > 0) {
+                nd = pst[18];
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, nd);
+                di = 0;
+                while (di < nd && di < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                  di = di + 1;
+                }
+                pst[18] = 0;
+              } else {
+                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4);
+              }
+              if (nd >= 0 && nd < P12G_DIM_MAX) {
+                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
+                if (extra < 0) {
+                  extra = 0;
+                }
+                extra = extra + 1;
+                if (extra < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
+                }
+                pst[15] = 0;
+                pst[14] = 0;
+                pst[19] = 1;
+              } else {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+                pst[15] = 0;
+                pst[14] = 0;
+                pst[18] = 0;
+                pst[2] = 0;
+                pst[1] = 1;
+              }
+            } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) == P12G_TY_PTR)) {
+              // SLICE elem with committed dims (`[2][][2][]T` family):
+              // extra wrap COUNT in the unused slot dims[nd+1] (nd>0).
+              if (pst[18] > 0) {
+                nd = pst[18];
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, nd);
+                di = 0;
+                while (di < nd && di < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                  di = di + 1;
+                }
+                pst[18] = 0;
+              } else {
+                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4);
+              }
+              if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
+                // Extra empty `[]` is dims[nd+1], not nd+4.
+                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+                if (extra < 0) {
+                  extra = 0;
+                }
+                extra = extra + 1;
+                if (extra < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+                }
+                pst[15] = 0;
+                pst[14] = 0;
+                pst[19] = 1;
+              } else {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+                pst[15] = 0;
+                pst[14] = 0;
+                pst[18] = 0;
+                pst[2] = 0;
+                pst[1] = 1;
+              }
+            } else {
+              // wave434: elem T[] (3-layer) stays deferred; wave437 also
+              // clears prefix_arr_more if this came from *[N][]T.
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, 0 - 1);
+              pst[15] = 0;
+              pst[14] = 0;
+              pst[18] = 0;
+              pst[2] = 0;
+              pst[1] = 1;
+            }
+          } else if (kind == TOKEN_INT && iv > 0) {
+            // Collect one elem dim; finalize on non-`[` after the closing `]`.
+            if (pst[18] < P12G_DIM_MAX) {
+              ped[pst[18]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+              pst[18] = pst[18] + 1;
+            }
+            pst[15] = 0;
+            pst[16] = 1;
+          } else {
+            pst[15] = 0;
+            pst[14] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[17] != 0) {
+          if (kind == TOKEN_LBRACKET) {
+            pst[17] = 0;
+            pst[15] = 1;
+          } else {
+            // Finalize elem multi-dim (dims>0 -> elem=ARRAY) or leave scalar.
+            if (pst[18] > 0) {
+              leaf2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, leaf2);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[18]);
+              di = 0;
+              while (di < pst[18] && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, ped[di]);
+                di = di + 1;
+              }
+            }
+            pst[17] = 0;
+            pst[18] = 0;
+            pst[2] = 0;
+          }
+        } else if (pst[11] != 0) {
+          if (kind == TOKEN_IDENT) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_NAMED);
+            p12g_param_copy_name(ent_img, mi, pst[0], source, lex_inout);
+            // wave434: keep scanning for elem suffix [N]/[]/[N][M].
+            pst[17] = 1;
+          } else if (kind == TOKEN_LBRACKET) {
+            // wave435: `*[...` — elem opens with `[`; defer the elem kind
+            // decision to param_elem_slice_need_rb (`]` vs INT).
+            pst[12] = 1;
+          } else if (kind == TOKEN_STAR) {
+            // After `[]` (or a top-level `*` for `**T`): STAR is a PTR elem.
+            // token_to_type_kind does not handle STAR, so store elem=PTR and
+            // capture the pointee via param_elem_elem_pending.
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_PTR);
+            pst[19] = 1;
+          } else {
+            unsafe {
+            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+            }
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk6);
+            // wave434: keep scanning for elem suffix [N]/[]/[N][M].
+            pst[17] = 1;
+          }
+          pst[11] = 0;
+          pst[1] = 1;
+        } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4) < 0) {
+          if (kind == TOKEN_IDENT) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_NAMED);
+            p12g_param_copy_name(ent_img, mi, pst[0], source, lex_inout);
+            // wave433: keep scanning for suffix T[N] / T[] / T[N][M].
+            pst[7] = 1;
+            pst[1] = 1;
+          } else if (kind == TOKEN_STAR) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_PTR);
+            pst[11] = 1;
+          } else if (kind == TOKEN_LBRACKET) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_SLICE);
+            pst[3] = 1;
+          } else {
+            unsafe {
+            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+            }
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk6);
+            // wave433: keep scanning for suffix T[N] / T[] / T[N][M].
+            pst[7] = 1;
+            pst[1] = 1;
+          }
+        } else {
+          pst[2] = 0;
+        }
+  }
+}
+
+/**
+ * One token of a trait method return type.
+ * Split out of the signature walker so the pin-egg frame covers the spills.
+ * @param ent_img *u8 — ent image; caller has checked non-null
+ * @param mi i32 — method index
+ * @param lex_inout *u8 — lexer cursor
+ * @param source *u8 — source slice
+ * @param kind i32 — peeked token kind
+ * @param iv i32 — peeked int value
+ * @param rst *i32 — return flag row (18); rst[0] is want_ret
+ * @param rd *i32 — return dim buffer
+ * @param red *i32 — return elem dim buffer
+ * PLATFORM: MACOS|ARM64.
+ */
+function p12g_method_sig_ret_token(ent_img: *u8, mi: i32, lex_inout: *u8, source: *u8, kind: i32, iv: i32, rst: *i32, rd: *i32, red: *i32): void {
+  let leaf: i32 = 0;
+  let di: i32 = 0;
+  let bk6: i32 = 0;
+  let nd: i32 = 0;
+  let extra: i32 = 0;
+  unsafe {
+      // Ret shape capture: builtin / NAMED / PTR / SLICE / ARRAY / multi-dim
+      // and the full PTR/SLICE-elem families (waves 427-438 + wave954 twins).
+      if (rst[5] != 0) {
+        if (kind == TOKEN_RBRACKET) {
+          // wave431: after T[N], stay open for further [M] dims.
+          rst[5] = 0;
+          rst[3] = 1;
+        } else {
+          rst[5] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[4] != 0) {
+        if (kind == TOKEN_RBRACKET) {
+          // Suffix T[] -> SLICE with the prior base as elem (no multi after).
+          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, leaf);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_SLICE);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, 0 - 1);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, 0);
+          rst[4] = 0;
+          rst[6] = 0;
+          rst[0] = 0;
+        } else if (kind == TOKEN_INT && iv > 0) {
+          // Collect one dim; finalize on non-`[` after the closing `]`.
+          if (rst[6] < P12G_DIM_MAX) {
+            rd[rst[6]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+            rst[6] = rst[6] + 1;
+          }
+          rst[4] = 0;
+          rst[5] = 1;
+        } else {
+          rst[4] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[3] != 0) {
+        if (kind == TOKEN_LBRACKET) {
+          rst[3] = 0;
+          rst[4] = 1;
+        } else {
+          // Finalize multi-dim (or leave scalar/named base if no dims).
+          if (rst[6] > 0) {
+            leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, leaf);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_ARRAY);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, rst[6]);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, rd[0]);
+            di = 0;
+            while (di < rst[6] && di < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, rd[di]);
+              di = di + 1;
+            }
+          }
+          rst[3] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[2] != 0) {
+        // Prefix array ret after the opening bracket (kind tentatively
+        // SLICE): RBRACKET -> []T (SLICE; capture pointee next); INT N ->
+        // [N]T ARRAY.
+        if (kind == TOKEN_RBRACKET) {
+          rst[2] = 0;
+          rst[1] = 1;
+        } else if (kind == TOKEN_INT && iv > 0) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_ARRAY);
+          rst[6] = 0;
+          if (rst[6] < P12G_DIM_MAX) {
+            rd[rst[6]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+            rst[6] = rst[6] + 1;
+          }
+          rst[2] = 0;
+          rst[15] = 1;
+        } else {
+          rst[0] = 0;
+          rst[2] = 0;
+        }
+      } else if (rst[15] != 0) {
+        // Prefix [N ret — want RBRACKET then leaf T or another bracket.
+        if (kind == TOKEN_RBRACKET) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, rst[6]);
+          if (rst[6] > 0) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, rd[0]);
+          } else {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, 0 - 1);
+          }
+          di = 0;
+          while (di < rst[6] && di < P12G_DIM_MAX) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, rd[di]);
+            di = di + 1;
+          }
+          rst[15] = 0;
+          rst[17] = 1;
+        } else {
+          rst[15] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[16] != 0) {
+        // Prefix [N][ ret — want the next dim INT.
+        if (kind == TOKEN_INT && iv > 0) {
+          if (rst[6] < P12G_DIM_MAX) {
+            rd[rst[6]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+            rst[6] = rst[6] + 1;
+          }
+          rst[16] = 0;
+          rst[15] = 1;
+        } else {
+          rst[16] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[17] != 0) {
+        // After [N] / [N][M]… ret — capture the leaf T, or another bracket.
+        if (kind == TOKEN_LBRACKET) {
+          rst[17] = 0;
+          rst[16] = 1;
+        } else if (kind == TOKEN_IDENT) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
+          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
+          rst[6] = 0;
+          rst[17] = 0;
+          rst[0] = 0;
+        } else {
+          unsafe {
+          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+          }
+          if (bk6 >= 0) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, bk6);
+            rst[6] = 0;
+            rst[17] = 0;
+            rst[0] = 0;
+          } else {
+            rst[17] = 0;
+            rst[0] = 0;
+          }
+        }
+      } else if (rst[1] != 0) {
+        if (kind == TOKEN_IDENT) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
+          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
+          // wave438: keep scanning for elem suffix dims.
+          rst[7] = 1;
+        } else if (kind == TOKEN_LBRACKET) {
+          // wave438: elem opens with a bracket; defer the elem kind
+          // decision to ret_elem_slice_need_rb (RBRACKET vs INT).
+          rst[10] = 1;
+        } else if (kind == TOKEN_STAR) {
+          // Extra STAR (double-PTR ret family): STAR is a PTR elem; capture
+          // the pointee via ret_elem_elem_pending.
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_PTR);
+          rst[11] = 1;
+        } else {
+          unsafe {
+          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+          }
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, bk6);
+          // wave438: keep scanning for elem suffix dims.
+          rst[7] = 1;
+        }
+        rst[1] = 0;
+      } else if (rst[10] != 0) {
+        // wave438: bracket after PTR — RBRACKET -> PTR to SLICE (capture
+        // base T next); INT N -> PTR to ARRAY (capture N, expect RBRACKET).
+        if (kind == TOKEN_RBRACKET) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_SLICE);
+          rst[10] = 0;
+          rst[11] = 1;
+        } else if (kind == TOKEN_INT && iv > 0) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_ARRAY);
+          if (rst[14] < P12G_DIM_MAX) {
+            red[rst[14]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+            rst[14] = rst[14] + 1;
+          }
+          rst[10] = 0;
+          rst[12] = 1;
+        } else {
+          rst[10] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[12] != 0) {
+        // wave438: PTR[N — want RBRACKET then base T. Dims stay in the
+        // local buffer until base T capture commits them (multi-dim).
+        if (kind == TOKEN_RBRACKET) {
+          rst[12] = 0;
+          rst[11] = 1;
+        } else {
+          rst[12] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[11] != 0) {
+        // wave438: slice/array closed; capture base T and commit accumulated
+        // ARRAY dims from the local buffer. Multi-dim returns here via the
+        // prefix_arr_more flag. Extra-STAR arms bump the unused-slot wrap
+        // COUNT (per-elem-family slot selection).
+        if (kind == TOKEN_IDENT) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
+          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
+          // Commit accumulated dims. Reset ret_elem_dim_n so the wave434
+          // *T[N] postfix lift at the terminator does not re-fire.
+          if (rst[14] > 0) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, rst[14]);
+            di = 0;
+            while (di < rst[14] && di < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+              di = di + 1;
+            }
+            rst[14] = 0;
+          }
+          rst[11] = 0;
+          rst[0] = 0;
+        } else if (kind == TOKEN_LBRACKET) {
+          // wave438: multi-dim — collect the next dim, return here.
+          rst[11] = 0;
+          rst[13] = 1;
+          rst[8] = 1;
+        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+          // Extra STAR, PTR elem + PTR outer: extra PTR wrap COUNT in
+          // dims[nd+1] (ndims>=1) or dims[1] (ndims 0).
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+          if (nd >= 0 && nd + 1 < P12G_DIM_MAX) {
+            // Byte offset of dims[nd+1]. `nd + 1 * 4` is nd+4, which
+            // matches dims[1] only when nd is 0. ndims>=1 wrote one
+            // byte into dims[nd] and the consumer wrapped that as
+            // hundreds of slices (`**[2]*i32`).
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+            rst[11] = 0;
+            rst[0] = 0;
+          }
+        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+          // Extra STAR, ARRAY elem + PTR outer: dims[nd+1], nd>0.
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+          if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
+            // Same byte-offset as the PTR-elem arm: dims[nd+1].
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+            rst[11] = 0;
+            rst[0] = 0;
+          }
+        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+          // Extra STAR, SLICE elem + PTR outer: slot by nd — 0 -> dims[0];
+          // -2 sentinel -> dims[1]; >0 -> dims[nd].
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+          if (nd == 0) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else if (nd > 0 && nd < P12G_DIM_MAX) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+            rst[11] = 0;
+            rst[0] = 0;
+          }
+
+        } else if (kind == TOKEN_STAR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
+          // wave954: extra STAR with SLICE/ARRAY outer: same three-way slot
+          // selection as the PTR-outer arm.
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+          if (nd == 0) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else if (nd > 0 && nd < P12G_DIM_MAX) {
+            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
+            if (extra < 0) {
+              extra = 0;
+            }
+            extra = extra + 1;
+            if (extra < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
+            }
+            // stay ret_elem_elem_pending to capture leaf T
+          } else {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+            rst[11] = 0;
+            rst[0] = 0;
+          }
+
+        } else {
+          unsafe {
+          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+          }
+          if (bk6 >= 0) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, bk6);
+            // Commit accumulated dims; when none pending and elem is PTR or
+            // SLICE under a PTR/SLICE/ARRAY outer, stamp the PTR_TO_SLICE
+            // sentinel (ndims=-2) so the leftover walk can peel extra wraps.
+            if (rst[14] > 0) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, rst[14]);
+              di = 0;
+              while (di < rst[14] && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
+              // PTR elem + PTR outer (`**T` / `***T`) keeps ndims=0.
+              // The extra STAR count is dims[1]. Stamping -2 hid it
+              // and a dyn return of `***i32` collapsed to `**i32`.
+              // PLATFORM: SHARED.
+              if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) != P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) != P12G_TY_PTR) {
+                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+                if (nd == 0) {
+                  // `*[]*T` already stored the extra STAR in dims[0].
+                  // ndims stays 0 so the consumer wraps a pointer.
+                  // Stamping -2 reads dims[0] as an extra slice
+                  // (`*[][]i32`). An empty extra `[]` sets -2 itself.
+                  extra = 0;
+                  if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+                    extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+                  }
+                  if (extra <= 0) {
+                    p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
+                  }
+                }
+              }
+            }
+            rst[11] = 0;
+            rst[7] = 1;
+          } else {
+            rst[11] = 0;
+            rst[0] = 0;
+          }
+        }
+      } else if (rst[9] != 0) {
+        if (kind == TOKEN_RBRACKET) {
+          rst[9] = 0;
+          if (rst[13] != 0) {
+            // wave438: multi-dim — return to base T capture for more dims.
+            rst[13] = 0;
+            rst[11] = 1;
+          } else {
+            // wave438: after elem T[N], stay open for further [M] dims.
+            rst[7] = 1;
+          }
+        } else {
+          rst[9] = 0;
+          rst[13] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[8] != 0) {
+        if (kind == TOKEN_RBRACKET) {
+          // Extra empty bracket after PTR/SLICE/ARRAY elem: unused-slot wrap
+          // COUNT at dims[nd] (PTR outer, ARRAY/PTR elem), dims[nd+1]
+          // (committed dims), or the ndims=-2 sentinel family.
+          if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR) && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+            if (nd >= 0 && nd < P12G_DIM_MAX) {
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
+              }
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[11] = 1;
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[14] = 0;
+              rst[0] = 0;
+            }
+          } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+            if ((nd == p12g_elem_ptr_to_slice_ndims() || nd <= 0) && rst[14] == 0) {
+              if (nd == p12g_elem_ptr_to_slice_ndims()) {
+                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+                if (extra <= 0) {
+                  extra = 1;
+                }
+                extra = extra + 1;
+                if (extra < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+                }
+              } else {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
+              }
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[14] = 0;
+              rst[11] = 1;
+            } else if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
+              // Extra empty `[]` is dims[nd+1]. `nd + 1 * 4` wrote
+              // into dims[nd] and the consumer wrapped that count
+              // as pointers (`*[][2][]i32`).
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
+              }
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[11] = 1;
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[14] = 0;
+              rst[0] = 0;
+            }
+
+          } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
+            if (rst[14] > 0) {
+              nd = rst[14];
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
+              di = 0;
+              while (di < nd && di < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+                di = di + 1;
+              }
+              rst[14] = 0;
+            } else {
+              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
+            }
+
+            if ((nd == p12g_elem_ptr_to_slice_ndims() || nd <= 0) && rst[14] == 0) {
+              if (nd == p12g_elem_ptr_to_slice_ndims()) {
+                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
+                if (extra <= 0) {
+                  extra = 1;
+                }
+                extra = extra + 1;
+                if (extra < P12G_DIM_MAX) {
+                  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
+                }
+              } else {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
+              }
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[14] = 0;
+              rst[11] = 1;
+            } else if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
+              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd + 1 * 4);
+              if (extra < 0) {
+                extra = 0;
+              }
+              extra = extra + 1;
+              if (extra < P12G_DIM_MAX) {
+                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd + 1 * 4, extra);
+              }
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[11] = 1;
+            } else {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+              rst[8] = 0;
+              rst[13] = 0;
+              rst[14] = 0;
+              rst[0] = 0;
+            }
+
+          } else {
+            // wave438: elem T[] (3-layer) stays deferred; also clears
+            // prefix_arr_more if this came from a multi-dim path.
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
+            rst[8] = 0;
+            rst[13] = 0;
+            rst[14] = 0;
+            rst[0] = 0;
+          }
+        } else if (kind == TOKEN_INT && iv > 0) {
+          // Collect one elem dim; finalize on non-`[` after the closing `]`.
+          if (rst[14] < P12G_DIM_MAX) {
+            red[rst[14]] = parser_asm_lex_peek_int_val_c(lex_inout, source);
+            rst[14] = rst[14] + 1;
+          }
+          rst[8] = 0;
+          rst[9] = 1;
+        } else {
+          rst[8] = 0;
+          rst[13] = 0;
+          rst[0] = 0;
+        }
+      } else if (rst[7] != 0) {
+        if (kind == TOKEN_LBRACKET) {
+          rst[7] = 0;
+          rst[8] = 1;
+        } else {
+          // Finalize elem multi-dim (dims>0 -> elem=ARRAY) or leave scalar.
+          if (rst[14] > 0) {
+            leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, leaf);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_ARRAY);
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, rst[14]);
+            di = 0;
+            while (di < rst[14] && di < P12G_DIM_MAX) {
+              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, red[di]);
+              di = di + 1;
+            }
+          }
+          rst[7] = 0;
+          rst[14] = 0;
+          rst[0] = 0;
+        }
+      } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) < 0) {
+        if (kind == TOKEN_IDENT) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_NAMED);
+          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
+          // wave430/431: keep scanning for suffix dims.
+          rst[3] = 1;
+        } else if (kind == TOKEN_STAR) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_PTR);
+          rst[1] = 1;
+        } else if (kind == TOKEN_LBRACKET) {
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_SLICE);
+          rst[2] = 1;
+        } else {
+          unsafe {
+          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
+          }
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, bk6);
+          if (bk6 >= 0) {
+            rst[3] = 1;
+          } else {
+            rst[0] = 0;
+          }
+        }
+      } else {
+        rst[0] = 0;
+      }
+  }
+}
+
+/**
  * g-2 preset: walk the trait body method loop — FUNCTION/IDENT discovery
  * with the full per-method ent registration (name row copy via the P1b
  * authority, fn_pos/line/col capture, all ret/param field defaults reset,
@@ -720,10 +2024,7 @@ export function parser_asm_skip_one_trait_body_into_c(lex_inout: *u8, source: *u
   let fn_line: i32 = 0;
   let fn_col: i32 = 0;
   let mlen: i32 = 0;
-  let di: i32 = 0;
   let ts: usize = 0;
-  let pii: i32 = 0;
-  let k: i32 = 0;
   let nlen: i32 = 0;
   // Keep the last slot 16 bytes inside the frame.
   let pad: u8[208] = [];
@@ -766,52 +2067,14 @@ export function parser_asm_skip_one_trait_body_into_c(lex_inout: *u8, source: *u
           if (nlen > 64) {
             nlen = 64;
           }
-          k = 0;
-          while (k < 64) {
-            ent_img[P12G_OFF_METHODS + mi_reg * P12G_METHOD_NAME_ROW + k] = 0;
-            k = k + 1;
-          }
+          p12g_reset_method_row(ent_img, mi_reg);
           if (nlen > 0 && data != 0 as *u8) {
             parser_asm_copy_slice_to_name64_buf_c(data, slen, ts, nlen, ent_img + (((P12G_OFF_METHODS + mi_reg * P12G_METHOD_NAME_ROW)) as usize));
           }
           p12g_store_i32(ent_img, P12G_OFF_METHOD_LENS + mi_reg * 4, nlen);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_HAS_DEFAULT + mi_reg * 4, 0);
           p12g_store_i32(ent_img, P12G_OFF_METHOD_FN_POS + mi_reg * 4, fn_pos);
           p12g_store_i32(ent_img, P12G_OFF_METHOD_FN_LINE + mi_reg * 4, fn_line);
           p12g_store_i32(ent_img, P12G_OFF_METHOD_FN_COL + mi_reg * 4, fn_col);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi_reg * 4, -1);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_NAME_LENS + mi_reg * 4, 0);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi_reg * 4, -1);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi_reg * 4, -1);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi_reg * 4, 0);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi_reg * 4, 0);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi_reg * 4, -1);
-          di = 0;
-          while (di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi_reg * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi_reg * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
-            di = di + 1;
-          }
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_COUNTS + mi_reg * 4, -1);
-          pii = 0;
-          while (pii < P12G_PARAM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi_reg * P12G_PARAM_KINDS_ROW + pii * 4, -1);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_NAME_LENS + mi_reg * P12G_PARAM_LENS_ROW + pii * 4, 0);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi_reg * P12G_PARAM_KINDS_ROW + pii * 4, -1);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi_reg * P12G_PARAM_LENS_ROW + pii * 4, 0);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi_reg * P12G_PARAM_LENS_ROW + pii * 4, 0);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi_reg * P12G_PARAM_KINDS_ROW + pii * 4, -1);
-            // wave 10.22: zero unused-slot dim counts. eand==0 walk reads
-            // dims[0] as extra PTR wrap; garbage here mis-fires T001 on
-            // `[][]T` (Darwin often lucked into zeros; Ubuntu did not).
-            di = 0;
-            while (di < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi_reg * P12G_PARAM_DIMS_ROW + pii * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi_reg * P12G_PARAM_DIMS_ROW + pii * P12G_PARAM_DIMS_ROW_INNER + di * 4, 0);
-              di = di + 1;
-            }
-            pii = pii + 1;
-          }
           mlen = nlen;
           if (mlen > 0) {
             num_methods = num_methods + 1;
@@ -943,27 +2206,10 @@ function parser_asm_skip_one_trait_method_sig_into_c(lex_inout: *u8, source: *u8
   let depth: i32 = 0;
   let paren: i32 = 0;
   let saw_params_close: i32 = 0;
-  let want_ret: i32 = 0;
-  let param_count: i32 = 0;
-  let saw_param_tok: i32 = 0;
-  let want_param_ty: i32 = 0;
-  let param_slice_need_rb: i32 = 0;
-  let param_prefix_arr_need_rb: i32 = 0;
-  let param_prefix_arr_need_size: i32 = 0;
-  let param_prefix_arr_elem_pending: i32 = 0;
-  let param_suffix_pending: i32 = 0;
-  let param_arr_need_size: i32 = 0;
-  let param_arr_need_rb: i32 = 0;
-  let param_dim_n: i32 = 0;
-  let param_elem_pending: i32 = 0;
-  let param_elem_slice_need_rb: i32 = 0;
-  let param_elem_prefix_arr_need_rb: i32 = 0;
-  let param_elem_prefix_arr_more: i32 = 0;
-  let param_elem_arr_need_size: i32 = 0;
-  let param_elem_arr_need_rb: i32 = 0;
-  let param_elem_suffix_pending: i32 = 0;
-  let param_elem_dim_n: i32 = 0;
-  let param_elem_elem_pending: i32 = 0;
+  let pst: i32[20] = [];
+  let ret_st: i32[18] = [];
+  let ret_dims: i32[8] = [];
+  let ret_elem_dims: i32[8] = [];
   let nd: i32 = 0;
   let extra: i32 = 0;
   let di: i32 = 0;
@@ -977,28 +2223,19 @@ function parser_asm_skip_one_trait_method_sig_into_c(lex_inout: *u8, source: *u8
   let bk5: i32 = 0;
   let bk6: i32 = 0;
   let param_elem_dims: i32[8] = [];
-  let ret_slice_need_rb: i32 = 0;
-  let ret_prefix_arr_need_rb: i32 = 0;
-  let ret_prefix_arr_need_size: i32 = 0;
-  let ret_prefix_arr_elem_pending: i32 = 0;
-  let ret_suffix_pending: i32 = 0;
-  let ret_arr_need_size: i32 = 0;
-  let ret_arr_need_rb: i32 = 0;
-  let ret_dim_n: i32 = 0;
-  let ret_elem_pending: i32 = 0;
-  let ret_elem_slice_need_rb: i32 = 0;
-  let ret_elem_prefix_arr_need_rb: i32 = 0;
-  let ret_elem_prefix_arr_more: i32 = 0;
-  let ret_elem_arr_need_size: i32 = 0;
-  let ret_elem_arr_need_rb: i32 = 0;
-  let ret_elem_suffix_pending: i32 = 0;
-  let ret_elem_dim_n: i32 = 0;
-  let ret_elem_elem_pending: i32 = 0;
-  let ret_dims: i32[8] = [];
-  let ret_elem_dims: i32[8] = [];
   let iv: i32 = 0;
   // Darwin compiles this function alone. Sibling helpers are externs.
   unsafe {
+  di = 0;
+  while (di < 20) {
+    pst[di] = 0;
+    di = di + 1;
+  }
+  di = 0;
+  while (di < 18) {
+    ret_st[di] = 0;
+    di = di + 1;
+  }
   if (lex_inout == 0 as *u8 || source == 0 as *u8 || ent_img == 0 as *u8) {
     return;
   }
@@ -1020,1315 +2257,123 @@ function parser_asm_skip_one_trait_method_sig_into_c(lex_inout: *u8, source: *u8
       }
     } else if (kind == TOKEN_RPAREN) {
       if (paren == 1 && depth == 0 && saw_params_close == 0) {
-        if (param_suffix_pending != 0 && param_dim_n > 0) {
+        if (pst[7] != 0 && pst[10] > 0) {
           // wave433: finalize pending suffix T[N][M] before the count bump.
-          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, leaf);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_dim_n);
+          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, leaf);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[10]);
           di = 0;
-          while (di < param_dim_n && di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
+          while (di < pst[10] && di < P12G_DIM_MAX) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
             di = di + 1;
           }
         }
-        param_suffix_pending = 0;
-        param_dim_n = 0;
-        if (param_elem_dim_n > 0) {
+        pst[7] = 0;
+        pst[10] = 0;
+        if (pst[18] > 0) {
           // wave434: *T[N] postfix lift → top-level ARRAY of PTR (dims move to
           // the top rows; the former elem kind becomes the leaf elem_elem).
-          bk2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_PTR);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk2);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_elem_dim_n);
+          bk2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_PTR);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk2);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[18]);
           di = 0;
-          while (di < param_elem_dim_n && di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
+          while (di < pst[18] && di < P12G_DIM_MAX) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
             di = di + 1;
           }
         }
-        param_elem_suffix_pending = 0;
-        param_elem_dim_n = 0;
-        param_prefix_arr_need_rb = 0;
-        param_prefix_arr_need_size = 0;
-        param_prefix_arr_elem_pending = 0;
-        if (saw_param_tok != 0) {
-          param_count = param_count + 1;
+        pst[17] = 0;
+        pst[18] = 0;
+        pst[4] = 0;
+        pst[5] = 0;
+        pst[6] = 0;
+        if (pst[1] != 0) {
+          pst[0] = pst[0] + 1;
         }
-        p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_COUNTS + mi * 4, param_count);
+        p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_COUNTS + mi * 4, pst[0]);
         saw_params_close = 1;
       }
       if (paren > 0) {
         paren = paren - 1;
       }
     } else if (saw_params_close == 0 && paren == 1 && depth == 0) {
+      // Pin egg lowers `else if (pst[2] != 0)` as ldrsw of the kind register
+      // (the TOKEN_COLON compare leaves kind in x1). A straight-line load into
+      // scalars stays frame-relative. nd/extra are scratch in this function.
+      // PLATFORM: MACOS|ARM64.
+      nd = pst[2];
+      extra = pst[0];
       if (kind == TOKEN_COMMA) {
-        if (param_suffix_pending != 0 && param_dim_n > 0) {
+        if (pst[7] != 0 && pst[10] > 0) {
           // finalize multi-dim T[N][M] before the count bump (wave433)
-          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, leaf);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_dim_n);
+          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, leaf);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[10]);
           di = 0;
-          while (di < param_dim_n && di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
+          while (di < pst[10] && di < P12G_DIM_MAX) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
             di = di + 1;
           }
         }
-        param_suffix_pending = 0;
-        param_dim_n = 0;
-        param_prefix_arr_need_rb = 0;
-        param_prefix_arr_need_size = 0;
-        param_prefix_arr_elem_pending = 0;
-        if (param_elem_dim_n > 0) {
+        pst[7] = 0;
+        pst[10] = 0;
+        pst[4] = 0;
+        pst[5] = 0;
+        pst[6] = 0;
+        if (pst[18] > 0) {
           // wave434 *T[N] postfix lift: elem=PTR stays, dims move to elem rows
-          bk2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_PTR);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk2);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_elem_dim_n);
+          bk2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_ARRAY);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, P12G_TY_PTR);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + pst[0] * 4, bk2);
+          p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + pst[0] * 4, pst[18]);
           di = 0;
-          while (di < param_elem_dim_n && di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
+          while (di < pst[18] && di < P12G_DIM_MAX) {
+            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + pst[0] * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
             di = di + 1;
           }
         }
-        param_elem_suffix_pending = 0;
-        param_elem_dim_n = 0;
-        if (saw_param_tok != 0) {
-          param_count = param_count + 1;
+        pst[17] = 0;
+        pst[18] = 0;
+        if (pst[1] != 0) {
+          pst[0] = pst[0] + 1;
         }
-        saw_param_tok = 0;
-        want_param_ty = 0;
+        pst[1] = 0;
+        pst[2] = 0;
       } else if (kind == TOKEN_COLON) {
-        want_param_ty = 1;
-      } else if (want_param_ty != 0 && param_count < P12G_PARAM_MAX) {
-        if (param_arr_need_rb != 0) {
-          if (kind == TOKEN_RBRACKET) {
-            // wave433: after T[N], stay open for further [M] dims.
-            param_arr_need_rb = 0;
-            param_suffix_pending = 1;
-          } else {
-            param_arr_need_rb = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_arr_need_size != 0) {
-          if (kind == TOKEN_RBRACKET) {
-            // Suffix T[] -> SLICE with the prior base as elem (no multi after).
-            b0 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, b0);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_SLICE);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, 0);
-            param_arr_need_size = 0;
-            param_dim_n = 0;
-            want_param_ty = 0;
-            saw_param_tok = 1;
-          } else if (kind == TOKEN_INT && iv > 0) {
-            // Collect one dim; finalize on non-`[` after the closing `]`.
-            if (param_dim_n < P12G_DIM_MAX) {
-              param_dims[param_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-              param_dim_n = param_dim_n + 1;
-            }
-            param_arr_need_size = 0;
-            param_arr_need_rb = 1;
-          } else {
-            param_arr_need_size = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_suffix_pending != 0) {
-          if (kind == TOKEN_LBRACKET) {
-            param_suffix_pending = 0;
-            param_arr_need_size = 1;
-          } else {
-            if (param_dim_n > 0) {
-              leaf2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, leaf2);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_dim_n);
-              di = 0;
-              while (di < param_dim_n && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
-                di = di + 1;
-              }
-            }
-            param_suffix_pending = 0;
-            param_dim_n = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_slice_need_rb != 0) {
-          // Prefix `[...`T after the opening `[` (kind tentatively SLICE):
-          // `]` -> []T (SLICE; capture pointee next); INT N -> [N]T ARRAY.
-          if (kind == TOKEN_RBRACKET) {
-            param_slice_need_rb = 0;
-            param_elem_pending = 1;
-          } else if (kind == TOKEN_INT && iv > 0) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-            param_dim_n = 0;
-            if (param_dim_n < P12G_DIM_MAX) {
-              param_dims[param_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-              param_dim_n = param_dim_n + 1;
-            }
-            param_slice_need_rb = 0;
-            param_prefix_arr_need_rb = 1;
-          } else {
-            want_param_ty = 0;
-            param_slice_need_rb = 0;
-          }
-        } else if (param_prefix_arr_need_rb != 0) {
-          // Prefix `[N` — want `]` then leaf T or another `[`.
-          if (kind == TOKEN_RBRACKET) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_dim_n);
-            di = 0;
-            while (di < param_dim_n && di < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_dims[di]);
-              di = di + 1;
-            }
-            param_prefix_arr_need_rb = 0;
-            param_prefix_arr_elem_pending = 1;
-          } else {
-            param_prefix_arr_need_rb = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_prefix_arr_need_size != 0) {
-          // Prefix `[N][` — next dim INT (`[N][M]T`) or `]` (`[N][]T` = ARRAY
-          // of SLICE of T; leaf T captured via param_elem_elem_pending).
-          if (kind == TOKEN_INT && iv > 0) {
-            if (param_dim_n < P12G_DIM_MAX) {
-              param_dims[param_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-              param_dim_n = param_dim_n + 1;
-            }
-            param_prefix_arr_need_size = 0;
-            param_prefix_arr_need_rb = 1;
-          } else if (kind == TOKEN_RBRACKET) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_SLICE);
-            param_dim_n = 0;
-            param_prefix_arr_need_size = 0;
-            param_elem_elem_pending = 1;
-          } else {
-            param_prefix_arr_need_size = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_prefix_arr_elem_pending != 0) {
-          // After `[N]` / `[N][M]…` — capture the leaf T, or another `[`.
-          if (kind == TOKEN_LBRACKET) {
-            param_prefix_arr_elem_pending = 0;
-            param_prefix_arr_need_size = 1;
-          } else if (kind == TOKEN_STAR) {
-            // Prefix `[N]*T` — STAR is a PTR elem, not a scalar builtin kind.
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_PTR);
-            param_prefix_arr_elem_pending = 0;
-            param_elem_elem_pending = 1;
-            saw_param_tok = 1;
-          } else if (kind == TOKEN_IDENT) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_NAMED);
-            p12g_param_copy_name(ent_img, mi, param_count, source, lex_inout);
-            param_dim_n = 0;
-            param_prefix_arr_elem_pending = 0;
-            want_param_ty = 0;
-            saw_param_tok = 1;
-          } else {
-            unsafe {
-            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-            }
-            if (bk6 >= 0) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk6);
-              param_dim_n = 0;
-              param_prefix_arr_elem_pending = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            } else {
-              param_prefix_arr_elem_pending = 0;
-              want_param_ty = 0;
-            }
-          }
-        } else if (param_elem_slice_need_rb != 0) {
-          // wave435/436: `*[...` — saw `[` after PTR. `]` -> *[]T (PTR to
-          // SLICE; capture base T next); INT N -> *[N]T (PTR to ARRAY).
-          if (kind == TOKEN_RBRACKET) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_SLICE);
-            param_elem_slice_need_rb = 0;
-            param_elem_elem_pending = 1;
-          } else if (kind == TOKEN_INT && iv > 0) {
-            // wave436: *[N]T -> PTR to ARRAY of N T. Capture N, expect `]`.
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-            if (param_elem_dim_n < P12G_DIM_MAX) {
-              param_elem_dims[param_elem_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-              param_elem_dim_n = param_elem_dim_n + 1;
-            }
-            param_elem_slice_need_rb = 0;
-            param_elem_prefix_arr_need_rb = 1;
-          } else {
-            param_elem_slice_need_rb = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_elem_prefix_arr_need_rb != 0) {
-          // wave436/437: `*[N` — want `]` then base T. Dims stay in the local
-          // buffer until base T capture commits them (multi-dim *[N][M]T).
-          if (kind == TOKEN_RBRACKET) {
-            param_elem_prefix_arr_need_rb = 0;
-            param_elem_elem_pending = 1;
-          } else {
-            param_elem_prefix_arr_need_rb = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_elem_elem_pending != 0) {
-          // wave435/436/437: slice/array closed; capture base T (NAMED name
-          // or builtin) and commit accumulated ARRAY dims from the buffer.
-          if (kind == TOKEN_IDENT) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_NAMED);
-            p12g_param_copy_name(ent_img, mi, param_count, source, lex_inout);
-            // Commit accumulated dims (*[N] or *[N][M]…). Reset elem_dim_n so
-            // the wave434 *T[N] postfix lift at `,`/`)` does not re-fire and
-            // overwrite the PTR-of-ARRAY shape.
-            if (param_elem_dim_n > 0) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_elem_dim_n);
-              di = 0;
-              while (di < param_elem_dim_n && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                di = di + 1;
-              }
-              param_elem_dim_n = 0;
-            }
-            param_elem_elem_pending = 0;
-            want_param_ty = 0;
-            saw_param_tok = 1;
-          } else if (kind == TOKEN_LBRACKET) {
-            // wave437: *[N][M]T multi-dim — collect the next dim, return here.
-            param_elem_elem_pending = 0;
-            param_elem_prefix_arr_more = 1;
-            param_elem_arr_need_size = 1;
-          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) {
-            // Extra STAR after a PTR elem (`[]*[2]*T` / `[2]*[2]*T` / `**[2]*T`
-            // family and bare `***T`): commit pending dims first, then bump
-            // the extra-PTR wrap COUNT in the unused slot dims[nd+1] (ndims>=1
-            // or ndims staying 0 -> dims[1]). Stay pending to capture leaf T.
-            if (param_elem_dim_n > 0) {
-              nd = param_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                di = di + 1;
-              }
-              param_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4);
-            }
-            if (nd >= 0 && nd + 1 < P12G_DIM_MAX) {
-              // Byte offset of dims[nd+1]. `nd + 1 * 4` is nd+4.
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-              }
-              // stay param_elem_elem_pending to capture leaf T
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-              param_elem_elem_pending = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            }
-          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) {
-            // Extra STAR after an ARRAY elem (`[][2]*T` family; PTR-outer
-            // `*[2]*T`): same unused-slot encoding at dims[nd+1], nd>0.
-            if (param_elem_dim_n > 0) {
-              nd = param_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                di = di + 1;
-              }
-              param_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4);
-            }
-            if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
-              // `[][2]*T` extra STAR is dims[nd+1]. `nd + 1 * 4`
-              // wrote into dims[nd], so the dyn arg stayed an array
-              // address and `*p[0][0]` loaded the i32 as a pointer.
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-              }
-              // stay param_elem_elem_pending to capture leaf T
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-              param_elem_elem_pending = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            }
-          } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) {
-            // Extra STAR after a SLICE elem (`[2][]*T` / `[][]*T` / `*[]*T`
-            // family): slot depends on nd — 0 -> dims[0]; -2 sentinel ->
-            // dims[1]; >0 -> dims[nd]. Stay pending to capture leaf T.
-            if (param_elem_dim_n > 0) {
-              nd = param_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                di = di + 1;
-              }
-              param_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4);
-            }
-            if (nd == 0) {
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-              }
-              // stay param_elem_elem_pending to capture leaf T
-            } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
-              }
-              // stay param_elem_elem_pending to capture leaf T
-            } else if (nd > 0 && nd < P12G_DIM_MAX) {
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
-              }
-              // stay param_elem_elem_pending to capture leaf T
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-              param_elem_elem_pending = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            }
-          } else {
-            unsafe {
-            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-            }
-            if (bk6 >= 0) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk6);
-              // Commit accumulated dims (*[N] or *[N][M]…); same wave437 reset.
-              if (param_elem_dim_n > 0) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_elem_dim_n);
-                di = 0;
-                while (di < param_elem_dim_n && di < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                  di = di + 1;
-                }
-                param_elem_dim_n = 0;
-              }
-              param_elem_elem_pending = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            } else {
-              param_elem_elem_pending = 0;
-              want_param_ty = 0;
-            }
-          }
-        } else if (param_elem_arr_need_rb != 0) {
-          if (kind == TOKEN_RBRACKET) {
-            param_elem_arr_need_rb = 0;
-            if (param_elem_prefix_arr_more != 0) {
-              // wave437: *[N][M]T — return to base T capture for more dims.
-              param_elem_prefix_arr_more = 0;
-              param_elem_elem_pending = 1;
-            } else {
-              // wave434: after elem T[N], stay open for further [M] dims.
-              param_elem_suffix_pending = 1;
-            }
-          } else {
-            param_elem_arr_need_rb = 0;
-            param_elem_prefix_arr_more = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_elem_arr_need_size != 0) {
-          if (kind == TOKEN_RBRACKET) {
-            // Extra empty `[]` after a PTR/SLICE elem: three encodings — the
-            // ndims=-2 sentinel (dims[0] counts wraps), an unused-slot count
-            // at dims[nd], or dims[nd+1] for SLICE-elem with committed dims.
-            if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE) && param_elem_dim_n == 0 && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4) == p12g_elem_ptr_to_slice_ndims() || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4) <= 0) && !(p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR && p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) {
-              if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4) == p12g_elem_ptr_to_slice_ndims()) {
-                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-                if (extra <= 0) {
-                  extra = 1;
-                }
-                extra = extra + 1;
-                if (extra < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-                }
-              } else {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, p12g_elem_ptr_to_slice_ndims());
-              }
-              param_elem_arr_need_size = 0;
-              param_elem_prefix_arr_more = 0;
-              param_elem_dim_n = 0;
-              param_elem_elem_pending = 1;
-            } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) || (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY))) {
-              // ARRAY elem (SLICE/PTR outer) or PTR elem (any outer): extra
-              // wrap COUNT in the first unused dim slot dims[nd] (nd>=0).
-              if (param_elem_dim_n > 0) {
-                nd = param_elem_dim_n;
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, nd);
-                di = 0;
-                while (di < nd && di < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                  di = di + 1;
-                }
-                param_elem_dim_n = 0;
-              } else {
-                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4);
-              }
-              if (nd >= 0 && nd < P12G_DIM_MAX) {
-                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
-                if (extra < 0) {
-                  extra = 0;
-                }
-                extra = extra + 1;
-                if (extra < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
-                }
-                param_elem_arr_need_size = 0;
-                param_elem_prefix_arr_more = 0;
-                param_elem_elem_pending = 1;
-              } else {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-                param_elem_arr_need_size = 0;
-                param_elem_prefix_arr_more = 0;
-                param_elem_dim_n = 0;
-                want_param_ty = 0;
-                saw_param_tok = 1;
-              }
-            } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE && (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) == P12G_TY_PTR)) {
-              // SLICE elem with committed dims (`[2][][2][]T` family):
-              // extra wrap COUNT in the unused slot dims[nd+1] (nd>0).
-              if (param_elem_dim_n > 0) {
-                nd = param_elem_dim_n;
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, nd);
-                di = 0;
-                while (di < nd && di < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                  di = di + 1;
-                }
-                param_elem_dim_n = 0;
-              } else {
-                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4);
-              }
-              if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
-                // Extra empty `[]` is dims[nd+1], not nd+4.
-                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-                if (extra < 0) {
-                  extra = 0;
-                }
-                extra = extra + 1;
-                if (extra < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-                }
-                param_elem_arr_need_size = 0;
-                param_elem_prefix_arr_more = 0;
-                param_elem_elem_pending = 1;
-              } else {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-                param_elem_arr_need_size = 0;
-                param_elem_prefix_arr_more = 0;
-                param_elem_dim_n = 0;
-                want_param_ty = 0;
-                saw_param_tok = 1;
-              }
-            } else {
-              // wave434: elem T[] (3-layer) stays deferred; wave437 also
-              // clears prefix_arr_more if this came from *[N][]T.
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, 0 - 1);
-              param_elem_arr_need_size = 0;
-              param_elem_prefix_arr_more = 0;
-              param_elem_dim_n = 0;
-              want_param_ty = 0;
-              saw_param_tok = 1;
-            }
-          } else if (kind == TOKEN_INT && iv > 0) {
-            // Collect one elem dim; finalize on non-`[` after the closing `]`.
-            if (param_elem_dim_n < P12G_DIM_MAX) {
-              param_elem_dims[param_elem_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-              param_elem_dim_n = param_elem_dim_n + 1;
-            }
-            param_elem_arr_need_size = 0;
-            param_elem_arr_need_rb = 1;
-          } else {
-            param_elem_arr_need_size = 0;
-            param_elem_prefix_arr_more = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_elem_suffix_pending != 0) {
-          if (kind == TOKEN_LBRACKET) {
-            param_elem_suffix_pending = 0;
-            param_elem_arr_need_size = 1;
-          } else {
-            // Finalize elem multi-dim (dims>0 -> elem=ARRAY) or leave scalar.
-            if (param_elem_dim_n > 0) {
-              leaf2 = p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, leaf2);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_ARRAY);
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_NDIMS + mi * P12G_PARAM_LENS_ROW + param_count * 4, param_elem_dim_n);
-              di = 0;
-              while (di < param_elem_dim_n && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW + param_count * P12G_PARAM_DIMS_ROW_INNER + di * 4, param_elem_dims[di]);
-                di = di + 1;
-              }
-            }
-            param_elem_suffix_pending = 0;
-            param_elem_dim_n = 0;
-            want_param_ty = 0;
-          }
-        } else if (param_elem_pending != 0) {
-          if (kind == TOKEN_IDENT) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_NAMED);
-            p12g_param_copy_name(ent_img, mi, param_count, source, lex_inout);
-            // wave434: keep scanning for elem suffix [N]/[]/[N][M].
-            param_elem_suffix_pending = 1;
-          } else if (kind == TOKEN_LBRACKET) {
-            // wave435: `*[...` — elem opens with `[`; defer the elem kind
-            // decision to param_elem_slice_need_rb (`]` vs INT).
-            param_elem_slice_need_rb = 1;
-          } else if (kind == TOKEN_STAR) {
-            // After `[]` (or a top-level `*` for `**T`): STAR is a PTR elem.
-            // token_to_type_kind does not handle STAR, so store elem=PTR and
-            // capture the pointee via param_elem_elem_pending.
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_PTR);
-            param_elem_elem_pending = 1;
-          } else {
-            unsafe {
-            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-            }
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_ELEM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk6);
-            // wave434: keep scanning for elem suffix [N]/[]/[N][M].
-            param_elem_suffix_pending = 1;
-          }
-          param_elem_pending = 0;
-          saw_param_tok = 1;
-        } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4) < 0) {
-          if (kind == TOKEN_IDENT) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_NAMED);
-            p12g_param_copy_name(ent_img, mi, param_count, source, lex_inout);
-            // wave433: keep scanning for suffix T[N] / T[] / T[N][M].
-            param_suffix_pending = 1;
-            saw_param_tok = 1;
-          } else if (kind == TOKEN_STAR) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_PTR);
-            param_elem_pending = 1;
-          } else if (kind == TOKEN_LBRACKET) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, P12G_TY_SLICE);
-            param_slice_need_rb = 1;
-          } else {
-            unsafe {
-            bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-            }
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_PARAM_KINDS + mi * P12G_PARAM_KINDS_ROW + param_count * 4, bk6);
-            // wave433: keep scanning for suffix T[N] / T[] / T[N][M].
-            param_suffix_pending = 1;
-            saw_param_tok = 1;
-          }
-        } else {
-          want_param_ty = 0;
-        }
+        pst[2] = 1;
+      } else if (nd != 0 && extra < P12G_PARAM_MAX) {
+        p12g_method_sig_param_token(ent_img, mi, lex_inout, source, kind, iv, &pst[0], &param_dims[0], &param_elem_dims[0]);
       } else {
-        // Twin of the C params-branch tail else: any other token in the
-        // param region (e.g. a bare `self` name before its type colon)
-        // marks the param present so the `)`/`,` close bumps the count.
-        saw_param_tok = 1;
+        // Any other token in the param region marks the param present.
+        pst[1] = 1;
       }
-    } else if (saw_params_close == 1 && want_ret == 0 && depth == 0 && paren == 0 && kind == TOKEN_COLON) {
-      // Return-type gate: reset the whole ret shape machine (wave427-438).
-      want_ret = 1;
-      ret_elem_pending = 0;
-      ret_slice_need_rb = 0;
-      ret_suffix_pending = 0;
-      ret_arr_need_size = 0;
-      ret_arr_need_rb = 0;
-      ret_dim_n = 0;
-      ret_elem_suffix_pending = 0;
-      ret_elem_arr_need_size = 0;
-      ret_elem_arr_need_rb = 0;
-      ret_elem_slice_need_rb = 0;
-      ret_elem_elem_pending = 0;
-      ret_elem_prefix_arr_need_rb = 0;
-      ret_elem_prefix_arr_more = 0;
-      ret_elem_dim_n = 0;
-      ret_prefix_arr_need_rb = 0;
-      ret_prefix_arr_need_size = 0;
-      ret_prefix_arr_elem_pending = 0;
-    } else if (want_ret != 0) {
-      // Ret shape capture: builtin / NAMED / PTR / SLICE / ARRAY / multi-dim
-      // and the full PTR/SLICE-elem families (waves 427-438 + wave954 twins).
-      if (ret_arr_need_rb != 0) {
-        if (kind == TOKEN_RBRACKET) {
-          // wave431: after T[N], stay open for further [M] dims.
-          ret_arr_need_rb = 0;
-          ret_suffix_pending = 1;
-        } else {
-          ret_arr_need_rb = 0;
-          want_ret = 0;
-        }
-      } else if (ret_arr_need_size != 0) {
-        if (kind == TOKEN_RBRACKET) {
-          // Suffix T[] -> SLICE with the prior base as elem (no multi after).
-          leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, leaf);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_SLICE);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, 0 - 1);
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, 0);
-          ret_arr_need_size = 0;
-          ret_dim_n = 0;
-          want_ret = 0;
-        } else if (kind == TOKEN_INT && iv > 0) {
-          // Collect one dim; finalize on non-`[` after the closing `]`.
-          if (ret_dim_n < P12G_DIM_MAX) {
-            ret_dims[ret_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-            ret_dim_n = ret_dim_n + 1;
-          }
-          ret_arr_need_size = 0;
-          ret_arr_need_rb = 1;
-        } else {
-          ret_arr_need_size = 0;
-          want_ret = 0;
-        }
-      } else if (ret_suffix_pending != 0) {
-        if (kind == TOKEN_LBRACKET) {
-          ret_suffix_pending = 0;
-          ret_arr_need_size = 1;
-        } else {
-          // Finalize multi-dim (or leave scalar/named base if no dims).
-          if (ret_dim_n > 0) {
-            leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, leaf);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_ARRAY);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, ret_dim_n);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, ret_dims[0]);
-            di = 0;
-            while (di < ret_dim_n && di < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_dims[di]);
-              di = di + 1;
-            }
-          }
-          ret_suffix_pending = 0;
-          want_ret = 0;
-        }
-      } else if (ret_slice_need_rb != 0) {
-        // Prefix array ret after the opening bracket (kind tentatively
-        // SLICE): RBRACKET -> []T (SLICE; capture pointee next); INT N ->
-        // [N]T ARRAY.
-        if (kind == TOKEN_RBRACKET) {
-          ret_slice_need_rb = 0;
-          ret_elem_pending = 1;
-        } else if (kind == TOKEN_INT && iv > 0) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_ARRAY);
-          ret_dim_n = 0;
-          if (ret_dim_n < P12G_DIM_MAX) {
-            ret_dims[ret_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-            ret_dim_n = ret_dim_n + 1;
-          }
-          ret_slice_need_rb = 0;
-          ret_prefix_arr_need_rb = 1;
-        } else {
-          want_ret = 0;
-          ret_slice_need_rb = 0;
-        }
-      } else if (ret_prefix_arr_need_rb != 0) {
-        // Prefix [N ret — want RBRACKET then leaf T or another bracket.
-        if (kind == TOKEN_RBRACKET) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_NDIMS + mi * 4, ret_dim_n);
-          if (ret_dim_n > 0) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, ret_dims[0]);
-          } else {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_SIZES + mi * 4, 0 - 1);
-          }
-          di = 0;
-          while (di < ret_dim_n && di < P12G_DIM_MAX) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_dims[di]);
-            di = di + 1;
-          }
-          ret_prefix_arr_need_rb = 0;
-          ret_prefix_arr_elem_pending = 1;
-        } else {
-          ret_prefix_arr_need_rb = 0;
-          want_ret = 0;
-        }
-      } else if (ret_prefix_arr_need_size != 0) {
-        // Prefix [N][ ret — want the next dim INT.
-        if (kind == TOKEN_INT && iv > 0) {
-          if (ret_dim_n < P12G_DIM_MAX) {
-            ret_dims[ret_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-            ret_dim_n = ret_dim_n + 1;
-          }
-          ret_prefix_arr_need_size = 0;
-          ret_prefix_arr_need_rb = 1;
-        } else {
-          ret_prefix_arr_need_size = 0;
-          want_ret = 0;
-        }
-      } else if (ret_prefix_arr_elem_pending != 0) {
-        // After [N] / [N][M]… ret — capture the leaf T, or another bracket.
-        if (kind == TOKEN_LBRACKET) {
-          ret_prefix_arr_elem_pending = 0;
-          ret_prefix_arr_need_size = 1;
-        } else if (kind == TOKEN_IDENT) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
-          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
-          ret_dim_n = 0;
-          ret_prefix_arr_elem_pending = 0;
-          want_ret = 0;
-        } else {
-          unsafe {
-          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-          }
-          if (bk6 >= 0) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, bk6);
-            ret_dim_n = 0;
-            ret_prefix_arr_elem_pending = 0;
-            want_ret = 0;
-          } else {
-            ret_prefix_arr_elem_pending = 0;
-            want_ret = 0;
-          }
-        }
-      } else if (ret_elem_pending != 0) {
-        if (kind == TOKEN_IDENT) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
-          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
-          // wave438: keep scanning for elem suffix dims.
-          ret_elem_suffix_pending = 1;
-        } else if (kind == TOKEN_LBRACKET) {
-          // wave438: elem opens with a bracket; defer the elem kind
-          // decision to ret_elem_slice_need_rb (RBRACKET vs INT).
-          ret_elem_slice_need_rb = 1;
-        } else if (kind == TOKEN_STAR) {
-          // Extra STAR (double-PTR ret family): STAR is a PTR elem; capture
-          // the pointee via ret_elem_elem_pending.
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_PTR);
-          ret_elem_elem_pending = 1;
-        } else {
-          unsafe {
-          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-          }
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, bk6);
-          // wave438: keep scanning for elem suffix dims.
-          ret_elem_suffix_pending = 1;
-        }
-        ret_elem_pending = 0;
-      } else if (ret_elem_slice_need_rb != 0) {
-        // wave438: bracket after PTR — RBRACKET -> PTR to SLICE (capture
-        // base T next); INT N -> PTR to ARRAY (capture N, expect RBRACKET).
-        if (kind == TOKEN_RBRACKET) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_SLICE);
-          ret_elem_slice_need_rb = 0;
-          ret_elem_elem_pending = 1;
-        } else if (kind == TOKEN_INT && iv > 0) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_ARRAY);
-          if (ret_elem_dim_n < P12G_DIM_MAX) {
-            ret_elem_dims[ret_elem_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-            ret_elem_dim_n = ret_elem_dim_n + 1;
-          }
-          ret_elem_slice_need_rb = 0;
-          ret_elem_prefix_arr_need_rb = 1;
-        } else {
-          ret_elem_slice_need_rb = 0;
-          want_ret = 0;
-        }
-      } else if (ret_elem_prefix_arr_need_rb != 0) {
-        // wave438: PTR[N — want RBRACKET then base T. Dims stay in the
-        // local buffer until base T capture commits them (multi-dim).
-        if (kind == TOKEN_RBRACKET) {
-          ret_elem_prefix_arr_need_rb = 0;
-          ret_elem_elem_pending = 1;
-        } else {
-          ret_elem_prefix_arr_need_rb = 0;
-          want_ret = 0;
-        }
-      } else if (ret_elem_elem_pending != 0) {
-        // wave438: slice/array closed; capture base T and commit accumulated
-        // ARRAY dims from the local buffer. Multi-dim returns here via the
-        // prefix_arr_more flag. Extra-STAR arms bump the unused-slot wrap
-        // COUNT (per-elem-family slot selection).
-        if (kind == TOKEN_IDENT) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, P12G_TY_NAMED);
-          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
-          // Commit accumulated dims. Reset ret_elem_dim_n so the wave434
-          // *T[N] postfix lift at the terminator does not re-fire.
-          if (ret_elem_dim_n > 0) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, ret_elem_dim_n);
-            di = 0;
-            while (di < ret_elem_dim_n && di < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-              di = di + 1;
-            }
-            ret_elem_dim_n = 0;
-          }
-          ret_elem_elem_pending = 0;
-          want_ret = 0;
-        } else if (kind == TOKEN_LBRACKET) {
-          // wave438: multi-dim — collect the next dim, return here.
-          ret_elem_elem_pending = 0;
-          ret_elem_prefix_arr_more = 1;
-          ret_elem_arr_need_size = 1;
-        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-          // Extra STAR, PTR elem + PTR outer: extra PTR wrap COUNT in
-          // dims[nd+1] (ndims>=1) or dims[1] (ndims 0).
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-          if (nd >= 0 && nd + 1 < P12G_DIM_MAX) {
-            // Byte offset of dims[nd+1]. `nd + 1 * 4` is nd+4, which
-            // matches dims[1] only when nd is 0. ndims>=1 wrote one
-            // byte into dims[nd] and the consumer wrapped that as
-            // hundreds of slices (`**[2]*i32`).
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-            ret_elem_elem_pending = 0;
-            want_ret = 0;
-          }
-        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-          // Extra STAR, ARRAY elem + PTR outer: dims[nd+1], nd>0.
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-          if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
-            // Same byte-offset as the PTR-elem arm: dims[nd+1].
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-            ret_elem_elem_pending = 0;
-            want_ret = 0;
-          }
-        } else if (kind == TOKEN_STAR && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-          // Extra STAR, SLICE elem + PTR outer: slot by nd — 0 -> dims[0];
-          // -2 sentinel -> dims[1]; >0 -> dims[nd].
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-          if (nd == 0) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else if (nd > 0 && nd < P12G_DIM_MAX) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-            ret_elem_elem_pending = 0;
-            want_ret = 0;
-          }
-
-        } else if (kind == TOKEN_STAR && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
-          // wave954: extra STAR with SLICE/ARRAY outer: same three-way slot
-          // selection as the PTR-outer arm.
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-          if (nd == 0) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else if (nd == p12g_elem_ptr_to_slice_ndims()) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 1 * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else if (nd > 0 && nd < P12G_DIM_MAX) {
-            extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
-            if (extra < 0) {
-              extra = 0;
-            }
-            extra = extra + 1;
-            if (extra < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
-            }
-            // stay ret_elem_elem_pending to capture leaf T
-          } else {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-            ret_elem_elem_pending = 0;
-            want_ret = 0;
-          }
-
-        } else {
-          unsafe {
-          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-          }
-          if (bk6 >= 0) {
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, bk6);
-            // Commit accumulated dims; when none pending and elem is PTR or
-            // SLICE under a PTR/SLICE/ARRAY outer, stamp the PTR_TO_SLICE
-            // sentinel (ndims=-2) so the leftover walk can peel extra wraps.
-            if (ret_elem_dim_n > 0) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, ret_elem_dim_n);
-              di = 0;
-              while (di < ret_elem_dim_n && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
-              // PTR elem + PTR outer (`**T` / `***T`) keeps ndims=0.
-              // The extra STAR count is dims[1]. Stamping -2 hid it
-              // and a dyn return of `***i32` collapsed to `**i32`.
-              // PLATFORM: SHARED.
-              if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) != P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) != P12G_TY_PTR) {
-                nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-                if (nd == 0) {
-                  // `*[]*T` already stored the extra STAR in dims[0].
-                  // ndims stays 0 so the consumer wraps a pointer.
-                  // Stamping -2 reads dims[0] as an extra slice
-                  // (`*[][]i32`). An empty extra `[]` sets -2 itself.
-                  extra = 0;
-                  if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-                    extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-                  }
-                  if (extra <= 0) {
-                    p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
-                  }
-                }
-              }
-            }
-            ret_elem_elem_pending = 0;
-            ret_elem_suffix_pending = 1;
-          } else {
-            ret_elem_elem_pending = 0;
-            want_ret = 0;
-          }
-        }
-      } else if (ret_elem_arr_need_rb != 0) {
-        if (kind == TOKEN_RBRACKET) {
-          ret_elem_arr_need_rb = 0;
-          if (ret_elem_prefix_arr_more != 0) {
-            // wave438: multi-dim — return to base T capture for more dims.
-            ret_elem_prefix_arr_more = 0;
-            ret_elem_elem_pending = 1;
-          } else {
-            // wave438: after elem T[N], stay open for further [M] dims.
-            ret_elem_suffix_pending = 1;
-          }
-        } else {
-          ret_elem_arr_need_rb = 0;
-          ret_elem_prefix_arr_more = 0;
-          want_ret = 0;
-        }
-      } else if (ret_elem_arr_need_size != 0) {
-        if (kind == TOKEN_RBRACKET) {
-          // Extra empty bracket after PTR/SLICE/ARRAY elem: unused-slot wrap
-          // COUNT at dims[nd] (PTR outer, ARRAY/PTR elem), dims[nd+1]
-          // (committed dims), or the ndims=-2 sentinel family.
-          if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR) && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-            if (nd >= 0 && nd < P12G_DIM_MAX) {
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd * 4, extra);
-              }
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_elem_pending = 1;
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_dim_n = 0;
-              want_ret = 0;
-            }
-          } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE && p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_PTR) {
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-            if ((nd == p12g_elem_ptr_to_slice_ndims() || nd <= 0) && ret_elem_dim_n == 0) {
-              if (nd == p12g_elem_ptr_to_slice_ndims()) {
-                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-                if (extra <= 0) {
-                  extra = 1;
-                }
-                extra = extra + 1;
-                if (extra < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-                }
-              } else {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
-              }
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_dim_n = 0;
-              ret_elem_elem_pending = 1;
-            } else if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
-              // Extra empty `[]` is dims[nd+1]. `nd + 1 * 4` wrote
-              // into dims[nd] and the consumer wrapped that count
-              // as pointers (`*[][2][]i32`).
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + (nd + 1) * 4, extra);
-              }
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_elem_pending = 1;
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_dim_n = 0;
-              want_ret = 0;
-            }
-
-          } else if ((p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_PTR || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4) == P12G_TY_ARRAY) && (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_SLICE || p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) == P12G_TY_ARRAY)) {
-            if (ret_elem_dim_n > 0) {
-              nd = ret_elem_dim_n;
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, nd);
-              di = 0;
-              while (di < nd && di < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-                di = di + 1;
-              }
-              ret_elem_dim_n = 0;
-            } else {
-              nd = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4);
-            }
-
-            if ((nd == p12g_elem_ptr_to_slice_ndims() || nd <= 0) && ret_elem_dim_n == 0) {
-              if (nd == p12g_elem_ptr_to_slice_ndims()) {
-                extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4);
-                if (extra <= 0) {
-                  extra = 1;
-                }
-                extra = extra + 1;
-                if (extra < P12G_DIM_MAX) {
-                  p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + 0 * 4, extra);
-                }
-              } else {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, p12g_elem_ptr_to_slice_ndims());
-              }
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_dim_n = 0;
-              ret_elem_elem_pending = 1;
-            } else if (nd > 0 && nd + 1 < P12G_DIM_MAX) {
-              extra = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd + 1 * 4);
-              if (extra < 0) {
-                extra = 0;
-              }
-              extra = extra + 1;
-              if (extra < P12G_DIM_MAX) {
-                p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + nd + 1 * 4, extra);
-              }
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_elem_pending = 1;
-            } else {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-              ret_elem_arr_need_size = 0;
-              ret_elem_prefix_arr_more = 0;
-              ret_elem_dim_n = 0;
-              want_ret = 0;
-            }
-
-          } else {
-            // wave438: elem T[] (3-layer) stays deferred; also clears
-            // prefix_arr_more if this came from a multi-dim path.
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, 0 - 1);
-            ret_elem_arr_need_size = 0;
-            ret_elem_prefix_arr_more = 0;
-            ret_elem_dim_n = 0;
-            want_ret = 0;
-          }
-        } else if (kind == TOKEN_INT && iv > 0) {
-          // Collect one elem dim; finalize on non-`[` after the closing `]`.
-          if (ret_elem_dim_n < P12G_DIM_MAX) {
-            ret_elem_dims[ret_elem_dim_n] = parser_asm_lex_peek_int_val_c(lex_inout, source);
-            ret_elem_dim_n = ret_elem_dim_n + 1;
-          }
-          ret_elem_arr_need_size = 0;
-          ret_elem_arr_need_rb = 1;
-        } else {
-          ret_elem_arr_need_size = 0;
-          ret_elem_prefix_arr_more = 0;
-          want_ret = 0;
-        }
-      } else if (ret_elem_suffix_pending != 0) {
-        if (kind == TOKEN_LBRACKET) {
-          ret_elem_suffix_pending = 0;
-          ret_elem_arr_need_size = 1;
-        } else {
-          // Finalize elem multi-dim (dims>0 -> elem=ARRAY) or leave scalar.
-          if (ret_elem_dim_n > 0) {
-            leaf = p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ELEM_KINDS + mi * 4, leaf);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_KINDS + mi * 4, P12G_TY_ARRAY);
-            p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_NDIMS + mi * 4, ret_elem_dim_n);
-            di = 0;
-            while (di < ret_elem_dim_n && di < P12G_DIM_MAX) {
-              p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_ELEM_ARRAY_DIMS + mi * P12G_PARAM_DIMS_ROW_INNER + di * 4, ret_elem_dims[di]);
-              di = di + 1;
-            }
-          }
-          ret_elem_suffix_pending = 0;
-          ret_elem_dim_n = 0;
-          want_ret = 0;
-        }
-      } else if (p12g_load_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4) < 0) {
-        if (kind == TOKEN_IDENT) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_NAMED);
-          p12g_ret_copy_name(ent_img, mi, source, lex_inout);
-          // wave430/431: keep scanning for suffix dims.
-          ret_suffix_pending = 1;
-        } else if (kind == TOKEN_STAR) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_PTR);
-          ret_elem_pending = 1;
-        } else if (kind == TOKEN_LBRACKET) {
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, P12G_TY_SLICE);
-          ret_slice_need_rb = 1;
-        } else {
-          unsafe {
-          bk6 = parser_asm_type_ref_builtin_kind_ord_c(kind);
-          }
-          p12g_store_i32(ent_img, P12G_OFF_METHOD_RET_KINDS + mi * 4, bk6);
-          if (bk6 >= 0) {
-            ret_suffix_pending = 1;
-          } else {
-            want_ret = 0;
-          }
-        }
-      } else {
-        want_ret = 0;
-      }
+    } else if (saw_params_close == 1 && ret_st[0] == 0 && depth == 0 && paren == 0 && kind == TOKEN_COLON) {
+      // Return-type gate: reset the ret shape machine before the helper.
+      ret_st[0] = 1;
+      ret_st[1] = 0;
+      ret_st[2] = 0;
+      ret_st[3] = 0;
+      ret_st[4] = 0;
+      ret_st[5] = 0;
+      ret_st[6] = 0;
+      ret_st[7] = 0;
+      ret_st[8] = 0;
+      ret_st[9] = 0;
+      ret_st[10] = 0;
+      ret_st[11] = 0;
+      ret_st[12] = 0;
+      ret_st[13] = 0;
+      ret_st[14] = 0;
+      ret_st[15] = 0;
+      ret_st[16] = 0;
+      ret_st[17] = 0;
+    } else if (ret_st[0] != 0) {
+      p12g_method_sig_ret_token(ent_img, mi, lex_inout, source, kind, iv, &ret_st[0], &ret_dims[0], &ret_elem_dims[0]);
     }
     // Terminator (twin of the C sig-machine tail): LBRACE opens a default
     // body (has_default stamps on close), RBRACE at depth 0 is the trait
