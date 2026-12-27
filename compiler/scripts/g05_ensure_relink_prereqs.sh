@@ -2834,6 +2834,25 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
             echo "g05_ensure: P4 primary trampoline ← pure-asm w1539"
           fi
         fi
+        # P4b .x thin missed, so the body gate above never built the tramp.
+        # P3 .x still U-refs parser_asm_parse_type_ref_ptr_into_c and the
+        # C tail still U-refs finish_struct_lit_from_type_ident_into_c.
+        # Link the split tramp anyway. Do not set EXPR_PRIMARY_FROM_X:
+        # the primary C twin stays. Darwin and Linux keep the body gate.
+        # PLATFORM: WINDOWS.
+        if [ "$_pthin_p4pb_ok" != "1" ] && [ "$_pthin_p4p_ok" != "1" ] && [ -n "$_pthin_p4p_o" ]; then
+          _pt_os="$(uname -s 2>/dev/null || echo Unknown)"
+          case "$_pt_os" in
+            Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+              if g05_primary_tramp_pure "$_pthin_p4p_o"; then
+                _pthin_p4p_ok=1
+                echo "g05_ensure: P4 primary trampoline ← pure-asm w1539 (Win; P4b bodies missed)"
+              else
+                echo "g05_ensure: P4 primary trampoline pure-asm failed (Win; P4b bodies missed)" >&2
+              fi
+              ;;
+          esac
+        fi
         # PLATFORM: SHARED — 7.2.1 P4ub/P4uc/P4ud Route C (2026-09-13/15).
         # pthin_expr_unary.x holds TOKEN→ExprKind + wrap dest-buffer +
         # parse_unary dest-buffer (P9a peek/step).

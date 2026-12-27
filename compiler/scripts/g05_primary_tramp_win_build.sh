@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # g05_primary_tramp_win_build.sh OUT.o
-# tip_l4 Win DIG: build pthin_expr_primary_tramp via xlang_bi split + stubs.
-# Full tramp / multi-export TUs hit bi CG002 (59-fn / label match). Proven
+# tip_l4 Win DIG: build pthin_expr_primary_tramp via split + stubs.
+# Full tramp / multi-export TUs hit CG002 (59-fn / label match). Proven
 # split: calls + faces + export groups + one-fns; five faces SEGV/CG002 even
-# alone → pthin_expr_primary_tramp_win_stubs.x. Localize bi Lxml_* then ld -r.
-# Gate: all g05_primary_tramp_pure symbols T, tramp-face U = 0 (no false green).
+# alone → pthin_expr_primary_tramp_win_stubs.x. Localize Lxml_* then ld -r.
+# Compiler order matches g05_p9a_win_bridge_build: xlang_bi, else the tip
+# (./xlang.exe after step2b, else xlang.pre_l4_aside). L4 step2 does not
+# leave xlang_bi on disk. The windows seed emits ELF and is not a COFF
+# producer, so it is not a candidate.
+# The Nov 5 tip crashes (rc 127) on `let g_pthin_primary_field_depth`.
+# The two faces that read it are the stub file, so the windows view drops
+# that global before the split. Gate: all g05_primary_tramp_pure symbols T,
+# tramp-face U = 0 (no false green).
 # cwd: compiler/. PLATFORM: WINDOWS.
 set -euo pipefail
 out="${1:-}"
@@ -25,7 +32,12 @@ for c in ./xlang_bi.exe ./xlang_bi; do
   if [ -x "$c" ]; then _xl="$c"; break; fi
 done
 if [ -z "$_xl" ]; then
-  echo "g05_primary_tramp_win_build: no xlang_bi" >&2
+  for c in ./xlang.exe ./xlang ./xlang.pre_l4_aside; do
+    if [ -x "$c" ]; then _xl="$c"; break; fi
+  done
+fi
+if [ -z "$_xl" ]; then
+  echo "g05_primary_tramp_win_build: no xlang_bi or tip aside" >&2
   exit 1
 fi
 _tmpdir="${TMPDIR:-/tmp}"
@@ -97,7 +109,10 @@ while i < len(src):
         continue
     out.append(src[i])
     i += 1
-open(sys.argv[1], "w", encoding="utf-8").write("".join(out))
+text = "".join(out)
+# PLATFORM: WINDOWS — Nov 5 tip rc 127 on this global. Stub faces own it.
+text = text.replace("let g_pthin_primary_field_depth: i32[1] = [0];\n", "")
+open(sys.argv[1], "w", encoding="utf-8").write(text)
 PY
 
 # 2) Split winonly into proven TUs; drop stubbed faces (provided by stubs.x).
