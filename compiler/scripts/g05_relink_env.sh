@@ -17766,7 +17766,31 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
       bash scripts/win_phase1_hollow_fill.sh >/dev/null 2>&1 || true
     fi
     if [ -s build_asm/selfhost_pabi/win_phase1_hollow_stubs.o ]; then
-      _PABI_WIN_HOLLOW_TAIL="build_asm/selfhost_pabi/win_phase1_hollow_stubs.o"
+      # Phase1 needs strong return-0 xlang_sys_* so the seed link resolves.
+      # On the product link those strong defs outrank the weak faces in
+      # runtime_asm_io_stubs.o, so every read returns 0 and the file-view
+      # loop reports IO001. Product tail drops only those three io faces.
+      # PLATFORM: WINDOWS.
+      _hollow_src=build_asm/selfhost_pabi/win_phase1_hollow_stubs.o
+      _hollow_prod=build_asm/selfhost_pabi/win_phase1_hollow_stubs_product.o
+      _hollow_oc=""
+      if command -v llvm-objcopy >/dev/null 2>&1; then _hollow_oc=llvm-objcopy
+      elif command -v objcopy >/dev/null 2>&1; then _hollow_oc=objcopy
+      fi
+      _PABI_WIN_HOLLOW_TAIL="$_hollow_src"
+      if [ -n "$_hollow_oc" ] \
+        && cp -f "$_hollow_src" "$_hollow_prod" \
+        && "$_hollow_oc" \
+             --strip-symbol=xlang_sys_read \
+             --strip-symbol=xlang_sys_write \
+             --strip-symbol=xlang_sys_writev \
+             "$_hollow_prod" \
+        && ! nm "$_hollow_prod" 2>/dev/null | grep -qE ' [Tt] xlang_sys_read$'; then
+        _PABI_WIN_HOLLOW_TAIL="$_hollow_prod"
+        echo "g05_relink_env: Win hollow product tail drops xlang_sys_{read,write,writev}" >&2
+      else
+        echo "g05_relink_env: WARNING hollow product strip failed; xlang_sys_* return-0 would win" >&2
+      fi
       echo "g05_relink_env: Win hollow stubs → G05 TAIL ($_PABI_WIN_HOLLOW_TAIL)" >&2
     fi
     ;;
