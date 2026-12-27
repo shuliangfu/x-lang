@@ -799,6 +799,7 @@ ensure_path_fast_darwin_pure() {
   local seed="seeds/runtime_path_fast.from_x.c"
   local try=0
   local os
+  local _pf_nm="" _pf_miss=0 _pf_sym=""
   os="$(uname -s 2>/dev/null || echo Unknown)"
   if [ ! -f "$xsrc" ]; then
     echo "ensure_host_cc_seed_o path-fast: missing $xsrc" >&2
@@ -822,16 +823,29 @@ ensure_path_fast_darwin_pure() {
     rm -f "$o"
     if (
       export XLANG_PREFER_ASM_O=1
+      # Bounds checks here call xlang_panic_. The body is the user
+      # runtime panic object, same reloc Darwin's direct -c keeps.
+      # Dropping it leaves std/path/path.o missing, so tests/path/main.x
+      # has no std_path_empty_len. Linux only. No host cc.
+      # PLATFORM: LINUX.
+      if [ "$os" = "Linux" ]; then
+        export XLANG_PURE_ASM_ALLOW_U_PANIC=1
+      fi
       pure_asm_x_to_o "$o" "$xsrc"
     ); then
       # PLATFORM: LINUX — the C seed's product names must be present.
       # A miss stops here so this TU never execs cc.
+      # Read the whole nm table. grep -q under pipefail is a false miss.
       if [ "$os" = "Linux" ]; then
-        if ! nm "$o" 2>/dev/null | grep -qE ' T _?path_sep_c$' \
-          || ! nm "$o" 2>/dev/null | grep -qE ' T _?std_path_basename$' \
-          || ! nm "$o" 2>/dev/null | grep -qE ' T _?std_path_dirname$' \
-          || ! nm "$o" 2>/dev/null | grep -qE ' T _?std_path_clean$' \
-          || ! nm "$o" 2>/dev/null | grep -qE ' T _?std_path_join$'; then
+        _pf_nm=$(nm "$o" 2>/dev/null || true)
+        _pf_miss=0
+        for _pf_sym in path_sep_c std_path_basename std_path_dirname \
+          std_path_clean std_path_join std_path_empty_len; do
+          if ! printf '%s\n' "$_pf_nm" | grep -E " T _?${_pf_sym}\$" >/dev/null; then
+            _pf_miss=1
+          fi
+        done
+        if [ "$_pf_miss" != "0" ]; then
           echo "ensure_host_cc_seed_o path-fast: required text symbols missing" >&2
           rm -f "$o"
           return 1
