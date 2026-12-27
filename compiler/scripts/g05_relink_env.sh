@@ -8302,6 +8302,41 @@ if [ "$UNAME_S" = "Linux" ] && [ -z "${_G05_W224_PARK:-}" ]; then
   unset _g05_park_c _g05_park_o
 fi
 
+# s381 cold: x86_64 self-host of pipeline_asm_emit_call_args_elf_c stores
+# the classify-loop index at one slot and reads is_sse[i] from another.
+# A call that returns a >16-byte struct (std/error ErrorChain) then
+# SIGSEGVs in that store. The Darwin s381 host-cc sits inside
+# `if [ -x ./xlang_asm ]`, which true-cold skips, and it is Darwin-only.
+# Link the same C twin first. Do not write a second body. Darwin ld
+# already has its own strong T when s381 runs; this block stays Linux.
+# PLATFORM: LINUX.
+if [ "$UNAME_S" = "Linux" ] && [ -z "${_G05_S381_CALLARGS:-}" ]; then
+  _g05_ca_c=src/runtime_pipeline_abi_emit_call_args_elf_thin.c
+  _g05_ca_o=build_asm/selfhost_pabi/emit_call_args_elf_linux_hostcc.o
+  if [ -f "$_g05_ca_c" ]; then
+    mkdir -p build_asm/selfhost_pabi
+    if gcc -c -O2 -o "${_g05_ca_o}.tmp.o" "$_g05_ca_c" 2>/tmp/g05_s381_linux_callargs.err; then
+      if nm "${_g05_ca_o}.tmp.o" 2>/dev/null \
+           | grep -qE ' T [_]?pipeline_asm_emit_call_args_elf_c$' \
+        && nm "${_g05_ca_o}.tmp.o" 2>/dev/null \
+           | grep -qE ' U [_]?glue_arg_ref_is_sse_float_c$' \
+        && nm "${_g05_ca_o}.tmp.o" 2>/dev/null \
+           | grep -qE ' U [_]?glue_sysv_arg_byte_size_c$'; then
+        mv -f "${_g05_ca_o}.tmp.o" "$_g05_ca_o"
+        _G05_S381_CALLARGS="$_g05_ca_o"
+        _G05_LINK_WINNERS="$_G05_LINK_WINNERS pipeline_asm_emit_call_args_elf_c=$_G05_S381_CALLARGS"
+        echo "g05_relink_env: s381 cold host-cc emit call args Linux (.c)" >&2
+      else
+        rm -f "${_g05_ca_o}.tmp.o"
+        echo "g05_relink_env: WARNING s381 cold emit call args nm gate failed" >&2
+      fi
+    else
+      echo "g05_relink_env: WARNING s381 cold emit call args host-cc failed" >&2
+    fi
+  fi
+  unset _g05_ca_c _g05_ca_o
+fi
+
 # Struct-lit append cold: the host-cc above sits inside
 # `if [ -x ./xlang_asm ]`. True-cold deletes that binary before g05,
 # so Darwin keeps the egg pipeline_expr_append_struct_lit_field, which
