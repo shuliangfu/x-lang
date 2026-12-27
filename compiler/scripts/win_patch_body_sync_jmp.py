@@ -546,6 +546,85 @@ def _retarget_e8(
     return n
 
 
+# X data[lex.pos] keeps rcx (the Lexer*) as the index: pos is offset 0.
+# Callers pass rcx=*Lexer and rdx=*Slice {ptr,len}. The replacement loads
+# [rcx]. advance_one is at byte 0x2f and xlang_panic_ at byte 0x48; both
+# displacements are filled from the calls already in the old body.
+# PLATFORM: WINDOWS.
+_TAKE_BYTE_SIZE = 0xD0
+_TAKE_BYTE_PREFIX = bytes.fromhex("554889e5534881ecd8010000")
+_TAKE_BYTE_RAW = bytes.fromhex(
+    "554889e553564883ec304889cb4889d6488b03488b56084839d07325"
+    "488b160fb60402884424204889d90fb6542420e800000000"
+    "0fb64424204883c4305e5b5dc3"
+    "31d2b901000000e800000000"
+)
+_TAKE_BYTE_BODY = _TAKE_BYTE_RAW + b"\x90" * (_TAKE_BYTE_SIZE - len(_TAKE_BYTE_RAW))
+_TAKE_BYTE_ADV = 0x2F
+_TAKE_BYTE_PANIC = 0x48
+
+
+def _e8_target_in(
+    data: bytearray, off0: int, size: int, va: int, want: set[int]
+) -> int | None:
+    i = off0
+    end = off0 + size
+    while i + 5 <= end:
+        if data[i] == 0xE8:
+            rel = struct.unpack_from("<i", data, i + 1)[0]
+            tgt = va + (i - off0) + 5 + rel
+            if tgt in want:
+                return tgt
+        i += 1
+    return None
+
+
+def _patch_lexer_take_byte(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """Rewrite each exact 0xD0 lexer_take_byte that still indexes by the pointer.
+
+    PLATFORM: WINDOWS. A body that already starts with the replacement
+    does not match the old prefix, so a second run changes nothing.
+    """
+    if len(_TAKE_BYTE_RAW) != 0x4D or len(_TAKE_BYTE_BODY) != _TAKE_BYTE_SIZE:
+        print("win_patch_body_sync_jmp: skip lexer_take_byte (body size)")
+        return 0
+    vas = _all_vas(syms)
+    adv_set = {a for a, k in syms.get("lexer_advance_one", []) if k in "Tt"}
+    pan_set = {a for a, k in syms.get("xlang_panic_", []) if k in "TtWw"}
+    n = 0
+    for va in _entries(syms, "lexer_take_byte"):
+        span = _exact_body(data, secs, va, vas, _TAKE_BYTE_SIZE)
+        if span is None:
+            print(f"win_patch_body_sync_jmp: skip lexer_take_byte @{va:#x} (span)")
+            continue
+        off0 = span[0]
+        if data[off0 : off0 + len(_TAKE_BYTE_PREFIX)] != _TAKE_BYTE_PREFIX:
+            continue
+        adv = _e8_target_in(data, off0, _TAKE_BYTE_SIZE, va, adv_set)
+        pan = _e8_target_in(data, off0, _TAKE_BYTE_SIZE, va, pan_set)
+        if adv is None or pan is None:
+            print(
+                f"win_patch_body_sync_jmp: skip lexer_take_byte @{va:#x} "
+                f"(adv={adv} pan={pan})"
+            )
+            continue
+        blob = bytearray(_TAKE_BYTE_BODY)
+        blob[_TAKE_BYTE_ADV : _TAKE_BYTE_ADV + 5] = bytes([0xE8]) + struct.pack(
+            "<i", adv - (va + _TAKE_BYTE_ADV + 5)
+        )
+        blob[_TAKE_BYTE_PANIC : _TAKE_BYTE_PANIC + 5] = bytes([0xE8]) + struct.pack(
+            "<i", pan - (va + _TAKE_BYTE_PANIC + 5)
+        )
+        data[off0 : off0 + _TAKE_BYTE_SIZE] = blob
+        n += 1
+        print(f"win_patch_body_sync_jmp: lexer_take_byte @{va:#x} -> pos load")
+    return n
+
+
 def _patch_win_lex_coff_product(
     data: bytearray,
     secs: list[tuple[int, int, int, str]],
@@ -685,6 +764,7 @@ def _patch_win_lex_coff_product(
             if n:
                 patched += n
                 print(f"win_patch_body_sync_jmp: {name} coff-out x{n} @{va:#x}")
+    patched += _patch_lexer_take_byte(data, secs, syms)
     return patched
 
 

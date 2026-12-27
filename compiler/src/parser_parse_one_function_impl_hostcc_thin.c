@@ -111,19 +111,59 @@ extern void parser_onefunc_snap_set_return_path(void *snap, int has_call, uint8_
                                                int32_t ret_var_len, int32_t ret_expr_ref);
 extern void parser_parse_one_function_impl_tip(void *out, void *arena, Lexer lex, SliceU8 *source);
 
+/*
+ * Frame size and resume PC for a chkstk tip whose 5-byte entry jmp split
+ * `mov $imm, %eax`. Written immediately before the thunk runs.
+ * Not static: the naked thunk names these symbols, and a static definition
+ * is dropped because the C compiler does not see the asm read.
+ * PLATFORM: WINDOWS Soft Cap s271.
+ */
+volatile uint32_t softcap_chkstk_frame __attribute__((used));
+volatile void *softcap_chkstk_resume __attribute__((used));
+
+/**
+ * Replay the four pushes and `mov $imm, %eax` that the entry jmp overwrote,
+ * then jump to `call ___chkstk_ms` at tip+9.
+ * PLATFORM: WINDOWS Soft Cap s271.
+ */
+__attribute__((naked, noinline, used)) static void softcap_chkstk_resume_thunk(void) {
+  __asm__ volatile("pushq %rbp\n\t"
+                   "pushq %rdi\n\t"
+                   "pushq %rsi\n\t"
+                   "pushq %rbx\n\t"
+                   "movl softcap_chkstk_frame(%rip), %eax\n\t"
+                   "jmpq *softcap_chkstk_resume(%rip)\n\t");
+}
+
+/**
+ * True when the planted jmp split `mov $imm,%eax; call ___chkstk_ms; sub %rax,%rsp`.
+ * tip+5 is the orphaned imm32, not an instruction. tip+9 is the call.
+ * PLATFORM: WINDOWS Soft Cap s271.
+ */
+static int softcap_tip_is_split_chkstk(const uint8_t *tip) {
+  return tip[0] == 0xE9 && tip[9] == 0xE8 && tip[14] == 0x48 && tip[15] == 0x29 &&
+         tip[16] == 0xC4;
+}
+
 /**
  * Call real tip body after win_patch plants `jmp SoftCap` at tip entry (5 bytes).
  * Soft Cap non-DIG / dig-miss must not call tip symbol (that would recurse).
+ * A 5-byte jmp over the chkstk prologue is not an instruction boundary.
  * PLATFORM: WINDOWS Soft Cap + win_patch s271.
  */
 static void softcap_call_tip_body(void *out, void *arena, Lexer lex, SliceU8 *source) {
   typedef void (*TipFn)(void *, void *, Lexer, SliceU8 *);
   uint8_t *tip_entry;
   TipFn tip_body;
+  uint32_t frame;
 
   tip_entry = (uint8_t *)(void *)&parser_parse_one_function_impl_tip;
-  /* Skip planted E9 rel32 at tip entry when present; else call tip as-is. */
-  if (tip_entry[0] == 0xE9) {
+  if (softcap_tip_is_split_chkstk(tip_entry)) {
+    memcpy(&frame, tip_entry + 5, sizeof(frame));
+    softcap_chkstk_frame = frame;
+    softcap_chkstk_resume = tip_entry + 9;
+    tip_body = (TipFn)(void *)softcap_chkstk_resume_thunk;
+  } else if (tip_entry[0] == 0xE9) {
     tip_body = (TipFn)(void *)(tip_entry + 5);
   } else {
     tip_body = (TipFn)(void *)tip_entry;
@@ -150,6 +190,68 @@ enum {
  */
 static void softcap_set_func_return_type_ref(void *out, int32_t ty) {
   *(int32_t *)((uint8_t *)out + OF_FUNC_RET_TY) = ty;
+}
+
+/**
+ * Copy the identifier that ends immediately before an LPAREN byte.
+ * Win parse_into can leave the cursor on '(' after the keyword token
+ * swallowed `function <name>`. The name is still in the source bytes.
+ * @param source SliceU8 — file bytes; data[lparen_pos] must be '('
+ * @param lparen_pos size_t — index of that '(' byte
+ * @param name_out uint8_t — caller buffer, at least 256 bytes, already zeroed
+ * @param name_len_out int32_t — receives the copied length
+ * @return int — 1 when 1..255 ident bytes were copied, 0 otherwise
+ * PLATFORM: WINDOWS Soft Cap s271.
+ */
+static int softcap_recover_name_before_lparen(SliceU8 *source, size_t lparen_pos,
+                                              uint8_t *name_out, int32_t *name_len_out) {
+  const uint8_t *data;
+  size_t i;
+  size_t end;
+  size_t start;
+  size_t n;
+  unsigned char c;
+
+  if (source == 0 || source->data == 0 || name_out == 0 || name_len_out == 0) {
+    return 0;
+  }
+  if (lparen_pos >= source->length) {
+    return 0;
+  }
+  data = source->data;
+  if (data[lparen_pos] != (uint8_t)'(') {
+    return 0;
+  }
+  i = lparen_pos;
+  while (i > 0) {
+    c = data[i - 1];
+    if (c != (unsigned char)' ' && c != (unsigned char)'\t' && c != (unsigned char)'\r' &&
+        c != (unsigned char)'\n') {
+      break;
+    }
+    i = i - 1;
+  }
+  end = i;
+  while (i > 0) {
+    c = data[i - 1];
+    if (!((c >= (unsigned char)'a' && c <= (unsigned char)'z') ||
+          (c >= (unsigned char)'A' && c <= (unsigned char)'Z') ||
+          (c >= (unsigned char)'0' && c <= (unsigned char)'9') || c == (unsigned char)'_')) {
+      break;
+    }
+    i = i - 1;
+  }
+  start = i;
+  if (end <= start) {
+    return 0;
+  }
+  n = end - start;
+  if (n > 255) {
+    return 0;
+  }
+  parser_copy_slice_to_name64(source, start, (int32_t)n, name_out);
+  *name_len_out = (int32_t)n;
+  return 1;
 }
 
 /**
@@ -214,23 +316,35 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
     parser_lex_from_next_into(&lex_cur, r);
     lexer_next_into(&r, lex_cur, source);
   }
-  /* TOKEN_IDENT=59 */
-  if (r.tok.kind != 59) {
-    softcap_onefn_dig("no_name", r.tok.kind, 0);
-    return 0;
-  }
-  name_len = r.tok.ident_len;
-  if (name_len <= 0 || name_len > 255) {
-    return 0;
-  }
-  name_start = r.next_lex.pos - (size_t)name_len;
-  parser_copy_slice_to_name64(source, name_start, name_len, &dummy_name[0]);
-  parser_lex_from_next_into(&lex_cur, r);
-  lexer_next_into(&r, lex_cur, source);
-  /* TOKEN_LPAREN=82 — DIG: no params */
-  if (r.tok.kind != 82) {
-    softcap_onefn_dig("no_lparen", r.tok.kind, 0);
-    return 0;
+  /*
+   * Win parse_into hands us the cursor already on '('. The keyword token
+   * swallowed `function main`, so the first token is LPAREN and the name
+   * is the identifier immediately before that byte.
+   * PLATFORM: WINDOWS Soft Cap s271.
+   */
+  if (r.tok.kind == 82 && r.next_lex.pos > 0 &&
+      softcap_recover_name_before_lparen(source, r.next_lex.pos - 1, &dummy_name[0], &name_len) !=
+          0) {
+    softcap_onefn_dig("name_at_lparen", name_len, (int32_t)(r.next_lex.pos - 1));
+  } else {
+    /* TOKEN_IDENT=59 */
+    if (r.tok.kind != 59) {
+      softcap_onefn_dig("no_name", r.tok.kind, 0);
+      return 0;
+    }
+    name_len = r.tok.ident_len;
+    if (name_len <= 0 || name_len > 255) {
+      return 0;
+    }
+    name_start = r.next_lex.pos - (size_t)name_len;
+    parser_copy_slice_to_name64(source, name_start, name_len, &dummy_name[0]);
+    parser_lex_from_next_into(&lex_cur, r);
+    lexer_next_into(&r, lex_cur, source);
+    /* TOKEN_LPAREN=82 — DIG: no params */
+    if (r.tok.kind != 82) {
+      softcap_onefn_dig("no_lparen", r.tok.kind, 0);
+      return 0;
+    }
   }
   parser_lex_from_next_into(&lex_cur, r);
   lexer_next_into(&r, lex_cur, source);
