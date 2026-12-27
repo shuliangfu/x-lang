@@ -37,9 +37,13 @@ export let xlang_process_argc: i32 = 0;
 
 /**
  * Argument vector. Codegen may store here. This file never stores it.
+ * The table is one pointer. Slot load is driver_argv_at.
  * PLATFORM: WINDOWS x86_64.
  */
-export let xlang_process_argv: **u8 = 0;
+export let xlang_process_argv: *u8 = 0 as *u8;
+
+/** Slot load: table is *u8, element is *u8. PLATFORM: WINDOWS. */
+export extern "C" function driver_argv_at(argv: *u8, i: i32): *u8;
 
 /**
  * Doc anchor for this translation unit.
@@ -102,12 +106,21 @@ export function process_xlang_argc_get(): i32 {
  */
 #[no_mangle]
 export function process_xlang_argv_get(i: i32): i64 {
-  let bound: **u8 = 0;
-  if (xlang_process_argv == 0 || i < 0 || i >= xlang_process_argc) {
+  let slot: *u8 = 0 as *u8;
+  if (xlang_process_argv == 0 as *u8) {
     return 0;
   }
-  bound = xlang_process_argv;
-  return bound[i] as i64;
+  if (i < 0) {
+    return 0;
+  }
+  if (i >= xlang_process_argc) {
+    return 0;
+  }
+  // Slot load stays in driver_argv_at. PLATFORM: WINDOWS.
+  unsafe {
+    slot = driver_argv_at(xlang_process_argv, i);
+  }
+  return slot as i64;
 }
 
 /**
