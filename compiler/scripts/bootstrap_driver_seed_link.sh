@@ -171,7 +171,7 @@ if [ ! -s "$_AOC" ] && [ -f "$_AOC_X" ]; then
   fi
 fi
 if [ -s "$_AOC" ]; then
-  if nm -g "$_AOC" 2>/dev/null | grep -qE ' T [_]?glue_addr_simd_lane_type_c$'; then
+  if nm -g "$_AOC" 2>/dev/null | grep -E ' T [_]?glue_addr_simd_lane_type_c$'; then
     case " $SEED_LINK_OBJS " in
       *" $_AOC "*|*" build_asm/selfhost_pabi/addr_of_call.o "*) ;;
       *)
@@ -200,7 +200,13 @@ _phase1_prepend_expr_stmt() {
   if ! gcc -c -O2 -o "$_ESO" "$_ESC"; then
     fail "phase1 expr stmt host-cc failed"
   fi
-  if ! nm "$_ESO" 2>/dev/null | grep -qE ' T _?glue_emit_block_expr_stmt_elf$'; then
+  # grep -q closes the pipe before nm finishes. Under pipefail that
+  # SIGPIPE is a miss even when the T symbol is in the object.
+  # Read the whole table, same as the typeck symbol check below.
+  # PLATFORM: SHARED.
+  _eso_nm=$(nm "$_ESO" 2>/dev/null || true)
+  if ! printf '%s\n' "$_eso_nm" | grep -E ' T _?glue_emit_block_expr_stmt_elf$' >/dev/null; then
+    note "expr stmt nm: ${_eso_nm}"
     fail "phase1 expr stmt object lacks glue_emit_block_expr_stmt_elf"
   fi
   case " $SEED_LINK_OBJS " in
@@ -220,10 +226,10 @@ case "$(uname -s 2>/dev/null)" in
       if ! gcc -c -O2 -DXLANG_PHASE1_S476_ONLY -o "$_S476O" "$_S476C"; then
         fail "phase1 s476 host-cc failed"
       fi
-      if ! nm "$_S476O" 2>/dev/null | grep -qE ' T _s476_index_expr_hole_units_c$'; then
+      if ! nm "$_S476O" 2>/dev/null | grep -E ' T _s476_index_expr_hole_units_c$'; then
         fail "phase1 s476 object lacks s476_index_expr_hole_units_c"
       fi
-      if nm "$_S476O" 2>/dev/null | grep -qE ' T _glue_emit_index_eff_addr_scaled_elf_c$'; then
+      if nm "$_S476O" 2>/dev/null | grep -E ' T _glue_emit_index_eff_addr_scaled_elf_c$'; then
         fail "phase1 s476 object still exports the index emitter"
       fi
       case " $SEED_LINK_OBJS " in
@@ -265,10 +271,10 @@ esac
 if [ "$_na_need" = "1" ]; then
   for _na_o in $SEED_LINK_OBJS; do
     [ -s "$_na_o" ] || continue
-    if nm -g "$_na_o" 2>/dev/null | grep -qE ' T [_]?glue_type_align_simple$'; then
+    if nm -g "$_na_o" 2>/dev/null | grep -E ' T [_]?glue_type_align_simple$'; then
       _na_have_pub=1
     fi
-    if nm -g "$_na_o" 2>/dev/null | grep -qE ' T [_]?glue_type_align_simple__demoted$'; then
+    if nm -g "$_na_o" 2>/dev/null | grep -E ' T [_]?glue_type_align_simple__demoted$'; then
       _na_have_dem=1
     fi
   done
@@ -315,9 +321,9 @@ EOF_NA_C
       ${CC:-gcc} -c -O2 -o "$_NA" "$_NA_C" 2>/tmp/phase1_named_align_host.err || true
     fi
   fi
-  if [ -s "$_NA" ] && nm -g "$_NA" 2>/dev/null | grep -qE ' T [_]?glue_type_align_simple$'; then
+  if [ -s "$_NA" ] && nm -g "$_NA" 2>/dev/null | grep -E ' T [_]?glue_type_align_simple$'; then
     # Refuse thin that still U-refs __demoted when demoted absent.
-    if nm -g "$_NA" 2>/dev/null | grep -qE ' U [_]?glue_type_align_simple__demoted$' \
+    if nm -g "$_NA" 2>/dev/null | grep -E ' U [_]?glue_type_align_simple__demoted$' \
       && [ "$_na_have_dem" != "1" ]; then
       note "phase1 drop named_align thin (U __demoted, no provider); rebuild stub"
       rm -f "$_NA"
@@ -331,7 +337,7 @@ EOF_NA_C
       ${CC:-gcc} -c -O2 -o "$_NA" "$_NA_C" 2>/tmp/phase1_named_align_host.err || true
     fi
   fi
-  if [ -s "$_NA" ] && nm -g "$_NA" 2>/dev/null | grep -qE ' T [_]?glue_type_align_simple$'; then
+  if [ -s "$_NA" ] && nm -g "$_NA" 2>/dev/null | grep -E ' T [_]?glue_type_align_simple$'; then
     case " $SEED_LINK_OBJS " in
       *" $_NA "*|*" build_asm/selfhost_pabi/named_align.o "*) ;;
       *)
@@ -359,7 +365,7 @@ case " $SEED_LINK_OBJS " in
           mkdir -p build_asm/selfhost_pabi
           ${CC:-cc} -Wall -O2 -I. -Iinclude -Isrc -Isrc/lexer -Isrc/asm -Iseeds/parser_asm             -c -o "$_STFACES" seeds/stretch_product_keep_faces.c             2>/tmp/phase1_stfaces.err || true
         fi
-        if [ -s "$_STFACES" ]           && nm "$_STFACES" 2>/dev/null | grep -qE 'T _*parser_asm_stretch_is_type_start_kind_c$'; then
+        if [ -s "$_STFACES" ]           && nm "$_STFACES" 2>/dev/null | grep -E 'T _*parser_asm_stretch_is_type_start_kind_c$'; then
           case " $SEED_LINK_OBJS " in
             *" $_STFACES "*|*" stretch_product_keep_faces.o "*|*"build_asm/selfhost_pabi/stretch_product_keep_faces.o "*) ;;
             *)
@@ -387,7 +393,7 @@ case "$(uname -s 2>/dev/null)" in
       if [ ! -s "$_LEXSRC_FIX" ] || [ "$_LEXSRC_SRC" -nt "$_LEXSRC_FIX" ]; then
         ${CC:-gcc} -std=c11 -O0 -g -I. -Iinclude -Isrc           -c -o "$_LEXSRC_FIX" "$_LEXSRC_SRC" 2>/tmp/phase1_lexsrc_fix.err || true
       fi
-      if [ -s "$_LEXSRC_FIX" ]         && nm "$_LEXSRC_FIX" 2>/dev/null | grep -qE " T [_]?lexer_src_data_store$"; then
+      if [ -s "$_LEXSRC_FIX" ]         && nm "$_LEXSRC_FIX" 2>/dev/null | grep -E " T [_]?lexer_src_data_store$"; then
         case " $SEED_LINK_OBJS " in
           *" $_LEXSRC_FIX "*|*" rt_lexer_src_store_win_fix.o "*|*"src/runtime/rt_lexer_src_store_win_fix.o "*) ;;
           *)
@@ -410,7 +416,7 @@ esac
 _PABI_O=src/runtime_pipeline_abi.o
 _NEED_ASSIGN_CLUSTER=0
 if [ -f "$_PABI_O" ]; then
-  if nm -u "$_PABI_O" 2>/dev/null | grep -qE '[_]?glue_emit_assign_(rhs_to_rax|var_finish|var_store|var_try_let)_elf_c$'; then
+  if nm -u "$_PABI_O" 2>/dev/null | grep -E '[_]?glue_emit_assign_(rhs_to_rax|var_finish|var_store|var_try_let)_elf_c$'; then
     _NEED_ASSIGN_CLUSTER=1
   fi
 fi
@@ -520,7 +526,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
     note "llvm-objcopy missing; hollow/tip strong dups may fail phase1 pure-ld"
   fi
   if [ -f "$_pabi" ] && [ -n "$_oc" ]; then
-    if dd if="$_pabi" bs=8 count=1 2>/dev/null | grep -q '^!<arch>'; then
+    if dd if="$_pabi" bs=8 count=1 2>/dev/null | grep '^!<arch>' >/dev/null; then
       _flat_dir=$(mktemp -d "${TMPDIR:-/tmp}/pabi_flat.XXXXXX")
       if (
         cd "$_flat_dir" || exit 1
@@ -706,7 +712,7 @@ case "$(uname -s 2>/dev/null)" in
         ${SEED_LINK_CC:-${CC:-gcc}} -c -o "$_lexnbi_fix" "$_lexnbi_src" \
           || fail "Win lexnbi trampoline assemble failed"
       fi
-      if [ -s "$_lexnbi_fix" ] && nm "$_lexnbi_fix" 2>/dev/null | grep -qE " T [_]?lexer_next_buf_into$"; then
+      if [ -s "$_lexnbi_fix" ] && nm "$_lexnbi_fix" 2>/dev/null | grep -E " T [_]?lexer_next_buf_into$"; then
         _lexnbi_oc=""
         if command -v objcopy >/dev/null 2>&1; then _lexnbi_oc=objcopy
         elif command -v llvm-objcopy >/dev/null 2>&1; then _lexnbi_oc=llvm-objcopy
@@ -715,7 +721,7 @@ case "$(uname -s 2>/dev/null)" in
           case " $SEED_LINK_OBJS " in
             *" $_lexnbi_demote "*)
               if [ -n "$_lexnbi_oc" ] && [ -s "$_lexnbi_demote" ] \
-                && nm "$_lexnbi_demote" 2>/dev/null | grep -qE " T [_]?lexer_next_buf_into$"; then
+                && nm "$_lexnbi_demote" 2>/dev/null | grep -E " T [_]?lexer_next_buf_into$"; then
                 "$_lexnbi_oc" --redefine-sym=lexer_next_buf_into=lexer_next_buf_into_tip \
                   "$_lexnbi_demote" 2>/dev/null \
                   || "$_lexnbi_oc" --redefine-sym=_lexer_next_buf_into=_lexer_next_buf_into_tip \
