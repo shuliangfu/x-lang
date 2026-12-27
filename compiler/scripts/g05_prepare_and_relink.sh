@@ -233,7 +233,16 @@ if [ -n "$_stage2_xl" ] \
   && [ -f scripts/ensure_host_cc_seed_o.sh ]; then
   _fmt_before=0
   if [ -f "$_fmt_o" ]; then
-    _fmt_before=$(stat -f %m "$_fmt_o" 2>/dev/null || stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
+    # GNU stat -f is --file-system. It prints free-block text on stdout and
+    # exits non-zero, so `stat -f %m || stat -c %Y` stores both. Two reads
+    # then differ whenever the volume changes, stage2 relinks, and Linux
+    # links the Darwin assign-rhs twin (U glue_emit_assign_rhs_elf_c_mega).
+    # Darwin stat -f %m is the file mtime. PLATFORM: SHARED.
+    if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ]; then
+      _fmt_before=$(stat -f %m "$_fmt_o" 2>/dev/null || echo 0)
+    else
+      _fmt_before=$(stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
+    fi
   fi
   echo "g05_prepare_and_relink: stage2 FORCE fmt_check_cmd_driver (lea_rax tip)"
   # shellcheck disable=SC2097,SC2098
@@ -241,7 +250,11 @@ if [ -n "$_stage2_xl" ] \
     bash scripts/ensure_host_cc_seed_o.sh try-other-l2-prefer "$_fmt_o"; then
     _fmt_after=0
     if [ -f "$_fmt_o" ]; then
-      _fmt_after=$(stat -f %m "$_fmt_o" 2>/dev/null || stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
+      if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ]; then
+        _fmt_after=$(stat -f %m "$_fmt_o" 2>/dev/null || echo 0)
+      else
+        _fmt_after=$(stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
+      fi
     fi
     if [ "$_fmt_after" != "$_fmt_before" ]; then
       echo "g05_prepare_and_relink: stage2 fmt rebuilt; relink once"
