@@ -350,6 +350,344 @@ def _patch_cache_static_to_global(
     return patched
 
 
+def _all_vas(syms: dict[str, list[tuple[int, str]]]) -> list[int]:
+    return sorted({a for ents in syms.values() for a, k in ents if k in "TtWw"})
+
+
+def _body_off(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    va: int,
+    all_vas: list[int],
+    cap: int,
+) -> tuple[int, int] | None:
+    """File span of va until the next symbol, capped. PLATFORM: WINDOWS."""
+    end = va + cap
+    for nxt in all_vas:
+        if nxt > va:
+            end = min(end, nxt)
+            break
+    if end <= va:
+        return None
+    try:
+        off0 = _va_to_off(secs, va)
+        off1 = _va_to_off(secs, end - 1) + 1
+    except SystemExit:
+        return None
+    if off1 <= off0 or off1 > len(data):
+        return None
+    return off0, off1
+
+
+def _replace_body(data: bytearray, off0: int, off1: int, old: bytes, new: bytes) -> int:
+    if len(old) != len(new) or not old:
+        return 0
+    n = 0
+    i = off0
+    last = off1 - len(old)
+    while i <= last:
+        if data[i : i + len(old)] == old:
+            data[i : i + len(old)] = new
+            n += 1
+            i += len(old)
+        else:
+            i += 1
+    return n
+
+
+def _entries(syms: dict[str, list[tuple[int, str]]], name: str) -> list[int]:
+    return sorted({a for a, k in syms.get(name, []) if k in "Tt"})
+
+
+def _body_calls(
+    data: bytearray, off0: int, off1: int, va: int, dst: int
+) -> bool:
+    i = off0
+    while i + 5 <= off1:
+        if data[i] in (0xE8, 0xE9):
+            rel = struct.unpack_from("<i", data, i + 1)[0]
+            tgt = va + (i - off0) + 5 + rel
+            if tgt == dst:
+                return True
+        i += 1
+    return False
+
+
+# cmp $0x10000,%rdx; jae. The replacement is jb + peel + jmp + nop pad.
+# jmp rel32 sits at byte 0x13 and is rewritten to lexer_next_impl.
+# PLATFORM: WINDOWS.
+_NEXT_INTO_PREFIX = bytes.fromhex("4881fa0000010073")
+_NEXT_INTO_BODY = (
+    bytes.fromhex("4881fa00000100720a4d89c14c8b4208488b12e900000000")
+    + b"\x90" * 24
+)
+_NEXT_INTO_JMP = 0x13
+
+# mov (%rdx),%rax; mov 8(%rdx),%r10d; mov 0xc(%rdx),%r11d.
+# Replacement keeps every internal branch inside the 288-byte leaf.
+# PLATFORM: WINDOWS.
+_PUNCT_PREFIX = bytes.fromhex("488b02448b5208448b5a0c")
+_PUNCT_BODY = bytes.fromhex(
+    "4889d04589c24d89c349c1eb20440fb64c24284589d84883c0014183c301"
+    "4489ca41b90000000080fa28750b41b952000000e99000000080fa29750b"
+    "41b953000000e98000000080fa7b750841b954000000eb7380fa7d750841"
+    "b955000000eb6680fa3a750841b95b000000eb5980fa3b750841b95f0000"
+    "00eb4c80fa5b750841b956000000eb3f80fa5d750841b957000000eb3280"
+    "fa2c750841b95a000000eb2580fa3d750841b975000000eb1880fa2e7508"
+    "41b95c000000eb0b80fa2a750641b962000000488901448951084489590c"
+    "48c741100000000048c741180000000048c741200000000048c741280000"
+    "000048c741300000000048c7413800000000448949104489511444894118"
+    "4883e80148894140c3909090909090909090"
+)
+
+
+def _exact_body(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    va: int,
+    all_vas: list[int],
+    size: int,
+) -> tuple[int, int] | None:
+    """File span only when the next symbol is exactly size bytes later."""
+    end = None
+    for nxt in all_vas:
+        if nxt > va:
+            end = nxt
+            break
+    if end is None or end - va != size:
+        return None
+    try:
+        off0 = _va_to_off(secs, va)
+        off1 = _va_to_off(secs, end - 1) + 1
+    except SystemExit:
+        return None
+    if off1 - off0 != size or off1 > len(data):
+        return None
+    return off0, off1
+
+
+def _transplant_leaf(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+    vas: list[int],
+    name: str,
+    prefix: bytes,
+    body: bytes,
+    jmp_off: int | None = None,
+    jmp_sym: str | None = None,
+) -> int:
+    found: list[int] = []
+    if jmp_sym is not None:
+        found = [a for a, k in syms.get(jmp_sym, []) if k == "T"]
+        if not found:
+            print(f"win_patch_body_sync_jmp: skip {name} leaf ({jmp_sym} missing)")
+            return 0
+    n = 0
+    for va in _entries(syms, name):
+        span = _exact_body(data, secs, va, vas, len(body))
+        if span is None:
+            continue
+        off0 = span[0]
+        if data[off0 : off0 + len(prefix)] != prefix:
+            continue
+        dst = found[0] if len(found) == 1 else 0
+        if jmp_off is not None and len(found) != 1:
+            # The old leaf already branches to the live impl. Two T
+            # copies exist; keep the one this leaf calls.
+            j = off0
+            while j + 5 <= off0 + len(body):
+                if data[j] in (0xE8, 0xE9):
+                    rel = struct.unpack_from("<i", data, j + 1)[0]
+                    tgt = va + (j - off0) + 5 + rel
+                    if tgt in found:
+                        dst = tgt
+                        break
+                j += 1
+            if dst == 0:
+                print(f"win_patch_body_sync_jmp: skip {name} leaf @{va:#x} (impl not in body)")
+                continue
+        blob = bytearray(body)
+        if jmp_off is not None:
+            blob[jmp_off : jmp_off + 5] = bytes([0xE9]) + struct.pack("<i", dst - (va + jmp_off + 5))
+        data[off0 : off0 + len(body)] = blob
+        n += 1
+        if jmp_off is None:
+            print(f"win_patch_body_sync_jmp: {name} leaf @{va:#x}")
+        else:
+            print(f"win_patch_body_sync_jmp: {name} leaf @{va:#x} -> @{dst:#x}")
+    return n
+
+
+def _retarget_e8(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    src: int,
+    dst: int,
+) -> int:
+    """Rewrite direct calls of src so they enter dst. PLATFORM: WINDOWS."""
+    if src == dst:
+        return 0
+    n = 0
+    for vma, foff, size, name in secs:
+        if name != ".text":
+            continue
+        i = foff
+        end = foff + size
+        while i + 5 <= end and i + 5 <= len(data):
+            if data[i] == 0xE8:
+                rel = struct.unpack_from("<i", data, i + 1)[0]
+                va = vma + (i - foff)
+                if va + 5 + rel == src:
+                    data[i + 1 : i + 5] = struct.pack("<i", dst - (va + 5))
+                    n += 1
+                    print(f"win_patch_body_sync_jmp: e8 @{va:#x} -> @{dst:#x}")
+            i += 1
+    return n
+
+
+def _patch_win_lex_coff_product(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """
+    Same-TU X bodies stay on the PE after the Win64 leaf and the host
+    post_parse are linked. Fix the bodies the user -o path actually
+    enters. Skip a pattern that is already corrected.
+
+    lexer_write_tok_into adds 8 before lexer_store_token; the token is
+    at out+16. Do not jmp that body onto the .s memcpy leaf: the leaf
+    copies a packed Token, and this body hands lexer_store_token an
+    8-byte-stride image.
+
+    lexer_emit_ident_token stores ident_len at local+0x30, one past the
+    48-byte token (ident_len is +0x28). lexer_emit_int_token reads ival
+    from the Win64 shadow at rbp+0x10; the stack arg is rbp+0x40, and
+    the i64 field is token+0x10.
+
+    driver_run_compiler_full_x_post_parse_impl_c reads use_asm at +0x20.
+    driver_run_compiler_full_x_post_parse reads +0x408. Retarget the
+    e8 that calls the impl. Do not overwrite the impl entry: that
+    entry jmp faults this PE. Skip the retarget when the host body
+    itself calls the impl.
+
+    The first-wins lexer_next_into shim spills a by-value Lexer and
+    passes a stack pointer. Callers pass the 16-byte Lexer in rdx+r8.
+    Replace that exact 48-byte leaf with a peel that tail-jmps
+    lexer_next_impl (the e9 displacement is filled from the symbol).
+    The first-wins lexer_next_punct_into reads a Lexer pointer; the
+    same callers pass pos/linecol in registers and the byte on the
+    stack. Replace that exact 288-byte leaf. Both replacements are
+    internal except the one filled jmp. A leaf that is already the
+    replacement does not match the old prefix.
+
+    mov $0x900000,%eax followed by mov %rax,slot is a length offset
+    (named const 0 emitted as the previous const). The same immediate
+    followed by cmp is the 9 MiB cap and must stay. The append store
+    lea indexes len with no +4; payload bytes start at +4.
+    PLATFORM: WINDOWS.
+    """
+    patched = 0
+    vas = _all_vas(syms)
+    patched += _transplant_leaf(
+        data,
+        secs,
+        syms,
+        vas,
+        "lexer_next_into",
+        _NEXT_INTO_PREFIX,
+        _NEXT_INTO_BODY,
+        _NEXT_INTO_JMP,
+        "lexer_next_impl",
+    )
+    patched += _transplant_leaf(
+        data,
+        secs,
+        syms,
+        vas,
+        "lexer_next_punct_into",
+        _PUNCT_PREFIX,
+        _PUNCT_BODY,
+    )
+    add8 = bytes.fromhex("480508000000")
+    add16 = bytes.fromhex("480510000000")
+    for va in _entries(syms, "lexer_write_tok_into"):
+        span = _body_off(data, secs, va, vas, 0x200)
+        if span is None:
+            continue
+        n = _replace_body(data, span[0], span[1], add8, add16)
+        if n:
+            patched += n
+            print(f"win_patch_body_sync_jmp: lexer_write_tok_into +16 x{n} @{va:#x}")
+    ident_old = bytes.fromhex("488b45d848985b53898330000000")
+    ident_new = bytes.fromhex("488b45d848985b53898328000000")
+    for va in _entries(syms, "lexer_emit_ident_token"):
+        span = _body_off(data, secs, va, vas, 0x200)
+        if span is None:
+            continue
+        n = _replace_body(data, span[0], span[1], ident_old, ident_new)
+        if n:
+            patched += n
+            print(f"win_patch_body_sync_jmp: lexer_emit_ident_token ident_len x{n} @{va:#x}")
+    ival_old = bytes.fromhex("488b45384898488945c0488b4510488945b8")
+    ival_new = bytes.fromhex("488b45384898488945c0488b4540488945b8")
+    st_old = bytes.fromhex("488b45b85b5348898318000000")
+    st_new = bytes.fromhex("488b45b85b5348898310000000")
+    for va in _entries(syms, "lexer_emit_int_token"):
+        span = _body_off(data, secs, va, vas, 0x200)
+        if span is None:
+            continue
+        n = _replace_body(data, span[0], span[1], ival_old, ival_new)
+        n += _replace_body(data, span[0], span[1], st_old, st_new)
+        if n:
+            patched += n
+            print(f"win_patch_body_sync_jmp: lexer_emit_int_token ival x{n} @{va:#x}")
+    impls = _entries(syms, "driver_run_compiler_full_x_post_parse_impl_c")
+    goods = [a for a, k in syms.get("driver_run_compiler_full_x_post_parse", []) if k == "T"]
+    if len(impls) == 1 and len(goods) == 1:
+        dst = goods[0]
+        src = impls[0]
+        span = _body_off(data, secs, dst, vas, 0x400)
+        calls = False if span is None else _body_calls(data, span[0], span[1], dst, src)
+        if calls:
+            print("win_patch_body_sync_jmp: skip post_parse retarget (host body calls impl)")
+        else:
+            patched += _retarget_e8(data, secs, src, dst)
+    else:
+        print(
+            "win_patch_body_sync_jmp: skip post_parse retarget "
+            f"(impl={len(impls)} host={len(goods)})"
+        )
+    imm = b"\xb8\x00\x00\x90\x00"
+    zero = b"\xb8\x00\x00\x00\x00"
+    lea_old = bytes.fromhex("488b45d048984889c358488d0418")
+    lea_new = bytes.fromhex("488b5dd083c30458488d04189090")
+    for name, cap, do_lea in (
+        ("uasb_out_append", 0x400, True),
+        ("seed_platform_coff_write_coff_o_to_buf", 0x4000, False),
+    ):
+        for va in _entries(syms, name):
+            span = _body_off(data, secs, va, vas, cap)
+            if span is None:
+                continue
+            n = 0
+            i = span[0]
+            while i + 7 <= span[1]:
+                if data[i : i + 5] == imm and data[i + 5] == 0x48 and data[i + 6] == 0x89:
+                    data[i : i + 5] = zero
+                    n += 1
+                    i += 5
+                else:
+                    i += 1
+            if do_lea:
+                n += _replace_body(data, span[0], span[1], lea_old, lea_new)
+            if n:
+                patched += n
+                print(f"win_patch_body_sync_jmp: {name} coff-out x{n} @{va:#x}")
+    return patched
+
+
 def main() -> int:
     exe = Path(sys.argv[1] if len(sys.argv) > 1 else "xlang.exe")
     if not exe.is_file():
@@ -848,6 +1186,7 @@ def main() -> int:
                 f"win_patch_body_sync_jmp: {_step} "
                 f"lea→mov &state x{_n} @0x{_sa:x}"
             )
+    patched += _patch_win_lex_coff_product(data, secs, syms)
     if patched:
         # Write via temp then replace — direct write_bytes fails with
         # PermissionError when a hung PE still maps the file (Win Services

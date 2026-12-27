@@ -17793,6 +17793,32 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
       fi
       echo "g05_relink_env: Win hollow stubs → G05 TAIL ($_PABI_WIN_HOLLOW_TAIL)" >&2
     fi
+    # User programs link runtime_asm_io_stubs.o, whose Windows asm object
+    # still references glibc __errno_location. The shim object is not part
+    # of xlang_asm. The path leaf is. PLATFORM: WINDOWS.
+    _errno_src=src/runtime_pipeline_abi_win_errno_location_thin.c
+    _errno_obj=win_errno_location.o
+    if [ -f "$_errno_src" ]; then
+      if [ ! -s "$_errno_obj" ] || [ "$_errno_src" -nt "$_errno_obj" ]; then
+        ${CC:-gcc} -c -O2 -o "$_errno_obj" "$_errno_src" >/dev/null 2>&1 || true
+      fi
+      if [ -s "$_errno_obj" ] && nm "$_errno_obj" 2>/dev/null | grep -qE " T [_]?__errno_location$"; then
+        echo "g05_relink_env: Win user errno shim → $_errno_obj" >&2
+      else
+        echo "g05_relink_env: WARNING Win user errno shim missing T __errno_location" >&2
+      fi
+    fi
+    _errno_path_src=src/runtime_pipeline_abi_win_errno_o_path_thin.c
+    _errno_path_obj=src/runtime_pipeline_abi_win_errno_o_path_thin.o
+    if [ -f "$_errno_path_src" ]; then
+      if [ ! -s "$_errno_path_obj" ] || [ "$_errno_path_src" -nt "$_errno_path_obj" ]; then
+        ${CC:-gcc} -std=c11 -O2 -c -o "$_errno_path_obj" "$_errno_path_src" >/dev/null 2>&1 || true
+      fi
+      if [ -s "$_errno_path_obj" ] && nm "$_errno_path_obj" 2>/dev/null | grep -qE " T [_]?xlang_win_errno_location_o_path$"; then
+        _PABI_WIN_DRIVER_LEAVES="$_PABI_WIN_DRIVER_LEAVES $_errno_path_obj"
+        echo "g05_relink_env: Win errno location path leaf → G05" >&2
+      fi
+    fi
     ;;
 esac
 

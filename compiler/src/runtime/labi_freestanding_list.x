@@ -2586,7 +2586,16 @@ export function labi_win_ld_append_head(bufs: *u8, cap: i32, argv: **u8, la: *i3
 }
 
 /**
+ * Resolved path of compiler/win_errno_location.o (host-cc leaf).
+ * @return *u8 — existing object path, or the repo-root relative path
+ * PLATFORM: WINDOWS
+ */
+#[cfg(target_os = "windows")]
+extern "C" function xlang_win_errno_location_o_path(): *u8;
+
+/**
  * Tail of the ld argv: MinGW runtime -l group (≡ gcc libgcc spec) then crtend.o.
+ * The errno object is ahead of -l so _errno resolves from msvcrt.
  * @param bufs *u8 — slot bank filled by labi_win_ld_prepare
  * @param cap i32 — bytes per slot
  * @param argv **u8 — argv table
@@ -2597,6 +2606,7 @@ export function labi_win_ld_append_head(bufs: *u8, cap: i32, argv: **u8, la: *i3
 #[cfg(target_os = "windows")]
 #[no_mangle]
 export function labi_win_ld_append_tail(bufs: *u8, cap: i32, argv: **u8, la: *i32, max_la: i32): void {
+  labi_win_ld_push(argv, la, max_la, xlang_win_errno_location_o_path());
   labi_win_ld_push(argv, la, max_la, "-lmingw32");
   labi_win_ld_push(argv, la, max_la, "-lgcc");
   labi_win_ld_push(argv, la, max_la, "-lmingwex");
