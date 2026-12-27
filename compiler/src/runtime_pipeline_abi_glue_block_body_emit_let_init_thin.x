@@ -147,16 +147,24 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
         rc = 1;
       }
     }
-    // Torn frame offsets above 4096 are not a store immediate. Remap
-    // those onto a fresh 8-byte home and write the name table back.
-    // PLATFORM: SHARED — every arch keeps the torn-offset bump.
+    // A name-table hit above 4096 is a real x86_64 high-end slot (cur+sz).
+    // u8[4096] after a 32-byte local lands at 4144. Remapping that hit onto
+    // an 8-byte home at 24 makes &buf[0] lea -0x18(%rbp). The 4096-byte
+    // store then smashes saved rbx, rbp, and the return address.
+    // x86 lea and store already emit disp32 for that slot.
+    // Darwin (ta == 1) keeps the bump: arm64 imm12 cannot encode a later
+    // local past 4095, and the large array's own low-end slot stays small.
+    // A missed name (rc == 0) is still a torn index. Remap only those.
+    // PLATFORM: LINUX|x86_64 keeps a real hit. MACOS|ARM64 still bumps.
     let abs_off: i32 = slot_off;
     if (abs_off < 0) {
       abs_off = 0 - abs_off;
     }
     let need_home: i32 = 0;
     if (abs_off > 4096) {
-      need_home = 1;
+      if (ta == 1 || rc == 0) {
+        need_home = 1;
+      }
     }
     // SoftCap index fallback can hand every scalar idx 0, so the index
     // home is the singleton 24. A name-table hit of 24 is a real x86

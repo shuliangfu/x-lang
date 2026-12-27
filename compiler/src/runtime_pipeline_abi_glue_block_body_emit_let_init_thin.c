@@ -148,7 +148,12 @@ int32_t glue_block_body_emit_let_init(uint8_t *arena, uint8_t *elf_ctx, int32_t 
   }
   /* Prefer-M2 SoftCap A2 (10.84): bump-alloc distinct homes WITHOUT idx!=0.
    * Dig SoftCap Prefer scalar lets keep idx/edi=0; BSS counter yields
-   * 24,32,40... for clamp18 or torn |off|>4096. Writeback Prefer-find.
+   * 24,32,40... for clamp18 or a missed name whose |off|>4096.
+   * A name-table hit above 4096 is a real x86_64 high-end slot (cur+sz).
+   * u8[4096] after a 32-byte local lands at 4144. Remapping that hit onto
+   * an 8-byte home at 24 makes &buf[0] lea -0x18(%rbp) and the store
+   * smashes the saved return. x86 disp32 encodes 4144. Remap only a
+   * missed name (or ta == 1, where arm64 imm12 cannot encode the offset).
    * A name-table hit of 24 is a real x86 home (rbp-0x18). Remapping it
    * after an earlier function left the bump nonzero stores this let on
    * the next local (fmt-wrap wrap_cases 6!=16). PLATFORM: WINDOWS host-cc.
@@ -159,7 +164,7 @@ int32_t glue_block_body_emit_let_init(uint8_t *arena, uint8_t *elf_ctx, int32_t 
     if (abs_off < 0) {
       abs_off = 0 - abs_off;
     }
-    if (abs_off > 4096) {
+    if (abs_off > 4096 && (ta == 1 || name_hit == 0)) {
       need_home = 1;
     }
     if (slot_off == 24 && name_hit == 0) {
