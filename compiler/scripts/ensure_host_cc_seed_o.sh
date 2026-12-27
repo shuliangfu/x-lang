@@ -320,15 +320,17 @@ x_strip_not_windows_cfg() {
   local src="${1:-}" dst="${2:-}"
   [ -n "$src" ] && [ -f "$src" ] && [ -n "$dst" ] || return 1
   # tip_l4 Win tip_aside: drop non-Windows cfg twins (not(windows) / macos /
-  # linux / darwin) plus following attrs + one export/extern body. Keeps
-  # Windows-only bodies so nested lets are not P012-duplicated. PLATFORM: WINDOWS.
+  # linux / darwin / freebsd) plus following attrs + one export/extern body.
+  # Keeps Windows-only bodies so nested lets are not P012-duplicated.
+  # PLATFORM: WINDOWS.
   awk '
     BEGIN { skip=0; depth=0; started=0 }
     function is_non_win_cfg(s) {
       return (s ~ /#\[cfg\(not\(target_os = "windows"\)\)\]/ ||
               s ~ /#\[cfg\(target_os = "macos"\)\]/ ||
               s ~ /#\[cfg\(target_os = "darwin"\)\]/ ||
-              s ~ /#\[cfg\(target_os = "linux"\)\]/)
+              s ~ /#\[cfg\(target_os = "linux"\)\]/ ||
+              s ~ /#\[cfg\(target_os = "freebsd"\)\]/)
     }
     skip==0 && is_non_win_cfg($0) {
       skip=1; depth=0; started=0; next
