@@ -13909,7 +13909,10 @@ case "$UNAME_S" in
     # file is not edited. Linux and Darwin already rebuild this thin.
     # PLATFORM: WINDOWS | MSYS | MINGW.
     _PABI_WIN_CIMP=""
-    _wci_x=src/runtime_pipeline_abi_collect_imports_thin.x
+    # The shared thin's structs make the Nov 5 tip emit a 0-byte object.
+    # The Windows file is the same scan with a 16-byte Lexer and no struct.
+    # PLATFORM: WINDOWS.
+    _wci_x=src/runtime_pipeline_abi_collect_imports_thin_win.x
     _wci_o=build_asm/selfhost_pabi/cimp_win.o
     _wci_s=xlang_module_collect_imports_from_buf
     if [ ! -f "$_wci_x" ]; then
