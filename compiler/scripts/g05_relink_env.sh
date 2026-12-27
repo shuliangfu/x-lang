@@ -352,6 +352,30 @@ fi
 # 10.17 / 10.18 regressions). Result path in _G05_PO_OUT ("" = not built).
 # Usage: _g05_pure_overlay SRC.x OUT.o T_SYMBOL
 # PLATFORM: SHARED.
+# Replace one "sym=old" token in _G05_LINK_WINNERS with "sym=new".
+# No-op when the old token is absent. Literal match (object names contain
+# dots). Also rewrites the Darwin underscore form. PLATFORM: SHARED.
+g05_retarget_winner() {
+  _rt_sym=$1
+  _rt_old=$2
+  _rt_new=$3
+  [ -n "$_rt_old" ] && [ -n "$_rt_new" ] && [ "$_rt_old" != "$_rt_new" ] || return 0
+  _rt_out=""
+  for _rt_tok in $_G05_LINK_WINNERS; do
+    case "$_rt_tok" in
+      "${_rt_sym}=${_rt_old}")
+        _rt_out="$_rt_out ${_rt_sym}=${_rt_new}"
+        ;;
+      "_${_rt_sym}=${_rt_old}")
+        _rt_out="$_rt_out _${_rt_sym}=${_rt_new}"
+        ;;
+      *)
+        _rt_out="$_rt_out $_rt_tok"
+        ;;
+    esac
+  done
+  _G05_LINK_WINNERS="${_rt_out# }"
+}
 # 10.46: Win hard thin compiles — prefer product ./xlang.exe over a
 # SEGV-tainted ./xlang_asm (hoist bug). Try product then asm. PLATFORM: WINDOWS.
 _g05_win_asm_c() {
@@ -8057,6 +8081,11 @@ PY
             mv -f "${_g05_vo_o}.tmp.o" "$_g05_vo_o"
             _G05_W261_VAROFF="$_g05_vo_o"
             _G05_W211_CALL_ARG="$_g05_vo_o"
+            # The earlier pair still names call_arg_const_off.o. This host-cc
+            # won the link, so that pair must name this object too.
+            # PLATFORM: WINDOWS.
+            g05_retarget_winner glue_call_arg_resolve_var_stack_off_elf_c \
+              "build_asm/selfhost_pabi/call_arg_const_off.o" "$_g05_vo_o"
             _G05_LINK_WINNERS="$_G05_LINK_WINNERS glue_call_arg_resolve_var_stack_off_elf_c=$_g05_vo_o"
             echo "g05_relink_env: s261 host-cc call_arg_const_off EXIT (.c)" >&2
           else
@@ -14609,6 +14638,25 @@ PY
       fi
       _PABI_WIN_ASSIGN="$_was_o"
       _PABI_SELFHOST="$_was_o $_PABI_SELFHOST"
+      # s223 pointed the four asg_thin helpers at hostcc or typool assign.o.
+      # This assign_win.o is the same thin and is linked first, so it won.
+      # Retarget those pairs. Do not weaken the four T symbols.
+      # PLATFORM: WINDOWS.
+      if nm "$_was_o" 2>/dev/null | tr -d '\r' | grep -q " T asg_thin_load_i32_le\$" \
+        && nm "$_was_o" 2>/dev/null | tr -d '\r' | grep -q " T asg_thin_store_i32_le\$" \
+        && nm "$_was_o" 2>/dev/null | tr -d '\r' | grep -q " T asg_thin_ctx_off_next_offset\$" \
+        && nm "$_was_o" 2>/dev/null | tr -d '\r' | grep -q " T asg_thin_align_next_offset\$"; then
+        for _g05_asg_sym in \
+          asg_thin_load_i32_le \
+          asg_thin_store_i32_le \
+          asg_thin_ctx_off_next_offset \
+          asg_thin_align_next_offset
+        do
+          g05_retarget_winner "$_g05_asg_sym" "${_G05_W223_ASG:-}" "$_was_o"
+          g05_retarget_winner "$_g05_asg_sym" "build_asm/selfhost_pabi/assign.o" "$_was_o"
+        done
+        echo "g05_relink_env: s223 asg_thin winners retargeted to assign_win.o" >&2
+      fi
     fi
     # w2055: INDEX assign-address cache (Windows twin of the Darwin w156
     # guard sidecar). The assign thin asks glue_index_assign_addr_cache_hit
@@ -15087,12 +15135,16 @@ PY
             exit 1
           fi
         fi
-        # w2060: weaken the egg param-pointer slot externals so this thin
-        # first-wins. glue_local_var_slot_needs_ptr_load_elf_c is one
-        # external below the demote cap. Four same-TU REL32 calls name it.
-        # The two w189 helpers are externals with no reloc. The static
-        # w189_stack_off twin is left static. A failed weaken stops the
-        # relink. The egg file is not edited. PLATFORM: WINDOWS.
+        # w2060: weaken the egg param-pointer slot externals so the egg does
+        # not win. The .x thin is the SEGV mov $0x1168 body. When s263
+        # host-cc is already registered, that object stays the winner and
+        # this loop does not append a second pair.
+        # glue_local_var_slot_needs_ptr_load_elf_c is one external below
+        # the demote cap. Four
+        # same-TU REL32 calls name it. The two w189 helpers are externals
+        # with no reloc. The static w189_stack_off twin is left static. A
+        # failed weaken stops the relink. The egg file is not edited.
+        # PLATFORM: WINDOWS.
         if [ -n "$_PABI_WIN_PPS" ]; then
           for _wpps_s in glue_local_var_slot_needs_ptr_load_elf_c \
               w189_param_at_is_type_ptr \
@@ -15107,8 +15159,16 @@ PY
               echo "g05_relink_env: weaken pabi_weak $_wpps_s failed (Windows param ptr slot)" >&2
               exit 1
             fi
-            _G05_LINK_WINNERS="$_G05_LINK_WINNERS $_wpps_s=$_PABI_WIN_PPS"
+            # s263 host-cc is the EXIT. param_ptr_slot_win.o is the SEGV
+            # mov $0x1168 body and must not be recorded as the winner.
+            # The egg weaken above still runs. PLATFORM: WINDOWS.
+            if [ -z "${_G05_W263_NEEDSPTR:-}" ]; then
+              _G05_LINK_WINNERS="$_G05_LINK_WINNERS $_wpps_s=$_PABI_WIN_PPS"
+            fi
           done
+          if [ -n "${_G05_W263_NEEDSPTR:-}" ]; then
+            echo "g05_relink_env: param-ptr winner stays the s263 host-cc" >&2
+          fi
         fi
         # w1584: weaken egg slice-reent sum so the overlay first-wins.
         # PLATFORM: WINDOWS.
@@ -17382,6 +17442,13 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
       if [ -s "$_diagex_fix" ] && nm "$_diagex_fix" 2>/dev/null | grep -qE " T [_]?diag_extract_line$"; then
         _PABI_WIN_DRIVER_LEAVES="$_PABI_WIN_DRIVER_LEAVES $_diagex_fix"
         echo "g05_relink_env: Win diag_extract_line bounds fix → G05 (before pe.s/no_c)" >&2
+        # s229 registered the shared always--1 hostcc. This bounds body is
+        # earlier on the link and won. Linux/Darwin keep the hostcc pair.
+        # PLATFORM: WINDOWS.
+        if [ -n "${_G05_W229_DIAGEX:-}" ]; then
+          g05_retarget_winner diag_extract_line "$_G05_W229_DIAGEX" "$_diagex_fix"
+          echo "g05_relink_env: s229 diag_extract_line winner retargeted to win_fix" >&2
+        fi
       fi
     fi
     # Asm lexer_next_buf_into dual-ABI: callers pass *Lexer; tip wants by-val.
@@ -17406,6 +17473,28 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
           _lexnbi_copy=build_asm/seed_host/lexer_x_nbi_demoted.o
           cp -f lexer_x.o "$_lexnbi_copy"
           "$_lexnbi_oc" --redefine-sym=lexer_next_buf_into=lexer_next_buf_into_tip             "$_lexnbi_copy" 2>/dev/null             || "$_lexnbi_oc" --redefine-sym=_lexer_next_buf_into=_lexer_next_buf_into_tip                  "$_lexnbi_copy" 2>/dev/null || true
+          # s280 host-cc is the EOF body. This demoted copy is earlier on
+          # the link and still has a global T lexer_emit_eof_token, so PE
+          # first-wins steals it. Localize that symbol on the copy only.
+          # Never touch lexer_x.o. PLATFORM: WINDOWS.
+          _lexnbi_eof_loc=0
+          if nm "$_lexnbi_copy" 2>/dev/null | tr -d '\r' | grep -qE ' T lexer_emit_eof_token$'; then
+            if ! "$_lexnbi_oc" --localize-symbol=lexer_emit_eof_token "$_lexnbi_copy"; then
+              echo "g05_relink_env: localize lexer_emit_eof_token on lexer_x_nbi_demoted.o failed" >&2
+              exit 1
+            fi
+            _lexnbi_eof_loc=1
+          fi
+          if nm "$_lexnbi_copy" 2>/dev/null | tr -d '\r' | grep -qE ' T _lexer_emit_eof_token$'; then
+            if ! "$_lexnbi_oc" --localize-symbol=_lexer_emit_eof_token "$_lexnbi_copy"; then
+              echo "g05_relink_env: localize _lexer_emit_eof_token on lexer_x_nbi_demoted.o failed" >&2
+              exit 1
+            fi
+            _lexnbi_eof_loc=1
+          fi
+          if [ "$_lexnbi_eof_loc" = 1 ]; then
+            echo "g05_relink_env: lexer_emit_eof_token localized on lexer_x_nbi_demoted.o" >&2
+          fi
           _PABI_WIN_DRIVER_LEAVES="$_PABI_WIN_DRIVER_LEAVES $_lexnbi_copy"
           echo "g05_relink_env: demote copy lexer_x→lexer_x_nbi_demoted.o (leave lexer_x.o intact)" >&2
         fi
