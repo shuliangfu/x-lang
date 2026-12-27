@@ -2200,10 +2200,11 @@ export function parser_asm_parse_anonymous_struct_lit_x_into_c(arena: *u8, lex_i
 #[no_mangle]
 export function parser_asm_finish_struct_lit_from_type_ident_x_into_c(arena: *u8, lit_ref: i32, lex_inout: *u8, source: *u8, name_buf: *u8, out_ok: *i32, out_expr_ref: *i32): i32 {
   let tlen: i32 = 0;
-  // Nov 5 tip -E fuses the call args `lit_ref, 0.0` into `lit_r0.000000`.
-  // A local keeps the third argument. Value stays 0.
+  // Nov 5 tip -E fuses a float literal into the previous identifier
+  // (`fzero = 0.0` becomes `fzer0.000000`). `0 as f64` matches `fval`
+  // and stays a real local. Value stays 0.
   // PLATFORM: WINDOWS tip; SHARED value.
-  let fzero: f64 = 0.0;
+  let fzero: f64 = 0 as f64;
   if (arena == 0 as *u8 || lex_inout == 0 as *u8 || source == 0 as *u8 || name_buf == 0 as *u8 || out_ok == 0 as *i32 || out_expr_ref == 0 as *i32 || lit_ref == 0) {
     return 0;
   }
