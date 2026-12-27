@@ -288,6 +288,20 @@ for n in sorted(ONES):
 print("parts", len(os.listdir(parts_dir)))
 PY
 
+# Nov 5 tip prefixes a non-export helper with the TU filename
+# (calls_pthin_primary_call_match). Other TUs call the bare name, so
+# phase1 ld reports U. Redefine back to the source name. Exports already
+# carry #[no_mangle] and are left alone. PLATFORM: WINDOWS.
+_unprefix_helpers() {
+  local obj="$1" pfx="$2" s
+  shift 2
+  for s in "$@"; do
+    if nm "$obj" 2>/dev/null | grep -E " T [_]?${pfx}_${s}\$" >/dev/null; then
+      objcopy --redefine-sym "${pfx}_${s}=${s}" "$obj" 2>/dev/null || true
+    fi
+  done
+}
+
 bi_one() {
   local src="$1" obj="$2"
   rm -f "$obj"
@@ -310,6 +324,20 @@ for base in calls faces exp1 exp3 exp4 set_finish; do
   bi_one "${_parts_dir}/${base}.x" "${_parts_dir}/${base}.o"
   OBJS+=("${_parts_dir}/${base}.o")
 done
+_unprefix_helpers "${_parts_dir}/calls.o" calls \
+  pthin_primary_call_parse_expr \
+  pthin_primary_call_finish \
+  pthin_primary_call_match \
+  pthin_primary_call_lex_next \
+  pthin_primary_call_type_ref \
+  pthin_primary_call_skip_angle \
+  pthin_primary_call_simd \
+  pthin_primary_write_back
+_unprefix_helpers "${_parts_dir}/faces.o" faces \
+  pthin_primary_face_primary \
+  pthin_primary_face_struct
+_unprefix_helpers "${_parts_dir}/set_finish.o" set_finish \
+  pthin_primary_set_finish_zeros
 for f in "${_parts_dir}"/one_*.x; do
   bi_one "$f" "${f%.x}.o"
   OBJS+=("${f%.x}.o")
@@ -371,10 +399,32 @@ for s in parser_asm_empty_ident_braces_prefer_block_ptr_c \
   parser_asm_parse_type_ref_ptr_into_c \
   parser_parse_match_ptr_into_c \
   labi_pthin_expr_primary_slice_marker \
-  pthin_expr_primary_tramp_w1539_anchor; do
+  pthin_expr_primary_tramp_w1539_anchor \
+  pthin_primary_call_parse_expr \
+  pthin_primary_call_finish \
+  pthin_primary_call_match \
+  pthin_primary_call_lex_next \
+  pthin_primary_call_type_ref \
+  pthin_primary_call_skip_angle \
+  pthin_primary_call_simd \
+  pthin_primary_write_back \
+  pthin_primary_face_primary \
+  pthin_primary_face_struct \
+  pthin_primary_set_finish_zeros; do
   if nm "$out" | grep -E " U [_]?${s}\$" >/dev/null; then
     echo "g05_primary_tramp_win_build: U face $s (false-green hole)" >&2
     u=1
+  fi
+done
+for s in pthin_primary_call_match pthin_primary_write_back \
+  pthin_primary_face_primary pthin_primary_face_struct \
+  pthin_primary_call_parse_expr pthin_primary_call_finish \
+  pthin_primary_call_lex_next pthin_primary_call_simd \
+  pthin_primary_call_type_ref pthin_primary_call_skip_angle \
+  pthin_primary_set_finish_zeros; do
+  if ! nm "$out" | grep -E " T [_]?${s}\$" >/dev/null; then
+    echo "g05_primary_tramp_win_build: missing T helper $s" >&2
+    miss=1
   fi
 done
 if [ "$miss" = 1 ] || [ "$u" = 1 ]; then
