@@ -30,6 +30,9 @@ export struct RtEmitFlagsState {
   parse_saw_target_cpu: i32;
 }
 
+/** Slot load for an argv table passed as *u8. PLATFORM: SHARED. */
+export extern "C" function driver_argv_at(argv: *u8, i: i32): *u8;
+
 /** Return 1 iff NUL-terminated argv token `s` is exactly the two-byte flag "-E".
  * Compares bytes: 45 ('-'), 69 ('E'), 0. Null `s` is not a match.
  * Track-L: #[no_mangle] keeps surface short name (not rt_emit_flags_rt_argv_is_minus_E).
@@ -101,23 +104,27 @@ export function rt_argv_is_minus_E_extern(s: *u8): i32 {
  * Track-L: #[no_mangle] keeps surface short name (not rt_emit_flags_rt_scan_argv_emit).
  * PLATFORM: SHARED — link-name contract; dual-host prove. */
 #[no_mangle]
-export function rt_scan_argv_emit(argc: i32, argv: **u8, i: i32): i32 {
+export function rt_scan_argv_emit(argc: i32, argv: *u8, i: i32): i32 {
+  let s: *u8 = 0 as *u8;
   if (i >= argc) {
     return 0;
   }
-  if (rt_argv_is_minus_E(argv[i]) != 0) {
+  // Slot load stays in driver_argv_at. PLATFORM: SHARED.
+  unsafe {
+    s = driver_argv_at(argv, i);
+  }
+  if (rt_argv_is_minus_E(s) != 0) {
     return 1;
   }
-  if (rt_argv_is_minus_E_extern(argv[i]) != 0) {
+  if (rt_argv_is_minus_E_extern(s) != 0) {
     return 1;
   }
-  // Tail step: advance index via recursive call (param, not mutated local).
   return rt_scan_argv_emit(argc, argv, i + 1);
 }
 
 /** Emit/argv flag helper; see signature and body for contracts. */
 #[no_mangle]
-export function driver_argv_has_emit_c_flag(argc: i32, argv: **u8): i32 {
+export function driver_argv_has_emit_c_flag(argc: i32, argv: *u8): i32 {
   if (argc < 2) {
     return 0;
   }
