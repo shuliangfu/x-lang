@@ -332,6 +332,36 @@ int parser_parse_body_lets_into(void *arena, Lexer lex, SliceU8 *source, OneFunc
       parser_lexer_copy_from_parse_expr_result_into(&lex, &expr_tmp);
       lexer_next_into(&r, lex, source);
       parser_rewind_lex_for_following_stmt_into(&lex, lex, r);
+    } else if (r.tok.kind == 84) {
+      /* TOKEN_LBRACE. `{ 1 }` and `{ is_some: false, value: 0 }` go through
+       * parse_expr, which already splits a block from an anonymous struct.
+       * Missing 84 soft-dropped the function (num_funcs=0). A parked
+       * token_start of 0 falls back to the cursor after `=`; parse_expr
+       * skips whitespace.
+       * PLATFORM: WINDOWS Soft Cap. */
+      size_t rhs_start = r.token_start;
+      if (rhs_start == 0) {
+        rhs_start = lex.pos;
+      }
+      parser_lex_from_result_ptr_into(&lex, &r);
+      {
+        Lexer expr_lex;
+        expr_lex.pos = rhs_start;
+        expr_lex.line = r.tok.line;
+        expr_lex.col = r.tok.col;
+        parser_parse_expr_result_reset(&expr_tmp, expr_lex);
+        parser_parse_expr_into(arena, expr_lex, source, &expr_tmp);
+      }
+      if (expr_tmp.ok == 0) {
+        lex_out->pos = lex.pos;
+        lex_out->line = lex.line;
+        lex_out->col = lex.col;
+        return 0;
+      }
+      let_init_ref = expr_tmp.expr_ref;
+      parser_lexer_copy_from_parse_expr_result_into(&lex, &expr_tmp);
+      lexer_next_into(&r, lex, source);
+      parser_rewind_lex_for_following_stmt_into(&lex, lex, r);
     } else {
       /* Soft Cap: unsupported init shape → soft-drop (same class as tip miss). */
       lex_out->pos = lex.pos;
