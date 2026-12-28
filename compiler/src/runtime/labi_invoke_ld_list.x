@@ -1968,7 +1968,9 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
 
 /**
  * DIG s209: Windows formal ensure — no bash; product host asm -c SRC.x -o OUT.o.
- * Maps rel `….o` → `….x`, joins under repo_root, fills cmd for cmd.exe/system.
+ * Maps rel `….o` → `….x`. When that file is missing, the same directory's
+ * `mod.x` is the source (core/option/option.o → core/option/mod.x).
+ * Joins under repo_root and fills cmd for cmd.exe/system.
  * @return i32 — 1 ok, 0 fail
  * PLATFORM: WINDOWS.
  */
@@ -2018,6 +2020,37 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
   src_rel[n] = 0;
   if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
     return 0;
+  }
+  // stem.x missing → dir/mod.x. option.o lives next to mod.x, not option.x.
+  let have_src: *u8 = 0 as *u8;
+  unsafe {
+    have_src = asm_link_obj_skip_missing(&src_abs[0]);
+  }
+  if (have_src == 0 as *u8) {
+    let slash: i32 = -1;
+    let k: i32 = 0;
+    while (src_rel[k] != 0) {
+      if (src_rel[k] == 47 || src_rel[k] == 92) {
+        slash = k;
+      }
+      if (k >= 4088) {
+        return 0;
+      }
+      k = k + 1;
+    }
+    if (slash < 0 || slash + 6 >= 4095) {
+      return 0;
+    }
+    // "mod.x" as bytes. A string let here makes this parser skip the function.
+    src_rel[slash + 1] = 109;
+    src_rel[slash + 2] = 111;
+    src_rel[slash + 3] = 100;
+    src_rel[slash + 4] = 46;
+    src_rel[slash + 5] = 120;
+    src_rel[slash + 6] = 0;
+    if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
+      return 0;
+    }
   }
   pos = labi_net_tls_buf_append(cmd, cap, 0, "set XLANG_FORMAL_STD_ENSURE=1&& \"");
   if (pos < 0) {
