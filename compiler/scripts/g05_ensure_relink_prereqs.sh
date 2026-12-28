@@ -3339,7 +3339,18 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
             && bash scripts/ensure_host_cc_seed_o.sh pthin-stretch-audit-pure "$_pthin_p9a_thin_o"; then
             _pthin_p9a_pure=1
           fi
-          if { [ "$_pthin_p9a_pure" = "1" ] \
+          # PE tip -E of this 100k-line TU does not return. g05_try_x_to_o
+          # retries that -E five times with no deadline, so step 5 never
+          # reaches the C twin. Skip the thin on Windows. Darwin still
+          # splits the file. Other hosts keep g05_try_x_to_o.
+          # PLATFORM: WINDOWS.
+          _p9a_win=0
+          case "$(uname -s 2>/dev/null || echo Unknown)" in
+            Windows_NT*|MINGW*|MSYS*|CYGWIN*) _p9a_win=1 ;;
+          esac
+          if [ "$_p9a_win" = "1" ]; then
+            echo "g05_ensure: P9a stretch_audit .x thin skipped (Win; mega -E unbounded); audit C twin stays" >&2
+          elif { [ "$_pthin_p9a_pure" = "1" ] \
             || G05_X_O_WEAK=1 g05_try_x_to_o "$_pthin_p9a_x" "$_pthin_p9a_thin_o"; }; then
             _pthin_p9a_audit_ok=1
             _pthin_p9_extra="-DXLANG_PTHIN_STRETCH_AUDIT_FROM_X"
