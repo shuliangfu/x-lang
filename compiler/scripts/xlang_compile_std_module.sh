@@ -1337,6 +1337,13 @@ if xlang_host_cc_is_clang cc; then
 fi
 
 tmp_dir=$(mktemp -d 2>/dev/null || mktemp -d -t xlangmod)
+# PLATFORM: WINDOWS — mktemp can return C:\xlang_tmp\... . awk -v interprets
+# \t and \x in that string, so getline of inject_*.h opens the wrong path,
+# the merge still exits 0, and the struct bodies never reach cc. std/error
+# then fails "return type is an incomplete type". Slash form is the same dir.
+case "$tmp_dir" in
+  *\\*) tmp_dir=$(printf '%s\n' "$tmp_dir" | sed 's|\\|/|g') ;;
+esac
 trap 'if [ -n "${XLANG_DEBUG_KEEP_TMP:-}" ]; then echo "DEBUG kept tmp_dir=$tmp_dir" >&2; else rm -rf "$tmp_dir" 2>/dev/null || true; fi' EXIT INT TERM
 
 # 【Why 根源】旧 seed（bootstrap_xlangc）不支持 -lib-name flag（ treats it as a file path,
@@ -6331,10 +6338,20 @@ for x_path in "$@"; do
       # `struct ${prefix}${t}` → invalid C `struct core_slice_[]i32` (brackets in
       # tag) → formal_mod cc -c failed → missing core_slice_len_i32 at product link.
       # G.7: complete the X→C map; do not invent a second slice naming path.
+      # KEEP_C inlines core.result bodies while abi_dup skips the layout, and the
+      # -E header has no preamble body. Complete Result_* from the defining .x
+      # with the same to_c_type map (not a second copy of the field list).
+      # PLATFORM: SHARED.
+      _res_pref=""
+      _res_src=""
+      if [ -f ../core/result/mod.x ] && grep -q 'struct core_result_Result_' "$gen_c" 2>/dev/null; then
+        _res_pref="core_result_"
+        _res_src="../core/result/mod.x"
+      fi
       perl -e '
         use strict;
-        my ($prefix, $src) = @ARGV;
-        open(my $fh, "<", $src) or exit 0;
+        my ($prefix, $src, $extra_prefix, $extra_src) = @ARGV;
+        my $cur_prefix = $prefix;
         my %type_map = (
           u8 => "uint8_t", u16 => "uint16_t", u32 => "uint32_t", u64 => "uint64_t",
           i8 => "int8_t",  i16 => "int16_t",  i32 => "int32_t",  i64 => "int64_t",
@@ -6365,25 +6382,36 @@ for x_path in "$@"; do
             return "struct xlang_slice_" . slice_elem_tag($1);
           }
           if (exists $type_map{$t}) { return $type_map{$t}; }
-          return "struct ${prefix}${t}";
+          return "struct ${cur_prefix}${t}";
         }
-        my $in_struct = 0; my $name; my @fields;
-        while (my $line = <$fh>) {
-          if (!$in_struct && $line =~ /^export struct ([A-Za-z_][A-Za-z0-9_]*) \{/) {
-            $name = $1; @fields = (); $in_struct = 1; next;
-          }
-          if ($in_struct) {
-            if ($line =~ /^\}/) {
-              print "struct ${prefix}${name} {\n";
-              for my $f (@fields) { print "  $f;\n"; }
-              print "};\n"; $in_struct = 0;
-            } elsif ($line =~ /^\s*(\w+)\s*:\s*(.+)$/) {
-              my $fname = $1; my $ftype = $2; $ftype =~ s/\s+$//; $ftype =~ s/;$//;
-              push @fields, to_c_type($ftype) . " " . $fname;
+        sub emit_one {
+          my ($one) = @_;
+          open(my $fh, "<", $one) or return;
+          my $in_struct = 0; my $name; my @fields;
+          while (my $line = <$fh>) {
+            # export struct (std/error Error) and allow(padding) struct (Result_*).
+            if (!$in_struct && $line =~ /^(?:export\s+struct |allow\(padding\)\s+struct )([A-Za-z_][A-Za-z0-9_]*) \{/) {
+              $name = $1; @fields = (); $in_struct = 1; next;
+            }
+            if ($in_struct) {
+              if ($line =~ /^\}/) {
+                print "struct ${cur_prefix}${name} {\n";
+                for my $f (@fields) { print "  $f;\n"; }
+                print "};\n"; $in_struct = 0;
+              } elsif ($line =~ /^\s*(\w+)\s*:\s*(.+)$/) {
+                my $fname = $1; my $ftype = $2; $ftype =~ s/\s+$//; $ftype =~ s/;$//;
+                push @fields, to_c_type($ftype) . " " . $fname;
+              }
             }
           }
+          close($fh);
         }
-      ' "$mod_pref_x" "$mod_x_src" >"$inject_tmp" 2>/dev/null || true
+        emit_one($src) if defined $src && $src ne "";
+        if (defined $extra_src && $extra_src ne "" && -f $extra_src) {
+          $cur_prefix = $extra_prefix;
+          emit_one($extra_src);
+        }
+      ' "$mod_pref_x" "$mod_x_src" "$_res_pref" "$_res_src" >"$inject_tmp" 2>/dev/null || true
       # Filter inject_tmp: keep only structs whose complete body is MISSING from gen_c.
       # Detection covers three cases:
       #   1. forward `struct Foo;` exists but `struct Foo {` does not
@@ -6436,7 +6464,10 @@ for x_path in "$@"; do
           my $in_body = 0; my $name; my $buf = "";
           my @emitted_full;  # pref+Struct names we print (for bare #define aliases)
           while (my $l = <$in>) {
-            if (!$in_body && $l =~ /^struct (\Q$pref\E[A-Za-z_][A-Za-z0-9_]*) \{/) {
+            # Any struct the extractor printed (this module, or core.result
+            # Result_* pulled in above). A pref-only match dropped Result_i32
+            # and host-cc still saw an incomplete return type.
+            if (!$in_body && $l =~ /^struct ([A-Za-z_][A-Za-z0-9_]*) \{/) {
               $name = $1; $buf = $l; $in_body = 1; next;
             }
             if ($in_body) {
