@@ -67,12 +67,9 @@ resolve_asm() {
 
 run_check() {
   local src="$1"
-  if command -v timeout >/dev/null 2>&1; then
-    timeout --signal=TERM --kill-after=5 "$AL06_TIMEOUT" "$XLANG" check "$src" 2>&1 || true
-  else
-    # portable wall-clock alarm via perl (not soft SKIP→OK)
-    perl -e "alarm $AL06_TIMEOUT; exec @ARGV" "$XLANG" check "$src" 2>&1 || true
-  fi
+  # PLATFORM: SHARED — same ceiling as the other gates. BusyBox timeout
+  # rejects the GNU long options this used to pass.
+  gate_run_timeout "$AL06_TIMEOUT" "$XLANG" check "$src" 2>&1 || true
 }
 
 # Negatives: expected escape diag = run++; CHK002 / missing msg = obs

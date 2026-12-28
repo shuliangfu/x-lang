@@ -15,14 +15,18 @@ gate_progress() {
 # PLATFORM: SHARED — Linux `timeout`, macOS Homebrew `gtimeout`, else Perl
 # process-group kill (stock Perl on Darwin/Linux). Unbounded pass-through
 # only when none exist. Exit 124 mirrors GNU timeout (callers treat as timeout).
+# Short flags: GNU coreutils and BusyBox both accept `-s TERM -k SECS`.
+# BusyBox (Windows w64devkit, first on the L4 PATH) rejects `--signal=`
+# and `--kill-after=` and writes its usage into the gate log, so a
+# negative compile never shows the compiler diagnostic.
 # G.7: single authority for gate timeouts — extend here; do not fork helpers.
 gate_run_timeout() {
   local secs="$1"
   shift
   if command -v timeout >/dev/null 2>&1; then
-    timeout --signal=TERM --kill-after=15 "$secs" "$@"
+    timeout -s TERM -k 15 "$secs" "$@"
   elif command -v gtimeout >/dev/null 2>&1; then
-    gtimeout --signal=TERM --kill-after=15 "$secs" "$@"
+    gtimeout -s TERM -k 15 "$secs" "$@"
   elif command -v perl >/dev/null 2>&1; then
     # Fork + process-group kill: plain `alarm; exec` leaves grandchildren
     # (e.g. hung xlang_asm under a hook) alive on Darwin after SIGALRM.
