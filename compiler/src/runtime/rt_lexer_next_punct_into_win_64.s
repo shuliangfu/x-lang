@@ -29,6 +29,11 @@
  * lexer_note_illegal_char and emits kind 0. Committing kind 0 without
  * that note leaves the sticky flag clear, so the driver codegens the
  * broken module and the lexer gate sees CG002 instead of L003.
+ * '#' (35) is the exception. lexer_try_cfg_attr_into owns `#[cfg]`.
+ * When that try returns 0, the old leaf committed kind 0 and the
+ * driver kept scanning, which is how std/io/backend.x still parsed.
+ * Noting '#' fails examples/hello.x at that cfg line. '$' and every
+ * other unmatched byte still call the note.
  * PLATFORM: WINDOWS|X86_64.
  */
 	.text
@@ -295,8 +300,14 @@ lexer_next_punct_into:
 	jmp	.Lcommit
 .Lp_at:
 	cmpb	$64, %bl
-	jne	.Lp_eq
+	jne	.Lp_hash
 	movl	$129, %edi
+	jmp	.Lcommit
+.Lp_hash:
+	cmpb	$35, %bl
+	jne	.Lp_eq
+	/* edi is already 0 and esi is already 1. Same commit as the
+	 * pre-L003 fallthrough, so a missed #[cfg] does not sticky-fail. */
 	jmp	.Lcommit
 .Lp_eq:
 	cmpb	$61, %bl
