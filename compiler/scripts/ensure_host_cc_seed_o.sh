@@ -15714,8 +15714,15 @@ rt_fs_open_pure_thin() {
 # two hashes; the rename below is unchanged. PLATFORM: WINDOWS.
 rt_preamble_win_tip_counts() {
   local o="$1" gcc_bin ld_bin nlx first pfx fp csrc counts merged
-  local hashes n0 n1 n2 n3
-  [ "$(uname -s 2>/dev/null || echo Unknown)" = "Windows_NT" ] || return 0
+  local hashes n0 n1 n2 n3 pre_os
+  # driver_seed prepends Git usr/bin, whose uname prints MINGW64_NT-*
+  # rather than Windows_NT. An exact Windows_NT compare skips the inject
+  # and rename still sees the three tip commons. PLATFORM: WINDOWS.
+  pre_os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$pre_os" in
+    Windows_NT*|MINGW*|MSYS*|CYGWIN*) ;;
+    *) return 0 ;;
+  esac
   [ -s "$o" ] || return 1
   gcc_bin="$(command -v gcc 2>/dev/null || true)"
   if [ ! -x "$gcc_bin" ]; then gcc_bin=/c/w64devkit/bin/gcc; fi
@@ -17713,10 +17720,12 @@ r3_full_x_pure_xl_candidates() {
 # pair, so the tip keeps return 64 and the anchors. Linux and macOS
 # compile the committed file unchanged. PLATFORM: WINDOWS.
 call_dispatch_win_tip_src() {
-  local src="$1" bare dst
-  bare="$(mktemp "${TMPDIR:-/tmp}/cd_win_tip.XXXXXX")" || return 1
-  rm -f "$bare"
-  dst="${bare}.x"
+  local src="$1" dir dst
+  # doc_anchor has no #[no_mangle]. A temp stem such as cd_win_tip.XXXXXX
+  # is prepended, and the ensure nm gate misses the short name.
+  # PLATFORM: WINDOWS.
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/cd_win_tip.XXXXXX")" || return 1
+  dst="${dir}/backend_call_dispatch.x"
   if ! perl - "$src" "$dst" << 'PL'
 use strict;
 use warnings;
@@ -17767,12 +17776,88 @@ print $out $text;
 close $out;
 PL
   then
-    rm -f "$dst"
+    rm -rf "$dir"
     echo "ensure: call dispatch windows tip rewrite failed" >&2
     return 1
   fi
   if [ ! -s "$dst" ]; then
     echo "ensure: call dispatch windows tip rewrite empty" >&2
+    rm -rf "$dir"
+    return 1
+  fi
+  printf '%s\n' "$dst"
+}
+
+# Tip drops the translation unit at the first #[cfg] after a call body.
+# The legacy_f32 pair is that cfg, so parse_argv and state_alloc never
+# emit (9 T, not 32). Gold keeps both cfgs and selects setenv. This copy
+# deletes the pair and leaves one plain Win64 body, so the rest stays.
+# Stem stays rt_compile. Linux and macOS compile the committed file.
+# PLATFORM: WINDOWS.
+rt_compile_win_tip_src() {
+  local src="$1" dir dst
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/rt_compile_win_tip.XXXXXX")" || return 1
+  dst="${dir}/rt_compile.x"
+  if ! perl - "$src" "$dst" << 'PL'
+use strict;
+use warnings;
+my ($src, $dst) = @ARGV;
+die "usage\n" if !defined $dst;
+open my $fh, "<:raw", $src or die $!;
+my $raw = do { local $/; <$fh> };
+close $fh;
+$raw =~ s/\r\n/\n/g;
+my @lines = split /\n/, $raw, -1;
+pop @lines if @lines && $lines[-1] eq "";
+my $start = -1;
+my $end = -1;
+for my $i (0 .. $#lines) {
+  if ($start < 0
+      && $lines[$i] =~ /^\/\*\* Exported function `driver_compile_argv_set_legacy_f32_abi_c`\./) {
+    $start = $i;
+  }
+  if ($start >= 0
+      && $lines[$i] =~ /^\/\*\* Exported function `driver_compile_argv_set_sanitize_address_c`\./) {
+    $end = $i;
+    last;
+  }
+}
+die "RT_COMPILE_SPAN\n" if $start < 0 || $end <= $start;
+my $span = join("\n", @lines[$start .. $end - 1]);
+my $fun = () = $span =~ /export function driver_compile_argv_set_legacy_f32_abi_c\(/g;
+my $cfg = () = $span =~ /#\[cfg/g;
+die "RT_COMPILE_FUN $fun\n" if $fun != 2;
+die "RT_COMPILE_CFG $cfg\n" if $cfg != 2;
+my $plain = <<'EOF';
+#[no_mangle]
+export function driver_compile_argv_set_legacy_f32_abi_c(): void {
+  let name: *u8 = 0 as *u8;
+  let val: *u8 = 0 as *u8;
+  unsafe {
+    name = "XLANG_ABI_F32_XMM" as *u8;
+    val = "0" as *u8;
+    _putenv_s(name, val);
+  }
+}
+EOF
+chomp $plain;
+my $text = join("\n", @lines[0 .. $start - 1], $plain, @lines[$end .. $#lines]) . "\n";
+my $left = () = $text =~ /export function driver_compile_argv_set_legacy_f32_abi_c\(/g;
+my $cfgleft = () = $text =~ /^#\[cfg/mg;
+die "RT_COMPILE_LEFT $left\n" if $left != 1;
+die "RT_COMPILE_CFGLEFT $cfgleft\n" if $cfgleft != 0;
+open my $out, ">:raw", $dst or die $!;
+print $out $text;
+close $out;
+PL
+  then
+    rm -rf "$dir"
+    echo "ensure: rt_compile windows tip rewrite failed" >&2
+    return 1
+  fi
+  if [ ! -s "$dst" ]; then
+    echo "ensure: rt_compile windows tip rewrite empty" >&2
+    rm -rf "$dir"
     return 1
   fi
   printf '%s\n' "$dst"
@@ -17782,7 +17867,7 @@ ensure_call_dispatch_full_x() {
   local o="src/asm/backend_call_dispatch.o"
   local x_src="src/asm/backend_call_dispatch.x"
   local tmp_o="${o%.o}_full_x_step.o"
-  local _xl _ok=0 _cd_tip="" x_use=""
+  local _xl _ok=0 _cd_tip="" _cd_os="" x_use=""
   if [ ! -f "$x_src" ]; then
     echo "ensure: call dispatch missing $x_src; no C fallback" >&2
     return 1
@@ -17798,10 +17883,15 @@ ensure_call_dispatch_full_x() {
   fi
   mkdir -p "$(dirname "$o")" build_asm
   x_use="$x_src"
-  if [ "$(uname -s 2>/dev/null || echo Unknown)" = "Windows_NT" ]; then
-    _cd_tip="$(call_dispatch_win_tip_src "$x_src")" || return 1
-    x_use="$_cd_tip"
-  fi
+  # Same Git-usr/bin uname pitfall as rt_preamble_win_tip_counts.
+  # PLATFORM: WINDOWS.
+  _cd_os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$_cd_os" in
+    Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+      _cd_tip="$(call_dispatch_win_tip_src "$x_src")" || return 1
+      x_use="$_cd_tip"
+      ;;
+  esac
   # note743j: multi-xl (tip may XT001; try bootstrap/legacy). PLATFORM: SHARED.
   while IFS= read -r _xl; do
     [ -n "$_xl" ] || continue
@@ -17815,7 +17905,7 @@ ensure_call_dispatch_full_x() {
       && r3_prefer_nm_has_sym "$tmp_o" "backend_call_dispatch_x_doc_anchor"; then
       mv -f "$tmp_o" "$o"
       log "call dispatch $o <- $x_src (w1524 full .x via $_xl; note743j)"
-      if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
+      if [ -n "${_cd_tip}" ]; then rm -rf "$(dirname "${_cd_tip}")" || true; fi
       return 0
     fi
     rm -f "$tmp_o"
@@ -17828,11 +17918,11 @@ ensure_call_dispatch_full_x() {
     && r3_prefer_nm_has_sym "$o" "glue_try_std_heap_redirect_sym_local_impl" \
     && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c"; then
     log "call dispatch keep seed $o (note743j; tip re-emit failed)"
-    if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
+    if [ -n "${_cd_tip}" ]; then rm -rf "$(dirname "${_cd_tip}")" || true; fi
     return 0
   fi
   rm -f "$tmp_o"
-  if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
+  if [ -n "${_cd_tip}" ]; then rm -rf "$(dirname "${_cd_tip}")" || true; fi
   echo "ensure: call dispatch $x_src failed; no retry, no C fallback" >&2
   return 1
 }
@@ -19253,6 +19343,7 @@ ensure_rt_prefer_one() {
     _rt_pre_x=src/runtime/rt_preamble.x
     _rt_compile_seed=seeds/rt_compile.from_x.c
     _rt_compile_x=src/runtime/rt_compile.x
+    _rt_compile_win=""
     _rt_run_seed=seeds/rt_run_exec.from_x.c
     _rt_run_exec_x=src/runtime/rt_run_exec.x
     _rt_asm_seed=seeds/rt_asm_stub.from_x.c
@@ -19557,6 +19648,15 @@ ensure_rt_prefer_one() {
             echo "rt-prefer: rest preamble <- slice object (pure asm, w1495)"
           fi
           if [ -n "$_rt_cmp_o" ] && [ -f "$_rt_compile_seed" ]; then
+            # Tip cuts the file at this cfg pair (9 T). Gold keeps both
+            # bodies. PLATFORM: WINDOWS.
+            _rt_compile_os="$(uname -s 2>/dev/null || echo Unknown)"
+            case "$_rt_compile_os" in
+              Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+                _rt_compile_win="$(rt_compile_win_tip_src "$_rt_compile_x")" || return 1
+                _rt_compile_x="$_rt_compile_win"
+                ;;
+            esac
             # G-02f-454：PREFER_X_O=1 时 thin .x + rest seed (-D) → cc -r 合并
             # 门闩：.x -E 可能「假成功」缺关键 T 符号；FROM_X rest 仅前向声明 → 最终 link U。
             # 合并后必须有 seed 权威入口，否则回退完整 seed 冷编。
@@ -19616,6 +19716,10 @@ ensure_rt_prefer_one() {
               else
                 echo "rt-prefer: R6 compile pure-asm failed (parse_argv_impl missing)" >&2
               fi
+            fi
+            if [ -n "${_rt_compile_win}" ]; then
+              rm -rf "$(dirname "${_rt_compile_win}")" || true
+              _rt_compile_win=""
             fi
           fi
           if [ -n "$_rt_run_o" ]; then
