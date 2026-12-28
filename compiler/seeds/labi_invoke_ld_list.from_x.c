@@ -716,6 +716,9 @@ int labi_formal_std_build_make_cmd(char *cmd, int cap, const char *xlang_bin,
 #if defined(_WIN32) || defined(_WIN64)
 /**
  * DIG s209: map `std/foo/foo.o` → `std/foo/foo.x` for direct product asm ensure.
+ * Caller falls back to the same directory's `mod.x` when that stem file is
+ * not readable (core/option/option.o → core/option/mod.x). This function
+ * only rewrites the extension.
  * PLATFORM: WINDOWS — bash compiler-make.sh is not available under cmd/system.
  */
 static int labi_formal_std_rel_o_to_x(char *dst, int cap, const char *rel_o) {
@@ -836,13 +839,32 @@ int xlang_ensure_formal_std_make_o(const char *repo_root, const char *rel_from_r
     return 0;
 #if defined(_WIN32) || defined(_WIN64)
   /* DIG s209: bash compiler-make.sh does not run under Win system()/cmd —
-   * product host asm -c SRC.x is the formal ensure path. PLATFORM: WINDOWS. */
+   * product host asm -c SRC.x is the formal ensure path. PLATFORM: WINDOWS.
+   * stem.x missing → same directory mod.x. formal_mod_spec_for_key maps
+   * core/option/option.o to ../core/option/mod.x (result and types the same).
+   * One fallback, not a second copy of that catalog. Aligns with
+   * labi_formal_std_dispatch_ensure_cmd in labi_invoke_ld_list.x. */
   if (!labi_formal_std_rel_o_to_x(src_rel, 4096, rel_from_repo))
     return 0;
   if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
     return 0;
-  if (xlang_path_access(src_abs, R_OK) != 0)
-    return 0;
+  if (xlang_path_access(src_abs, R_OK) != 0) {
+    int slash = -1;
+    int k;
+    for (k = 0; src_rel[k] != '\0'; k++) {
+      if (src_rel[k] == '/' || src_rel[k] == '\\')
+        slash = k;
+      if (k >= 4088)
+        return 0;
+    }
+    if (slash < 0 || slash + 6 >= 4095)
+      return 0;
+    memcpy(src_rel + slash + 1, "mod.x", 6);
+    if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
+      return 0;
+    if (xlang_path_access(src_abs, R_OK) != 0)
+      return 0;
+  }
   if (!labi_formal_std_build_win_asm_cmd(cmd, 2048, xlang_bin, src_abs, abs))
     return 0;
 #else
