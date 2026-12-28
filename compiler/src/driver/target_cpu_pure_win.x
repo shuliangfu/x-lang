@@ -3,8 +3,10 @@
 //
 // DIG tip_l4 Win sibling of target_cpu_pure.x: WINDOWS x86_64 bodies only
 // (linux/macos cfg exports and not(windows) tcp_host_write removed). PE tip
-// mis-parses the multi-OS TU (P012/T001). ensure_target_cpu_full_x selects
-// this file on Windows. Keep windows-path behavior aligned with the shared .x.
+// mis-parses the multi-OS TU (P012/T001) and drops the TU at the first
+// #[cfg] (empty object, exit 0). This file therefore has no #[cfg].
+// ensure_target_cpu_full_x selects this file on Windows. Keep windows-path
+// behavior aligned with the shared .x.
 // PLATFORM: WINDOWS x86_64.
 //
 let g_driver_pending_target_cpu_features: u32 = 0;
@@ -21,7 +23,6 @@ extern "C" function open(path: *u8, flags: i32, mode: i32): i32;
 extern "C" function read(fd: i32, buf: *u8, n: usize): i64;
 extern "C" function close(fd: i32): i32;
 extern "C" function write(fd: i32, buf: *u8, n: usize): i64;
-#[cfg(target_os = "windows")]
 extern "C" function _write(fd: i32, buf: *u8, n: u32): i32;
 
 /** Exported function `driver_set_pending_target_cpu_features`.
@@ -241,8 +242,6 @@ export function flags_has_token(hay: *u8, token: *u8): i32 {
  * @return u32 — 1 (SSE2)
  * PLATFORM: WINDOWS x86_64.
  */
-#[cfg(target_os = "windows")]
-#[cfg(target_arch = "x86_64")]
 #[no_mangle]
 export function xlang_target_cpu_detect_host(): u32 {
   return 1;
@@ -273,8 +272,6 @@ export function xlang_target_cpu_detect_host(): u32 {
  * @return u32 — 1 (SSE2)
  * PLATFORM: WINDOWS x86_64.
  */
-#[cfg(target_os = "windows")]
-#[cfg(target_arch = "x86_64")]
 #[no_mangle]
 export function xlang_target_cpu_generic_for_host(): u32 {
   return 1;
@@ -624,7 +621,6 @@ export function append_feat_name(buf: *u8, cap: usize, pos: *usize, name: *u8): 
  * @return i32 — bytes written, or <= 0 on error
  * PLATFORM: WINDOWS.
  */
-#[cfg(target_os = "windows")]
 function tcp_host_write(fd: i32, buf: *u8, n: i32): i32 {
   let r: i32 = 0;
   if (n <= 0) { return 0; }
@@ -768,23 +764,52 @@ function tcp_fill_feat_list(features: u32, list: *u8): void {
 function tcp_print_list_line(list: *u8): void {
   let line: u8[320] = [];
   let p: *u8 = &line[0];
-  let prefix: *u8 = "target_cpu_features_list=";
-  let none: *u8 = "(none)";
   let i: i32 = 0;
   let pos: i32 = 0;
   let c: u8 = 0;
-  while (i < 25) {
-    p[i] = prefix[i];
-    i = i + 1;
-  }
+  /* Tip PE parse-skips `let p: *u8 = "..."`, drops this function, and
+   * then XT001s xlang_target_cpu_print. Store the bytes instead.
+   * "target_cpu_features_list=" is 25 bytes. "(none)" is 6.
+   * PLATFORM: WINDOWS. */
+  p[0] = 116;
+  p[1] = 97;
+  p[2] = 114;
+  p[3] = 103;
+  p[4] = 101;
+  p[5] = 116;
+  p[6] = 95;
+  p[7] = 99;
+  p[8] = 112;
+  p[9] = 117;
+  p[10] = 95;
+  p[11] = 102;
+  p[12] = 101;
+  p[13] = 97;
+  p[14] = 116;
+  p[15] = 117;
+  p[16] = 114;
+  p[17] = 101;
+  p[18] = 115;
+  p[19] = 95;
+  p[20] = 108;
+  p[21] = 105;
+  p[22] = 115;
+  p[23] = 116;
+  p[24] = 61;
   pos = 25;
   if (list[0] == 0) {
-    i = 0;
-    while (i < 6) {
-      p[pos] = none[i];
-      pos = pos + 1;
-      i = i + 1;
-    }
+    p[pos] = 40;
+    pos = pos + 1;
+    p[pos] = 110;
+    pos = pos + 1;
+    p[pos] = 111;
+    pos = pos + 1;
+    p[pos] = 110;
+    pos = pos + 1;
+    p[pos] = 101;
+    pos = pos + 1;
+    p[pos] = 41;
+    pos = pos + 1;
   } else {
     i = 0;
     while (i < 256) {
