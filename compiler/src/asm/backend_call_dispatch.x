@@ -9,6 +9,8 @@
 
 /* Forward decls: monofile typeck is single-pass by function order; callees defined later need early surface. PLATFORM: SHARED. */
 export extern function glue_try_std_heap_redirect_sym_local(name: *u8, nlen: i32, out: *u8, cap: i32): i32;
+// Single-pass tip typeck: glue_asm_string_lit_into calls this before the body. PLATFORM: SHARED.
+export extern function glue_asm_string_lit_len(arena: *u8, er: i32): i32;
 export extern function glue_asm_build_import_binding_call_sym(pre: *u8, plen: i32, field: *u8, flen: i32, out: *u8): i32;
 export extern function glue_asm_build_func_export_sym_c(m: *u8, a: *u8, func_ix: i32, out: *u8, out_cap: i32): i32;
 export extern function glue_codegen_import_path_to_c_prefix_into(path: *u8, buf: *u8, buf_cap: i32): void;
@@ -1023,9 +1025,9 @@ function w1545_arg_mid_sz(arena: *u8, pty: i32, arg_ref: i32): i32 {
  * expr and emit lea rcx,[rbp-off] after every arg register is loaded.
  * Keyed by expr ref so calls nested in the args never take it.
  */
-let w1545_pend_expr: i32[1] = [0];
-let w1545_pend_off: i32[1] = [0];
-let w1545_pend_used: i32[1] = [0];
+let w1545_pend_expr: i32[1] = [];
+let w1545_pend_off: i32[1] = [];
+let w1545_pend_used: i32[1] = [];
 
 /** @return 1 when expr_ref owns the pending hidden return pointer. */
 function w1545_pend_is(expr_ref: i32): i32 {
@@ -1063,11 +1065,11 @@ function w1545_pend_rcx_emit(elf_ctx: *u8, expr_ref: i32): i32 {
  * the current emit (module, func index) so stubs never pick it up.
  */
 let w1545_epi_mod: *u8 = 0 as *u8;
-// PLATFORM: SHARED — the pinned stage0 egg cannot prepare a subtraction in a
-// module array. -1 is the same unset sentinel (readers treat <= 0 as unset).
-let w1545_epi_fi: i32[1] = [-1];
-let w1545_epi_off: i32[1] = [-1];
-let w1545_epi_sz: i32[1] = [0];
+// Zero common. Readers treat <= 0 as unset, so this matches the old -1 sentinel. PLATFORM: SHARED.
+let w1545_epi_fi: i32[1] = [];
+// Zero common. Readers treat <= 0 as unset, so this matches the old -1 sentinel. PLATFORM: SHARED.
+let w1545_epi_off: i32[1] = [];
+let w1545_epi_sz: i32[1] = [];
 
 /** Latch (or clear with off < 0) the hidden return slot. PLATFORM: WINDOWS x86_64. */
 #[no_mangle]
@@ -4391,7 +4393,12 @@ export function glue_asm_emit_call_with_cleanup(
     if (ta == 0) {
       if (link_abi_host_is_windows() != 0) {
         win_shadow = 32;
-        let sub_rsp: u8[4] = [72, 131, 236, 32];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+        let sub_rsp: u8[4] = [];
+        sub_rsp[0] = 72;
+        sub_rsp[1] = 131;
+        sub_rsp[2] = 236;
+        sub_rsp[3] = 32;
         if (pipeline_elf_ctx_append_bytes(elf_ctx, &sub_rsp[0], 4) != 0) {
           return 0 - 1;
         }
@@ -6634,7 +6641,19 @@ function try_emit_raw_syscall_call_elf_c(
     let n_args: i32 = 0;
     let is_method: i32 = 0;
     let arity: i32 = (0 - 1);
-    let pfx: u8[11] = [114, 97, 119, 95, 115, 121, 115, 99, 97, 108, 108];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let pfx: u8[11] = [];
+    pfx[0] = 114;
+    pfx[1] = 97;
+    pfx[2] = 119;
+    pfx[3] = 95;
+    pfx[4] = 115;
+    pfx[5] = 121;
+    pfx[6] = 115;
+    pfx[7] = 99;
+    pfx[8] = 97;
+    pfx[9] = 108;
+    pfx[10] = 108;
     let i: i32 = 0;
     let off: i32[8] = [];
     let arg_ref: i32 = 0;
@@ -6871,12 +6890,68 @@ function try_emit_va_cap_builtin_call_elf_c(
     let is_method: i32 = 0;
     let which: i32 = 0;
     let i: i32 = 0;
-    let nm_start: u8[8] = [118, 97, 95, 115, 116, 97, 114, 116]; /* va_start */
-    let nm_end: u8[6] = [118, 97, 95, 101, 110, 100]; /* va_end */
-    let nm_argi32_full: u8[10] = [118, 97, 95, 97, 114, 103, 95, 105, 51, 50]; /* va_arg_i32 */
-    let nm_argi64_full: u8[10] = [118, 97, 95, 97, 114, 103, 95, 105, 54, 52]; /* va_arg_i64 */
-    let nm_argptr_full: u8[10] = [118, 97, 95, 97, 114, 103, 95, 112, 116, 114]; /* va_arg_ptr */
-    let nm_arg_typed: u8[6] = [118, 97, 95, 97, 114, 103]; /* va_arg */
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_start: u8[8] = []; /* va_start */
+    nm_start[0] = 118;
+    nm_start[1] = 97;
+    nm_start[2] = 95;
+    nm_start[3] = 115;
+    nm_start[4] = 116;
+    nm_start[5] = 97;
+    nm_start[6] = 114;
+    nm_start[7] = 116;
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_end: u8[6] = []; /* va_end */
+    nm_end[0] = 118;
+    nm_end[1] = 97;
+    nm_end[2] = 95;
+    nm_end[3] = 101;
+    nm_end[4] = 110;
+    nm_end[5] = 100;
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_argi32_full: u8[10] = []; /* va_arg_i32 */
+    nm_argi32_full[0] = 118;
+    nm_argi32_full[1] = 97;
+    nm_argi32_full[2] = 95;
+    nm_argi32_full[3] = 97;
+    nm_argi32_full[4] = 114;
+    nm_argi32_full[5] = 103;
+    nm_argi32_full[6] = 95;
+    nm_argi32_full[7] = 105;
+    nm_argi32_full[8] = 51;
+    nm_argi32_full[9] = 50;
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_argi64_full: u8[10] = []; /* va_arg_i64 */
+    nm_argi64_full[0] = 118;
+    nm_argi64_full[1] = 97;
+    nm_argi64_full[2] = 95;
+    nm_argi64_full[3] = 97;
+    nm_argi64_full[4] = 114;
+    nm_argi64_full[5] = 103;
+    nm_argi64_full[6] = 95;
+    nm_argi64_full[7] = 105;
+    nm_argi64_full[8] = 54;
+    nm_argi64_full[9] = 52;
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_argptr_full: u8[10] = []; /* va_arg_ptr */
+    nm_argptr_full[0] = 118;
+    nm_argptr_full[1] = 97;
+    nm_argptr_full[2] = 95;
+    nm_argptr_full[3] = 97;
+    nm_argptr_full[4] = 114;
+    nm_argptr_full[5] = 103;
+    nm_argptr_full[6] = 95;
+    nm_argptr_full[7] = 112;
+    nm_argptr_full[8] = 116;
+    nm_argptr_full[9] = 114;
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let nm_arg_typed: u8[6] = []; /* va_arg */
+    nm_arg_typed[0] = 118;
+    nm_arg_typed[1] = 97;
+    nm_arg_typed[2] = 95;
+    nm_arg_typed[3] = 97;
+    nm_arg_typed[4] = 114;
+    nm_arg_typed[5] = 103;
     let ty_ref: i32 = 0;
     let tk: i32 = 0;
     let tsz: i32 = 0;
@@ -7897,7 +7972,7 @@ function w1521_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, 
  * PLATFORM: WINDOWS x86_64 (only the Win param-home overlay calls the setter).
  */
 let w1521_win_cur_mod: *u8 = 0 as *u8;
-let w1521_win_cur_fi: i32[1] = [0];
+let w1521_win_cur_fi: i32[1] = [];
 
 /**
  * Record the function whose Windows parameter homes are being filled.
@@ -10064,7 +10139,21 @@ export function pipeline_asm_emit_vtable_static_name_into(trait_nm: *u8, trait_n
   if (trait_nlen > 64 || for_nlen > 64) { return 0 - 1; }
   unsafe {
     let w: i32 = 0;
-    let stem: u8[13] = [120, 108, 97, 110, 103, 95, 118, 116, 97, 98, 108, 101, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let stem: u8[13] = [];
+    stem[0] = 120;
+    stem[1] = 108;
+    stem[2] = 97;
+    stem[3] = 110;
+    stem[4] = 103;
+    stem[5] = 95;
+    stem[6] = 118;
+    stem[7] = 116;
+    stem[8] = 97;
+    stem[9] = 98;
+    stem[10] = 108;
+    stem[11] = 101;
+    stem[12] = 95;
     let k: i32 = 0;
     while (k < 13) { out[w] = stem[k]; w = w + 1; k = k + 1; }
     let ti: i32 = 0;
@@ -10077,11 +10166,22 @@ export function pipeline_asm_emit_vtable_static_name_into(trait_nm: *u8, trait_n
       else { out[w] = 95; }
       w = w + 1; ti = ti + 1;
     }
-    let fk: u8[5] = [95, 102, 111, 114, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let fk: u8[5] = [];
+    fk[0] = 95;
+    fk[1] = 102;
+    fk[2] = 111;
+    fk[3] = 114;
+    fk[4] = 95;
     k = 0;
     while (k < 5) { out[w] = fk[k]; w = w + 1; k = k + 1; }
     if (is_ptr != 0) {
-      let pk: u8[4] = [80, 116, 114, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+      let pk: u8[4] = [];
+      pk[0] = 80;
+      pk[1] = 116;
+      pk[2] = 114;
+      pk[3] = 95;
       k = 0;
       while (k < 4) { out[w] = pk[k]; w = w + 1; k = k + 1; }
     }
@@ -10113,7 +10213,26 @@ export function pipeline_asm_emit_vtable_wrapper_name_into(trait_nm: *u8, trait_
   if (slot_i < 0) { return 0 - 1; }
   unsafe {
     let w: i32 = 0;
-    let stem: u8[18] = [120, 108, 97, 110, 103, 95, 118, 116, 97, 98, 108, 101, 95, 119, 114, 97, 112, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let stem: u8[18] = [];
+    stem[0] = 120;
+    stem[1] = 108;
+    stem[2] = 97;
+    stem[3] = 110;
+    stem[4] = 103;
+    stem[5] = 95;
+    stem[6] = 118;
+    stem[7] = 116;
+    stem[8] = 97;
+    stem[9] = 98;
+    stem[10] = 108;
+    stem[11] = 101;
+    stem[12] = 95;
+    stem[13] = 119;
+    stem[14] = 114;
+    stem[15] = 97;
+    stem[16] = 112;
+    stem[17] = 95;
     let k: i32 = 0;
     while (k < 18) { out[w] = stem[k]; w = w + 1; k = k + 1; }
     let ti: i32 = 0;
@@ -10126,11 +10245,22 @@ export function pipeline_asm_emit_vtable_wrapper_name_into(trait_nm: *u8, trait_
       else { out[w] = 95; }
       w = w + 1; ti = ti + 1;
     }
-    let fk: u8[5] = [95, 102, 111, 114, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+    let fk: u8[5] = [];
+    fk[0] = 95;
+    fk[1] = 102;
+    fk[2] = 111;
+    fk[3] = 114;
+    fk[4] = 95;
     k = 0;
     while (k < 5) { out[w] = fk[k]; w = w + 1; k = k + 1; }
     if (is_ptr != 0) {
-      let pk: u8[4] = [80, 116, 114, 95];
+// Element stores, not a brace initializer. The Windows tip CG002s on a non-empty array initializer. PLATFORM: SHARED.
+      let pk: u8[4] = [];
+      pk[0] = 80;
+      pk[1] = 116;
+      pk[2] = 114;
+      pk[3] = 95;
       k = 0;
       while (k < 4) { out[w] = pk[k]; w = w + 1; k = k + 1; }
     }

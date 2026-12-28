@@ -1,3 +1,37 @@
+export extern "C" function _lseeki64(fd: i32, offset: i64, whence: i32): i64;
+#[cfg(target_os = "windows")]
+#[no_mangle]
+export function xlang_fs_open_write_flags_impl(): i32 { return 33537; }
+/**
+ * Windows tip cfg budget.
+ * The flags function above is comment-free on purpose. A comment above
+ * that cfg item, or another cfg item after rio_lseek64's call, is the
+ * Windows tip cutoff. Linux and macOS define _lseeki64 after that cutoff.
+ * @return i32 — 33537, O_WRONLY|O_CREAT|O_TRUNC|O_BINARY
+ * PLATFORM: WINDOWS literal. LINUX|MACOS twins are at the bottom.
+ */
+/**
+ * Release hook for a legacy mmap view.
+ * Every needs_munmap store in this tree writes 0. One body returns 0 so
+ * the Windows tip does not also emit a libc munmap twin.
+ * @param addr *u8 — mapping start; unused while needs_munmap stays 0
+ * @param len usize — mapping length; unused
+ * @return i32 — 0
+ * PLATFORM: SHARED.
+ */
+function rio_munmap(addr: *u8, len: usize): i32 { return 0; }
+/**
+ * 64-bit seek used by the file-view size path.
+ * @param fd i32 — open descriptor
+ * @param offset i64 — byte offset
+ * @param whence i32 — 0 or 2
+ * @return i64 — new position, or -1 on error
+ * PLATFORM: SHARED body. Windows resolves _lseeki64 from MSVCRT.
+ * Linux and macOS define _lseeki64 below as a call to lseek.
+ */
+function rio_lseek64(fd: i32, offset: i64, whence: i32): i64 {
+  unsafe { return _lseeki64(fd, offset, whence); }
+}
 // Copyright (C) 2026 ShuLiangfu <admin@shuliangfu.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
@@ -21,54 +55,6 @@ export extern "C" function xlang_sys_write(fd: i32, buf: *u8, count: usize): isi
 export extern "C" function malloc(size: usize): *u8;
 export extern "C" function free(ptr: *u8): void;
 export extern "C" function memcpy(dst: *u8, src: *u8, n: usize): *u8;
-/** POSIX lseek — used by pure file-view path (size without fstat struct layout).
- * PLATFORM: LINUX | MACOS — SEEK_SET=0 SEEK_END=2; off_t is 64-bit. */
-#[cfg(not(target_os = "windows"))]
-export extern "C" function lseek(fd: i32, offset: i64, whence: i32): i64;
-/** munmap for release when needs_munmap (legacy mmap views / cold seed path).
- * PLATFORM: LINUX | MACOS — product pure read_file_view_impl no longer sets needs_munmap. */
-#[cfg(not(target_os = "windows"))]
-export extern "C" function munmap(addr: *u8, len: usize): i32;
-/** MSVCRT 64-bit seek (w1525): plain `lseek` there takes and returns a 32-bit
- * long, so a failed seek would read back as a large positive size.
- * PLATFORM: WINDOWS — SEEK_SET=0 SEEK_END=2. */
-#[cfg(target_os = "windows")]
-export extern "C" function _lseeki64(fd: i32, offset: i64, whence: i32): i64;
-
-// Open-write flag constants (same numeric sources as rt_fs_open.x / std/fs/posix.x).
-// PLATFORM: LINUX | MACOS — O_CREAT/O_TRUNC differ; XLANG_O_BINARY=0 on POSIX.
-export const RIO_O_RDONLY: i32 = 0;
-export const RIO_O_WRONLY: i32 = 1;
-export const RIO_SEEK_SET: i32 = 0;
-export const RIO_SEEK_END: i32 = 2;
-
-#[cfg(target_os = "linux")]
-export const RIO_O_CREAT: i32 = 64;
-#[cfg(target_os = "linux")]
-export const RIO_O_TRUNC: i32 = 512;
-
-#[cfg(target_os = "macos")]
-export const RIO_O_CREAT: i32 = 512;
-#[cfg(target_os = "macos")]
-export const RIO_O_TRUNC: i32 = 1024;
-
-// w1525 (5.9): Windows values (MSVCRT _O_CREAT / _O_TRUNC). Before this the
-// .x did not type-check on Windows and the product fell back to the whole
-// host C seed. PLATFORM: WINDOWS.
-#[cfg(target_os = "windows")]
-export const RIO_O_CREAT: i32 = 256;
-#[cfg(target_os = "windows")]
-export const RIO_O_TRUNC: i32 = 512;
-
-// Binary-mode open flag. MSVCRT opens in text mode by default and turns CRLF
-// into LF on read, so the byte count would not match the file size; the
-// former seed added _O_BINARY on every open for that reason.
-// PLATFORM: LINUX | MACOS 0 (no such flag) / WINDOWS _O_BINARY 0x8000.
-#[cfg(not(target_os = "windows"))]
-export const RIO_O_BINARY: i32 = 0;
-#[cfg(target_os = "windows")]
-export const RIO_O_BINARY: i32 = 32768;
-
 /** See implementation for details. */
 export struct XlangRuntimeFileView {
   data: *u8;
@@ -83,91 +69,6 @@ export struct XlangRuntimeFileView {
  */
 export function write_u8_at(buf: *u8, idx: usize, v: u8): void {
   buf[idx] = v;
-}
-
-
-/**
- * 64-bit seek on an open fd (w1525).
- * @param fd i32 — open descriptor
- * @param offset i64 — byte offset
- * @param whence i32 — 0 or 2
- * @return i64 — new position, or -1 on error
- * PLATFORM: LINUX | MACOS lseek.
- */
-#[cfg(not(target_os = "windows"))]
-function rio_lseek64(fd: i32, offset: i64, whence: i32): i64 {
-  unsafe {
-    return lseek(fd, offset, whence);
-  }
-}
-
-/**
- * 64-bit seek on an open fd (w1525).
- * @param fd i32 — open descriptor
- * @param offset i64 — byte offset
- * @param whence i32 — 0 or 2
- * @return i64 — new position, or -1 on error
- * PLATFORM: WINDOWS _lseeki64.
- */
-#[cfg(target_os = "windows")]
-function rio_lseek64(fd: i32, offset: i64, whence: i32): i64 {
-  unsafe {
-    return _lseeki64(fd, offset, whence);
-  }
-}
-
-/**
- * Unmap a legacy mmap view (w1525).
- * @param addr *u8 — mapping start
- * @param len usize — mapping length
- * @return i32 — munmap result
- * PLATFORM: LINUX | MACOS munmap.
- */
-#[cfg(not(target_os = "windows"))]
-function rio_munmap(addr: *u8, len: usize): i32 {
-  unsafe {
-    return munmap(addr, len);
-  }
-}
-
-/**
- * Unmap stub (w1525). No Windows path ever sets needs_munmap (views are
- * malloc-backed), and MSVCRT has no munmap.
- * @param addr *u8 — unused
- * @param len usize — unused
- * @return i32 — always 0
- * PLATFORM: WINDOWS.
- */
-#[cfg(target_os = "windows")]
-function rio_munmap(addr: *u8, len: usize): i32 {
-  return 0;
-}
-
-/**
- * Platform open flags for write (O_WRONLY|O_CREAT|O_TRUNC|XLANG_O_BINARY).
- * Returns: combined flags for libc open.
- * Cap residual pure: was seed C using fcntl.h macros; now cfg(target_os) constants.
- * Track-L: #[no_mangle] short surface name for thin gate + rest consumers.
- * PLATFORM: SHARED contract / LINUX|MACOS flag values (see RIO_O_*).
- */
-// tip PE Win CG002: export-const OR / const return in this TU patches .Lf*
-// badly (code_len≈280). Use cfg literals (same numeric sources as RIO_O_*).
-// POSIX keeps the OR form (Mac/Linux tip PE OK). PLATFORM: SHARED.
-#[cfg(target_os = "windows")]
-#[no_mangle]
-export function xlang_fs_open_write_flags_impl(): i32 {
-  // 1|_O_CREAT(256)|_O_TRUNC(512)|_O_BINARY(32768)
-  return 33537;
-}
-#[cfg(target_os = "linux")]
-#[no_mangle]
-export function xlang_fs_open_write_flags_impl(): i32 {
-  return RIO_O_WRONLY | RIO_O_CREAT | RIO_O_TRUNC | RIO_O_BINARY;
-}
-#[cfg(target_os = "macos")]
-#[no_mangle]
-export function xlang_fs_open_write_flags_impl(): i32 {
-  return RIO_O_WRONLY | RIO_O_CREAT | RIO_O_TRUNC | RIO_O_BINARY;
 }
 
 /**
@@ -844,3 +745,64 @@ export function runtime_io_abi_slice_marker(): i32 {
 export function runtime_io_abi_x_w1525_anchor(): i32 {
   return 1525;
 }
+#[cfg(not(target_os = "windows"))]
+export extern "C" function lseek(fd: i32, offset: i64, whence: i32): i64;
+// Open-write flag constants (same numeric sources as rt_fs_open.x / std/fs/posix.x).
+// PLATFORM: LINUX | MACOS — O_CREAT/O_TRUNC differ; XLANG_O_BINARY=0 on POSIX.
+export const RIO_O_RDONLY: i32 = 0;
+export const RIO_O_WRONLY: i32 = 1;
+export const RIO_SEEK_SET: i32 = 0;
+export const RIO_SEEK_END: i32 = 2;
+
+#[cfg(target_os = "linux")]
+export const RIO_O_CREAT: i32 = 64;
+#[cfg(target_os = "linux")]
+export const RIO_O_TRUNC: i32 = 512;
+
+#[cfg(target_os = "macos")]
+export const RIO_O_CREAT: i32 = 512;
+#[cfg(target_os = "macos")]
+export const RIO_O_TRUNC: i32 = 1024;
+
+// w1525 (5.9): Windows values (MSVCRT _O_CREAT / _O_TRUNC). Before this the
+// .x did not type-check on Windows and the product fell back to the whole
+// host C seed. PLATFORM: WINDOWS.
+#[cfg(target_os = "windows")]
+export const RIO_O_CREAT: i32 = 256;
+#[cfg(target_os = "windows")]
+export const RIO_O_TRUNC: i32 = 512;
+
+// Binary-mode open flag. MSVCRT opens in text mode by default and turns CRLF
+// into LF on read, so the byte count would not match the file size; the
+// former seed added _O_BINARY on every open for that reason.
+// PLATFORM: LINUX | MACOS 0 (no such flag) / WINDOWS _O_BINARY 0x8000.
+#[cfg(not(target_os = "windows"))]
+export const RIO_O_BINARY: i32 = 0;
+#[cfg(target_os = "windows")]
+export const RIO_O_BINARY: i32 = 32768;
+
+/**
+ * Linux and macOS body of the seek the shared rio_lseek64 calls.
+ * @param fd i32 — open descriptor
+ * @param offset i64 — byte offset
+ * @param whence i32 — 0 or 2
+ * @return i64 — lseek result
+ * PLATFORM: LINUX | MACOS.
+ */
+#[cfg(not(target_os = "windows"))]
+#[no_mangle]
+export function _lseeki64(fd: i32, offset: i64, whence: i32): i64 {
+  unsafe { return lseek(fd, offset, whence); }
+}
+#[cfg(target_os = "linux")]
+#[no_mangle]
+export function xlang_fs_open_write_flags_impl(): i32 {
+  return RIO_O_WRONLY | RIO_O_CREAT | RIO_O_TRUNC | RIO_O_BINARY;
+}
+
+#[cfg(target_os = "macos")]
+#[no_mangle]
+export function xlang_fs_open_write_flags_impl(): i32 {
+  return RIO_O_WRONLY | RIO_O_CREAT | RIO_O_TRUNC | RIO_O_BINARY;
+}
+

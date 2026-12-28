@@ -15699,13 +15699,106 @@ rt_fs_open_pure_thin() {
 # driver_preamble_io_net_lines_n / driver_preamble_fs_path_lines_n,
 # which runtime_driver_abi's *_lines_raw() / cold line_at and thin bounds
 # read. The fifth let (row arena) stays a local COMMON.
-# No host cc, no seed, no full-seed fallback. XLANG_G05_PREFER_X_O is
-# ignored. Do not gcc -E this TU. Do not rebuild runtime_driver_no_c.o
+# No seed, no full-seed fallback, no gcc -E of this TU.
+# XLANG_G05_PREFER_X_O is ignored. Do not rebuild runtime_driver_no_c.o
 # from this path. Failure leaves the previous .o in place and returns 1.
 # PLATFORM: SHARED — POSIX and Windows both take this path.
+# PLATFORM: WINDOWS — rt_preamble_win_tip_counts adds the two i32 count
+# symbols when the tip eliminated those lets. That is a two-int object,
+# not a gcc of the .x. Ubuntu already emits the lets and skips the inject.
 # G.7: one body; g05 rt-slice, build_xlang_asm, strict glue, and the
 # experimental bootstrap call this. The older try-rt-prefer temp must not
 # replace this .o.
+# The tip drops `let name: i32 = 218` (no Lxml). rt_slice_rename_bss still
+# requires five Lxml symbols and the two count hashes. gcc defines those
+# two hashes; the rename below is unchanged. PLATFORM: WINDOWS.
+rt_preamble_win_tip_counts() {
+  local o="$1" gcc_bin ld_bin nlx first pfx fp csrc counts merged
+  local hashes n0 n1 n2 n3
+  [ "$(uname -s 2>/dev/null || echo Unknown)" = "Windows_NT" ] || return 0
+  [ -s "$o" ] || return 1
+  gcc_bin="$(command -v gcc 2>/dev/null || true)"
+  if [ ! -x "$gcc_bin" ]; then gcc_bin=/c/w64devkit/bin/gcc; fi
+  ld_bin="$(command -v ld 2>/dev/null || true)"
+  if [ ! -x "$ld_bin" ]; then ld_bin=/c/w64devkit/bin/ld; fi
+  if [ ! -x "$gcc_bin" ] || [ ! -x "$ld_bin" ]; then
+    echo "ensure: rt-preamble windows count inject needs gcc and ld" >&2
+    return 1
+  fi
+  nlx="$(nm "$o" 2>/dev/null | awk '$NF ~ /^_?Lxml_[0-9a-f]+$/ {n++} END {print n+0}')"
+  first="$(nm "$o" 2>/dev/null | awk '$NF ~ /^_?Lxml_[0-9a-f]+$/ {print $NF; exit}')"
+  case "$first" in
+    _Lxml_*) pfx="_" ;;
+    Lxml_*) pfx="" ;;
+    *)
+      echo "ensure: rt-preamble windows count inject saw no Lxml" >&2
+      return 1
+      ;;
+  esac
+  fp="${first#${pfx}Lxml_}"
+  fp="${fp#????????}"
+  hashes="$(perl -e '
+    sub fnv {
+      my ($n, $i) = @_;
+      my $h = 2166136261;
+      for my $b (unpack("C*", $n)) { $h = (($h ^ $b) * 16777619) & 0xffffffff; }
+      $h = (($h ^ ($i & 255)) * 16777619) & 0xffffffff;
+      return sprintf("%08x", $h);
+    }
+    my @names = qw(driver_preamble_io_net_lines driver_preamble_fs_path_lines driver_preamble_io_net_lines_n driver_preamble_fs_path_lines_n);
+    for my $i (0 .. $#names) { print fnv($names[$i], $i), "\n"; }
+  ')" || {
+    echo "ensure: rt-preamble windows count hash failed" >&2
+    return 1
+  }
+  n0="$(printf '%s\n' "$hashes" | sed -n '1p')"
+  n1="$(printf '%s\n' "$hashes" | sed -n '2p')"
+  n2="$(printf '%s\n' "$hashes" | sed -n '3p')"
+  n3="$(printf '%s\n' "$hashes" | sed -n '4p')"
+  if [ -z "$n2" ] || [ -z "$n3" ]; then
+    echo "ensure: rt-preamble windows count hash empty" >&2
+    return 1
+  fi
+  if nm "$o" 2>/dev/null | awk -v s="${pfx}Lxml_${n2}${fp}" '$NF==s {f=1} END {exit f?0:1}' \
+    && nm "$o" 2>/dev/null | awk -v s="${pfx}Lxml_${n3}${fp}" '$NF==s {f=1} END {exit f?0:1}'; then
+    return 0
+  fi
+  if ! nm "$o" 2>/dev/null | awk -v s="${pfx}Lxml_${n0}${fp}" '$NF==s {f=1} END {exit f?0:1}' \
+    || ! nm "$o" 2>/dev/null | awk -v s="${pfx}Lxml_${n1}${fp}" '$NF==s {f=1} END {exit f?0:1}'; then
+    echo "ensure: rt-preamble windows count inject missing the two tables" >&2
+    return 1
+  fi
+  csrc="$(mktemp "${TMPDIR:-/tmp}/rtpre_counts.XXXXXX")" || return 1
+  rm -f "$csrc"
+  csrc="${csrc}.c"
+  counts="${csrc%.c}.o"
+  merged="$(mktemp "${TMPDIR:-/tmp}/rtpre_merged.XXXXXX")" || return 1
+  rm -f "$merged"
+  merged="${merged}.o"
+  {
+    printf '%s\n' "/* PLATFORM: WINDOWS — tip dropped the two i32 count lets. */"
+    printf 'int %sLxml_%s%s = 218;\n' "$pfx" "$n2" "$fp"
+    printf 'int %sLxml_%s%s = 21;\n' "$pfx" "$n3" "$fp"
+  } > "$csrc"
+  if ! "$gcc_bin" -c -o "$counts" "$csrc"; then
+    echo "ensure: rt-preamble windows count gcc failed" >&2
+    rm -f "$csrc" "$counts" "$merged"
+    return 1
+  fi
+  if ! "$ld_bin" -r -o "$merged" "$o" "$counts"; then
+    echo "ensure: rt-preamble windows count ld failed" >&2
+    rm -f "$csrc" "$counts" "$merged"
+    return 1
+  fi
+  if ! mv -f "$merged" "$o"; then
+    echo "ensure: rt-preamble windows count mv failed" >&2
+    rm -f "$csrc" "$counts" "$merged"
+    return 1
+  fi
+  rm -f "$csrc" "$counts"
+  return 0
+}
+
 ensure_rt_preamble_prefer() {
   local o="src/runtime/rt_preamble.o"
   local xsrc="src/runtime/rt_preamble.x"
@@ -15747,7 +15840,7 @@ ensure_rt_preamble_prefer() {
     fi
     unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS
     pure_asm_x_to_o "$thin" "$xsrc"
-  ); } && rt_preamble_rename_bss "$thin"; then
+  ); } && rt_preamble_win_tip_counts "$thin" && rt_preamble_rename_bss "$thin"; then
     for s in write_io_net_abi_inline write_fs_path_map_error_abi_inline \
       labi_rt_preamble_slice_marker driver_preamble_io_net_lines \
       driver_preamble_fs_path_lines driver_preamble_io_net_lines_n \
@@ -17613,11 +17706,83 @@ r3_full_x_pure_xl_candidates() {
   done
 }
 
+# Windows tip drops the TU at the first #[cfg] after a call body, so the
+# reg_max pair in the middle deletes every later anchor. The committed
+# pair stays there: the gold compiler keeps one SysV body (return 6).
+# This copy puts a comment-free Win64 body at byte 0 and deletes that
+# pair, so the tip keeps return 64 and the anchors. Linux and macOS
+# compile the committed file unchanged. PLATFORM: WINDOWS.
+call_dispatch_win_tip_src() {
+  local src="$1" bare dst
+  bare="$(mktemp "${TMPDIR:-/tmp}/cd_win_tip.XXXXXX")" || return 1
+  rm -f "$bare"
+  dst="${bare}.x"
+  if ! perl - "$src" "$dst" << 'PL'
+use strict;
+use warnings;
+my ($src, $dst) = @ARGV;
+die "usage\n" if !defined $dst;
+open my $fh, "<:raw", $src or die $!;
+my $raw = do { local $/; <$fh> };
+close $fh;
+$raw =~ s/\r\n/\n/g;
+my @lines = split /\n/, $raw, -1;
+pop @lines if @lines && $lines[-1] eq "";
+my $start = -1;
+for my $i (0 .. $#lines) {
+  if ($lines[$i] =~ /^\/\/ glue_asm_call_reg_max: see function docblock below\./) {
+    $start = $i;
+    last;
+  }
+}
+die "WIN_TIP_ANCHOR\n" if $start < 0;
+my $g = -1;
+for my $i ($start .. $#lines) {
+  if ($lines[$i] =~ /^\/\/ G-02f-143/) {
+    $g = $i;
+    last;
+  }
+}
+die "WIN_TIP_END\n" if $g < 1;
+my $span = join("\n", @lines[$start .. $g - 1]);
+my $fun = () = $span =~ /export function glue_asm_call_reg_max\(/g;
+my $cfg = () = $span =~ /#\[cfg/g;
+die "WIN_TIP_FUN $fun\n" if $fun != 2;
+die "WIN_TIP_CFG $cfg\n" if $cfg != 2;
+my $prefix = <<'EOF';
+#[cfg(target_os = "windows")]
+#[no_mangle]
+export function glue_asm_call_reg_max(ta: i32): i32 {
+  if (ta == 0) { return 64; }
+  return 8;
+}
+EOF
+my $text = $prefix . join("\n", @lines[0 .. $start - 1], @lines[$g - 1 .. $#lines]) . "\n";
+my $left = () = $text =~ /export function glue_asm_call_reg_max\(/g;
+my $cfgleft = () = $text =~ /#\[cfg/g;
+die "WIN_TIP_LEFT $left\n" if $left != 1;
+die "WIN_TIP_CFGLEFT $cfgleft\n" if $cfgleft != 1;
+open my $out, ">:raw", $dst or die $!;
+print $out $text;
+close $out;
+PL
+  then
+    rm -f "$dst"
+    echo "ensure: call dispatch windows tip rewrite failed" >&2
+    return 1
+  fi
+  if [ ! -s "$dst" ]; then
+    echo "ensure: call dispatch windows tip rewrite empty" >&2
+    return 1
+  fi
+  printf '%s\n' "$dst"
+}
+
 ensure_call_dispatch_full_x() {
   local o="src/asm/backend_call_dispatch.o"
   local x_src="src/asm/backend_call_dispatch.x"
   local tmp_o="${o%.o}_full_x_step.o"
-  local _xl _ok=0
+  local _xl _ok=0 _cd_tip="" x_use=""
   if [ ! -f "$x_src" ]; then
     echo "ensure: call dispatch missing $x_src; no C fallback" >&2
     return 1
@@ -17632,11 +17797,16 @@ ensure_call_dispatch_full_x() {
     return 0
   fi
   mkdir -p "$(dirname "$o")" build_asm
+  x_use="$x_src"
+  if [ "$(uname -s 2>/dev/null || echo Unknown)" = "Windows_NT" ]; then
+    _cd_tip="$(call_dispatch_win_tip_src "$x_src")" || return 1
+    x_use="$_cd_tip"
+  fi
   # note743j: multi-xl (tip may XT001; try bootstrap/legacy). PLATFORM: SHARED.
   while IFS= read -r _xl; do
     [ -n "$_xl" ] || continue
     rm -f "$tmp_o"
-    if XLANG="$_xl" XLANG_PURE_ASM_ALLOW_U_PANIC=1 rt_prefer_try_x_to_o "$x_src" "$tmp_o" \
+    if XLANG="$_xl" XLANG_PURE_ASM_ALLOW_U_PANIC=1 rt_prefer_try_x_to_o "$x_use" "$tmp_o" \
       && [ -s "$tmp_o" ] \
       && r3_prefer_nm_has_sym "$tmp_o" "backend_call_dispatch_x_w1524_anchor" \
       && r3_prefer_nm_has_sym "$tmp_o" "glue_try_std_heap_redirect_sym_local_impl" \
@@ -17645,6 +17815,7 @@ ensure_call_dispatch_full_x() {
       && r3_prefer_nm_has_sym "$tmp_o" "backend_call_dispatch_x_doc_anchor"; then
       mv -f "$tmp_o" "$o"
       log "call dispatch $o <- $x_src (w1524 full .x via $_xl; note743j)"
+      if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
       return 0
     fi
     rm -f "$tmp_o"
@@ -17657,9 +17828,11 @@ ensure_call_dispatch_full_x() {
     && r3_prefer_nm_has_sym "$o" "glue_try_std_heap_redirect_sym_local_impl" \
     && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c"; then
     log "call dispatch keep seed $o (note743j; tip re-emit failed)"
+    if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
     return 0
   fi
   rm -f "$tmp_o"
+  if [ -n "${_cd_tip}" ]; then rm -f "${_cd_tip}" || true; fi
   echo "ensure: call dispatch $x_src failed; no retry, no C fallback" >&2
   return 1
 }
