@@ -1836,7 +1836,9 @@ export function arch_x86_64_enc_enc_mov_arg_reg_to_rax(elf_ctx: *u8, k: i32): i3
   let slot: i32 = idx_a2r_win - 4;
   let off: i32 = 48 + slot * 8;
   if (off <= 127) {
-    let b4: u8[4] = [72, 139, 69, off as u8];
+    // A cast inside the literal makes the Windows tip drop this function.
+    let b4: u8[4] = [72, 139, 69, 0];
+    b4[3] = (off & 255) as u8;
     return x86_enc_bytes(elf_ctx, b4, 4);
   }
   let b7: u8[7] = [72, 139, 133, 0, 0, 0, 0];
@@ -1915,7 +1917,9 @@ export function arch_x86_64_enc_enc_mov_rax_to_arg_reg(elf_ctx: *u8, k: i32): i3
   let slot: i32 = idx_r2a_win - 4;
   let off: i32 = 32 + slot * 8;
   if (off <= 127) {
-    let b4: u8[5] = [72, 137, 68, 36, off as u8];
+    // A cast inside the literal makes the Windows tip drop this function.
+    let b4: u8[5] = [72, 137, 68, 36, 0];
+    b4[4] = (off & 255) as u8;
     return x86_enc_bytes(elf_ctx, b4, 5);
   }
   let b8: u8[8] = [72, 137, 132, 36, 0, 0, 0, 0];

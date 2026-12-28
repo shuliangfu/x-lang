@@ -878,6 +878,27 @@ case "$UNAME_S" in
       build_asm/selfhost_pabi/win_param_home.o \
       pipeline_asm_emit_param_home_elf_c
     _PABI_WIN_PARAM_HOME="$_G05_PO_OUT"
+    # The enc_c TU drops arch_x86_64_enc_enc_mov_arg_reg_to_rax and
+    # arch_x86_64_enc_enc_mov_rax_to_arg_reg. asm_full_link_stubs.o
+    # defines both as return -1, and PE first-wins keeps that stub
+    # when enc_c has no definition. Param home and every call argument
+    # then fail. This thin is the real bytes, linked ahead of the stubs.
+    # PLATFORM: WINDOWS.
+    _g05_pure_overlay src/asm/backend_x86_64_enc_win_arg_reg_thin.x \
+      build_asm/selfhost_pabi/win_arg_reg.o \
+      arch_x86_64_enc_enc_mov_arg_reg_to_rax
+    if ! nm build_asm/selfhost_pabi/win_arg_reg.o 2>/dev/null | tr -d '\r' \
+        | grep -q ' [TW] _*arch_x86_64_enc_enc_mov_rax_to_arg_reg$'; then
+      echo "g05_relink_env: ERROR win arg-reg thin missing outgoing encoder" >&2
+      exit 1
+    fi
+    case "$_USER_ASM_LINK" in
+      *build_asm/selfhost_pabi/win_arg_reg.o*)
+        ;;
+      *)
+        _USER_ASM_LINK="build_asm/selfhost_pabi/win_arg_reg.o $_USER_ASM_LINK"
+        ;;
+    esac
     ;;
 esac
 # w1499: 64-bit MUL / MOD / divisor zero check (终局待办 10.20). The pabi
