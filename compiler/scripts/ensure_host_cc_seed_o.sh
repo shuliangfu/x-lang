@@ -16941,16 +16941,21 @@ ensure_sibling_x_newer() {
 # w853: thin public bodies live only in runtime_driver_diagnostic_thin.x.
 # Product object is pure_asm_x_to_o of that thin plus cc of the asm BSS tail
 # with -DXLANG_L2_RDD_THIN_FROM_X. No gcc -E. No cold full-seed cc.
-# XLANG_G05_PREFER_X_O is ignored. Windows takes the same path.
-# Keep default unwind tables: the linked object carries __compact_unwind.
+# XLANG_G05_PREFER_X_O is ignored. Windows takes the same path, except
+# the tip parse-skips any function that contains `let name: *u8 = "lit"`.
+# Those lets (and later assignments to the same name) are rewritten to
+# byte stores in a temp before pure_asm_x_to_o. The committed thin stays
+# unchanged. Keep default unwind tables: the linked object carries
+# __compact_unwind.
 # Failure leaves the previous .o in place and returns 1.
-# PLATFORM: SHARED.
+# PLATFORM: SHARED. Windows rewrite is WINDOWS-only.
 ensure_rdd_pure() {
   local o="src/runtime_driver_diagnostic.o"
   local x_src="src/runtime_driver_diagnostic_thin.x"
   local seed="seeds/runtime_driver_diagnostic.from_x.c"
   local thin_tmp thin_o rest_tmp rest_o merged_tmp merged_o ld_flags asm_bin
   local stale=0
+  local _rdd_win_x="" _rdd_compile_x=""
 
   if [ ! -f "$x_src" ] || [ ! -f "$seed" ]; then
     echo "ensure: diagnostic missing $x_src or $seed; C bodies are gone, no fallback" >&2
@@ -16996,6 +17001,26 @@ ensure_rdd_pure() {
   merged_o="${merged_tmp}.o"
   mv "$merged_tmp" "$merged_o"
 
+  # Windows tip drops a function that contains `let name: *u8 = "lit"`.
+  # Rewrite those lets, and later string assignments to the same name,
+  # into byte stores. Ubuntu and Darwin compile the committed thin.
+  # PLATFORM: WINDOWS.
+  _rdd_compile_x="$x_src"
+  case "$(uname -s 2>/dev/null)" in
+    Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+      _rdd_win_x="$(mktemp "${TMPDIR:-/tmp}/rdd_win.XXXXXX")"
+      mv "$_rdd_win_x" "${_rdd_win_x}.x"
+      _rdd_win_x="${_rdd_win_x}.x"
+      if ! python3 scripts/rdd_win_string_let_rewrite.py "$x_src" "$_rdd_win_x"; then
+        echo "ensure: diagnostic windows string-let rewrite failed" >&2
+        rm -f "$thin_o" "$rest_o" "$merged_o" "$_rdd_win_x"
+        return 1
+      fi
+      _rdd_compile_x="$_rdd_win_x"
+      log "diagnostic windows string-let rewrite → byte stores"
+      ;;
+  esac
+
   # w1183: some pure-asm tries segfault. Darwin retries the whole
   # translation unit. Other hosts keep the one-shot path. Symbols stay
   # strong. PLATFORM: MACOS|DARWIN arm64 for the retry.
@@ -17011,10 +17036,10 @@ ensure_rdd_pure() {
     export XLANG_PREFER_ASM_O=1
     unset G05_X_O_WEAK
     unset G05_X_O_WEAK_FUNCS
-    pure_asm_x_to_o "$thin_o" "$x_src"
+    pure_asm_x_to_o "$thin_o" "$_rdd_compile_x"
   ); then
     echo "ensure: diagnostic pure-asm failed; C bodies are gone, no fallback" >&2
-    rm -f "$thin_o" "$rest_o" "$merged_o"
+    rm -f "$thin_o" "$rest_o" "$merged_o" "$_rdd_win_x"
     return 1
   fi
   # Tail cc matches the linked object, including __compact_unwind.
@@ -17023,20 +17048,25 @@ ensure_rdd_pure() {
   if ! ${CC:-cc} $BASE_CFLAGS $PIPELINE_GEN_CFLAGS -I. -Iinclude -Isrc \
       -DXLANG_L2_RDD_THIN_FROM_X -c -o "$rest_o" "$seed"; then
     echo "ensure: diagnostic tail cc failed; C bodies are gone, no fallback" >&2
-    rm -f "$thin_o" "$rest_o" "$merged_o"
+    rm -f "$thin_o" "$rest_o" "$merged_o" "$_rdd_win_x"
     return 1
   fi
   ld_flags="$(r3_prefer_ld_r_flags)"
   # shellcheck disable=SC2086
   if ! ld $ld_flags -o "$merged_o" "$thin_o" "$rest_o" \
     || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_parse_fail" \
-    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_asm_fail_at"; then
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_asm_fail_at" \
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_parse_commit_fail" \
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_typeck_assign_mismatch" \
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_typeck_return_subexpr" \
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_typeck_return_unresolved" \
+    || ! r3_prefer_nm_has_sym "$merged_o" "driver_diagnostic_typeck_return_mismatch"; then
     echo "ensure: diagnostic merge failed; C bodies are gone, no fallback" >&2
-    rm -f "$thin_o" "$rest_o" "$merged_o"
+    rm -f "$thin_o" "$rest_o" "$merged_o" "$_rdd_win_x"
     return 1
   fi
   mv -f "$merged_o" "$o"
-  rm -f "$thin_o" "$rest_o"
+  rm -f "$thin_o" "$rest_o" "$_rdd_win_x"
   if [ "$_rdd_pure" = "1" ]; then
     log "prefer diagnostic thin ← pure-asm eighty-eight symbols (w1183)"
   else

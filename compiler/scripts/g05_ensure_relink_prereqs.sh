@@ -5631,6 +5631,28 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   g05_frontend_link_names_gate typeck_x.o typeck_get_field_offset_from_layout_deps \
     typeck_check_expr_impl_mega typeck_ensure_u8_type_ref typeck_find_or_alloc_ptr_type_ref \
     typeck_x_ast_check_one_func
+  # knife256 / 10.2: tip pure-asm typeck leaves the seven CTFE faces
+  # undefined. Their bodies are pasted into the Track L seed
+  # (seeds/typeck_cap_residual.from_x.c inside typeck_gen). Phase1 links
+  # typeck_x.o before g05_relink, and the product path forbids host-cc of
+  # typeck_ctfe_tu.c, so a pure-asm object with those U names cannot link.
+  # When the sentinel is not T, drop pure-asm and restore Track L.
+  # PLATFORM: SHARED.
+  if [ -f typeck_x.o ] \
+    && ! nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_fold_expr$'; then
+    echo "g05_ensure: typeck_x.o missing CTFE T; restore Track L" >&2
+    rm -f typeck_x.o typeck_x.pure_asm
+    export XLANG_MIGRATE_TRACK_L_COLD_SEED=1
+    if ! bash scripts/migrate_x_objs.sh typeck_x.o >&2; then
+      echo "g05_ensure: typeck_x.o Track L restore failed (CTFE)" >&2
+      exit 1
+    fi
+    if ! nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_fold_expr$'; then
+      echo "g05_ensure: Track L typeck_x.o still lacks typeck_fold_expr" >&2
+      exit 1
+    fi
+    echo "g05_ensure: typeck_x.o <- Track L cold seed (CTFE paste)"
+  fi
   # codegen_x.o cold path.
   # Missing object (w1634 Linux, w1812 Darwin and Windows): rebuild from
   # src/codegen/codegen.x and codegen_late.x via build_codegen_x, then
