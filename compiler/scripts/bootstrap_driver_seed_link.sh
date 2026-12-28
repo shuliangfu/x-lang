@@ -480,6 +480,41 @@ case "$(uname -s 2>/dev/null)" in
     ;;
 esac
 
+# PLATFORM: WINDOWS — labi_freestanding_list.x calls
+# xlang_win_errno_location_o_path. The body is
+# src/runtime_pipeline_abi_win_errno_o_path_thin.c, which g05 relink
+# host-cc's later. Phase1 links first and does not have that object.
+# Prepend the same thin when any seed object references the name.
+_WIN_ERRNO_PATH_C=src/runtime_pipeline_abi_win_errno_o_path_thin.c
+_WIN_ERRNO_PATH_O=build_asm/selfhost_pabi/win_errno_o_path_thin.o
+case "$(uname -s 2>/dev/null)" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    _need_epath=0
+    for _ep in $SEED_LINK_OBJS; do
+      [ -s "$_ep" ] || continue
+      if nm -u "$_ep" 2>/dev/null | awk '{print $NF}' | grep -qx 'xlang_win_errno_location_o_path'; then
+        _need_epath=1
+        break
+      fi
+    done
+    if [ "$_need_epath" = "1" ] && [ -f "$_WIN_ERRNO_PATH_C" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      if ${CC:-gcc} -c -O2 -o "$_WIN_ERRNO_PATH_O" "$_WIN_ERRNO_PATH_C" 2>/tmp/phase1_errno_path.err \
+        && nm "$_WIN_ERRNO_PATH_O" 2>/dev/null | grep -E ' T [_]?xlang_win_errno_location_o_path$'; then
+        case " $SEED_LINK_OBJS " in
+          *" $_WIN_ERRNO_PATH_O "*|*" win_errno_o_path_thin.o "*) ;;
+          *)
+            SEED_LINK_OBJS="$_WIN_ERRNO_PATH_O $SEED_LINK_OBJS"
+            note "phase1 prepended win_errno_o_path_thin.o (xlang_win_errno_location_o_path)"
+            ;;
+        esac
+      else
+        fail "phase1 errno path thin failed (see /tmp/phase1_errno_path.err)"
+      fi
+    fi
+    ;;
+esac
+
 # 10.67 FixC-follow: Cap tip Darwin phase1 pure-ld misses
 # glue_emit_assign_rhs_to_rax_elf_c / var_finish / var_store / var_try_let_elf_c
 # referenced from pipeline_struct_lit_store_match_bind_field in hybrid pabi.
