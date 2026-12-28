@@ -481,6 +481,38 @@ g05_win_egg_cfg_clear() {
   fi
 }
 
+# PE tip drops parser_asm_parse_expr_link.x at the first #[cfg] and writes
+# an empty object with exit 0. Strip the not-windows twin, then drop the
+# leftover windows cfg attrs. The temp basename stays
+# parser_asm_parse_expr_link.x so the doc anchor is not prefixed.
+# Prints the temp path. Caller removes the directory.
+# PLATFORM: WINDOWS.
+g05_pel_win_tip_src() {
+  local src="$1" dir dst raw
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/pel_win_tip.XXXXXX")" || return 1
+  dst="${dir}/parser_asm_parse_expr_link.x"
+  raw="${dir}/raw.x"
+  if ! bash scripts/ensure_host_cc_seed_o.sh strip-not-windows-cfg "$src" "$raw"; then
+    rm -rf "$dir"
+    return 1
+  fi
+  if ! grep -v '^#\[cfg' "$raw" > "$dst"; then
+    rm -rf "$dir"
+    return 1
+  fi
+  rm -f "$raw"
+  if [ ! -s "$dst" ]; then
+    rm -rf "$dir"
+    return 1
+  fi
+  if grep -q 'lo: u64, hi: u64' "$dst" || grep -q '^#\[cfg' "$dst"; then
+    echo "g05_ensure: parse expr link windows tip rewrite left a cfg twin" >&2
+    rm -rf "$dir"
+    return 1
+  fi
+  printf '%s\n' "$dst"
+}
+
 # w1535: ten by-value slice faces, the cast shim, and the marker.
 # One pure-asm emit. No -E fallback and no host cc of the seed.
 # PLATFORM: SHARED. $1 = output object. cwd is compiler/.
@@ -2216,14 +2248,25 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   elif [ -f "$_pel_x" ]; then
     # Rebuild when the .x is newer or the object lacks the strong anchor
     # (the old hybrid had W doc_anchor; the pure .x object has it as T).
+    _pel_tip=""
     if [ ! -f "$_pel_o" ] || [ "$_pel_x" -nt "$_pel_o" ] \
       || ! nm "$_pel_o" 2>/dev/null | tr -d '\r' | grep -q "T _*parser_asm_parse_expr_link_x_doc_anchor\$"; then
       rm -f "$_pel_o.tmp.o"
       _pel_ok=0
+      _pel_use="$_pel_x"
+      # Git usr/bin uname is MINGW64_NT-*, not Windows_NT.
+      # PLATFORM: WINDOWS.
+      _pel_os="$(uname -s 2>/dev/null || echo Unknown)"
+      case "$_pel_os" in
+        Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+          _pel_tip="$(g05_pel_win_tip_src "$_pel_x")" || exit 1
+          _pel_use="$_pel_tip"
+          ;;
+      esac
       if (
         export XLANG_PREFER_ASM_O=1
         unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME
-        pure_asm_x_to_o "$_pel_o.tmp.o" "$_pel_x"
+        pure_asm_x_to_o "$_pel_o.tmp.o" "$_pel_use"
       ) && [ -s "$_pel_o.tmp.o" ]; then
         _pel_nm=$(nm "$_pel_o.tmp.o" 2>/dev/null | tr -d '\r')
         if printf '%s\n' "$_pel_nm" | grep -q "T _*parse_expr_into\$" \
@@ -2236,6 +2279,10 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
         fi
       fi
       rm -f "$_pel_o.tmp.o"
+      if [ -n "${_pel_tip}" ]; then
+        rm -rf "$(dirname "${_pel_tip}")" || true
+        _pel_tip=""
+      fi
       if [ "$_pel_ok" = "1" ]; then
         echo "g05_ensure: $_pel_o ← $_pel_x (w1532 pure asm, one try, no cc)"
       else
