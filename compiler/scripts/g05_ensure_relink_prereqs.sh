@@ -878,6 +878,32 @@ g05_ternary_tramp_pure() {
     echo "g05_ensure: P4 ternary trampoline cfg-strip failed" >&2
     return 1
   fi
+  # PE tip drops a leftover #[cfg] and CG002s the struct literal in
+  # parser_parse_logor_ptr_into_c. The windows temp drops those attrs
+  # and stores the 24-byte result in a byte buffer. Other hosts keep
+  # the raw file. PLATFORM: WINDOWS.
+  if [ -n "${_g05_cfg_dir:-}" ]; then
+    _tt_nocfg="${_g05_cfg_dir}/nocfg.x"
+    if ! grep -v '^#\[cfg' "$_g05_cfg_src" > "$_tt_nocfg"; then
+      echo "g05_ensure: P4 ternary trampoline cfg-attr strip failed" >&2
+      g05_win_egg_cfg_clear
+      return 1
+    fi
+    if ! perl -0pi - "$_tt_nocfg" << 'PL'
+s/if \(arena == 0 as \*u8 \|\| lex_inout == 0 as \*u8 \|\| source == 0 as \*u8 \|\| out_ok == 0 as \*i32 \|\| out_expr_ref == 0 as \*i32\) \{\n    return 0;\n  \}\n  let res: PthinTernaryExprResult = \{\n    ok: 0,\n    expr_ref: 0,\n    next_lex: \{ pos: 0, line: 0, col: 0 \}\n  \};\n  unsafe \{\n    let p: \*PthinTernaryLex = lex_inout as \*PthinTernaryLex;\n    pthin_expr_ternary_call_logor\(arena, p, source, &res\);\n    let rp: \*i32 = &res as \*i32;\n    out_ok\[0\] = rp\[0\];\n    out_expr_ref\[0\] = rp\[1\];\n    \/\/ Opaque 16-byte cursor\. Field stores clobber out_ok \(tip CG\)\.\n    memcpy\(lex_inout, \(&res as \*u8\) \+ 8, 16\);\n  \}/if (arena == 0 as *u8) { return 0; }\n  if (lex_inout == 0 as *u8) { return 0; }\n  if (source == 0 as *u8) { return 0; }\n  if (out_ok == 0 as *i32) { return 0; }\n  if (out_expr_ref == 0 as *i32) { return 0; }\n  let raw: u8[24] = [];\n  raw[0] = 0;\n  unsafe {\n    let p: *PthinTernaryLex = lex_inout as *PthinTernaryLex;\n    let res: *PthinTernaryExprResult = &raw[0] as *PthinTernaryExprResult;\n    pthin_expr_ternary_call_logor(arena, p, source, res);\n    let rp: *i32 = &raw[0] as *i32;\n    out_ok[0] = rp[0];\n    out_expr_ref[0] = rp[1];\n    memcpy(lex_inout, &raw[8], 16);\n  }/s or die "ternary struct-lit rewrite missed\n";
+PL
+    then
+      echo "g05_ensure: P4 ternary trampoline struct-lit rewrite failed" >&2
+      g05_win_egg_cfg_clear
+      return 1
+    fi
+    if grep -q '^#\[cfg' "$_tt_nocfg" || grep -q 'next_lex: {' "$_tt_nocfg" || ! grep -q 'let raw: u8\[24\]' "$_tt_nocfg"; then
+      echo "g05_ensure: P4 ternary trampoline rewrite left a cfg or struct lit" >&2
+      g05_win_egg_cfg_clear
+      return 1
+    fi
+    mv -f "$_tt_nocfg" "$_g05_cfg_src"
+  fi
   # DIG tip_l4 Win: PE tip P012 on multi-cfg tramp; bi-first + .o-out.
   # Win bi keys -c off a .o suffix (mktemp paths without .o → BLD001 ld).
   # PLATFORM: WINDOWS.
@@ -896,7 +922,7 @@ g05_ternary_tramp_pure() {
             mv -f "$_bi_out" "$_bo" || cp -f "$_bi_out" "$_bo"
             rm -f "$_bi_out"
           fi
-          if [ -s "$_bo" ]; then
+          if [ -s "$_bo" ] && g05_obj_defines "$_bo" "pthin_expr_ternary_tramp_w1538_anchor"; then
             echo "g05_ensure: P4 ternary trampoline via $_xl (Win bi; tip P012; .o-out)" >&2
             break
           fi
