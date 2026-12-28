@@ -24,8 +24,10 @@
  * 87e06f04 is g_aw_pgo_emit_n, not valid. root_id has no Lxml;
  * aw_hostcc_root_id is defined by the reach_clear twin.
  * Linux keeps its own #else map.
- * Windows Nov 5 tip uses cookie edf5c0f6 (valid c32abd59, root eeba97b0).
- * PLATFORM: SHARED host-cc; label shape is per-OS typool.
+ * Windows tip cookie 6532c5be emits the array commons only. The scalar
+ * lets are not symbols, so this twin defines them. Nov 5 edf5c0f6
+ * names are absent and fail the product link. PLATFORM: SHARED host-cc;
+ * label shape is per-OS typool.
  */
 #if defined(__APPLE__)
 extern int64_t Lxml_47de03266bd41d3b; /* g_aw_nmods */
@@ -40,22 +42,23 @@ extern int64_t aw_hostcc_root_id;
 #define g_aw_reachable (Lxml_97c78f2f6bd41d3b)
 #define g_aw_root_id (aw_hostcc_root_id)
 #elif defined(_WIN32)
-/* Nov 5 tip reach_clear relocs, cookie edf5c0f6, movq stores.
- * nmods/nfuncs/reachable prefixes match the Dec 25 map.
- * valid is c32abd59 and root_id is eeba97b0 (.data, movabs -1).
- * 87e06f04 and c22abbc6 are not in this object. Do not change the
+/* The live asm_wpo_thin.o (cookie 6532c5be) has array commons and no
+ * scalar Lxml for nmods, nfuncs, valid, or root_id. Externs to the
+ * Nov 5 edf5c0f6 names are undefined at the product link. These slots
+ * stay in this twin. nfuncs remains 0, so reach is not published and
+ * g_aw_valid stays 0; should_emit keeps functions. Do not change the
  * Linux #else map. PLATFORM: WINDOWS. */
-extern int64_t Lxml_47de0326edf5c0f6; /* g_aw_nmods */
-extern int64_t Lxml_5f00fba9edf5c0f6; /* g_aw_nfuncs */
-extern int64_t Lxml_c32abd59edf5c0f6; /* g_aw_valid */
-extern uint8_t Lxml_97c78f2fedf5c0f6[]; /* g_aw_reachable, 4096 start */
-extern int64_t Lxml_eeba97b0edf5c0f6; /* g_aw_root_id */
+static int64_t g_aw_nmods_win;
+static int64_t g_aw_nfuncs_win;
+static int64_t g_aw_valid_win;
+static uint8_t g_aw_reachable_win[4096];
+static int64_t g_aw_root_id_win = -1;
 
-#define g_aw_nmods (Lxml_47de0326edf5c0f6)
-#define g_aw_nfuncs (Lxml_5f00fba9edf5c0f6)
-#define g_aw_valid_slot (Lxml_c32abd59edf5c0f6)
-#define g_aw_reachable (Lxml_97c78f2fedf5c0f6)
-#define g_aw_root_id (Lxml_eeba97b0edf5c0f6)
+#define g_aw_nmods (g_aw_nmods_win)
+#define g_aw_nfuncs (g_aw_nfuncs_win)
+#define g_aw_valid_slot (g_aw_valid_win)
+#define g_aw_reachable (g_aw_reachable_win)
+#define g_aw_root_id (g_aw_root_id_win)
 #else
 extern int32_t Lxml_47de03266bd41d3b; /* g_aw_nmods */
 extern int32_t Lxml_5f00fba96bd41d3b; /* g_aw_nfuncs */
