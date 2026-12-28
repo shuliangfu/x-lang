@@ -288,6 +288,263 @@ for n in sorted(ONES):
 print("parts", len(os.listdir(parts_dir)))
 PY
 
+# PE tip CG002s a struct literal, so the windows parts store those
+# results in zeroed byte buffers. The committed tramp .x stays. The
+# field-value face is the stub file and is not rewritten here.
+# PLATFORM: WINDOWS.
+python3 - "$_parts_dir" <<'PY'
+import os, sys
+parts = sys.argv[1]
+files = []
+for name in sorted(os.listdir(parts)):
+    if not name.endswith(".x"):
+        continue
+    path = os.path.join(parts, name)
+    with open(path, encoding="utf-8") as f:
+        files.append([name, path, f.read()])
+
+def sub_one(label, old, new):
+    n = 0
+    for row in files:
+        c = row[2].count(old)
+        if c:
+            row[2] = row[2].replace(old, new)
+            n += c
+    if n != 1:
+        sys.stderr.write(
+            "g05_primary_tramp_win_build: struct-lit rewrite %s count %d\n" % (label, n)
+        )
+        sys.exit(1)
+
+NULL5_RET0 = (
+    "  if (arena == 0 as *u8 || lex_inout == 0 as *u8 || source == 0 as *u8 || out_ok == 0 as *i32 || out_expr_ref == 0 as *i32) {\n"
+    "    return 0;\n"
+    "  }\n"
+)
+NULL5_RET0_NEW = (
+    "  if (arena == 0 as *u8) { return 0; }\n"
+    "  if (lex_inout == 0 as *u8) { return 0; }\n"
+    "  if (source == 0 as *u8) { return 0; }\n"
+    "  if (out_ok == 0 as *i32) { return 0; }\n"
+    "  if (out_expr_ref == 0 as *i32) { return 0; }\n"
+)
+NULL5_RET = (
+    "  if (arena == 0 as *u8 || lex_inout == 0 as *u8 || source == 0 as *u8 || out_ok == 0 as *i32 || out_expr_ref == 0 as *i32) {\n"
+    "    return;\n"
+    "  }\n"
+)
+NULL5_RET_NEW = (
+    "  if (arena == 0 as *u8) { return; }\n"
+    "  if (lex_inout == 0 as *u8) { return; }\n"
+    "  if (source == 0 as *u8) { return; }\n"
+    "  if (out_ok == 0 as *i32) { return; }\n"
+    "  if (out_expr_ref == 0 as *i32) { return; }\n"
+)
+RES_LIT = "  let res: PthinPrimaryExprResult = { ok: 0, expr_ref: 0, next_lex: { pos: 0, line: 0, col: 0 } };\n"
+RES_RAW = "  let raw: u8[24] = [];\n  raw[0] = 0;\n"
+RES_PTR = "    let res: *PthinPrimaryExprResult = &raw[0] as *PthinPrimaryExprResult;\n"
+
+sub_one(
+    "parse_expr",
+    NULL5_RET0
+    + RES_LIT
+    + "  unsafe {\n"
+    + "    pthin_primary_call_parse_expr(arena, lex_inout as *PthinPrimaryLex, source, &res);\n"
+    + "    pthin_primary_write_back(&res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+    NULL5_RET0_NEW
+    + RES_RAW
+    + "  unsafe {\n"
+    + RES_PTR
+    + "    pthin_primary_call_parse_expr(arena, lex_inout as *PthinPrimaryLex, source, res);\n"
+    + "    pthin_primary_write_back(res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+)
+sub_one(
+    "finish_ptr",
+    NULL5_RET
+    + RES_LIT
+    + "  unsafe {\n"
+    + "    pthin_primary_call_finish(arena, lit_ref, lex_inout as *PthinPrimaryLex, source, &res);\n"
+    + "    pthin_primary_write_back(&res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n",
+    NULL5_RET_NEW
+    + RES_RAW
+    + "  unsafe {\n"
+    + RES_PTR
+    + "    pthin_primary_call_finish(arena, lit_ref, lex_inout as *PthinPrimaryLex, source, res);\n"
+    + "    pthin_primary_write_back(res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n",
+)
+sub_one(
+    "match",
+    NULL5_RET0
+    + RES_LIT
+    + "  unsafe {\n"
+    + "    pthin_primary_call_match(arena, lex_inout as *PthinPrimaryLex, source, &res);\n"
+    + "    pthin_primary_write_back(&res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+    NULL5_RET0_NEW
+    + RES_RAW
+    + "  unsafe {\n"
+    + RES_PTR
+    + "    pthin_primary_call_match(arena, lex_inout as *PthinPrimaryLex, source, res);\n"
+    + "    pthin_primary_write_back(res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+)
+sub_one(
+    "simd",
+    NULL5_RET0
+    + RES_LIT
+    + "  let r0: PthinPrimaryLexResult = {\n"
+    + "    next_lex: { pos: 0, line: 0, col: 0 },\n"
+    + "    tok: { kind: 0, line: 0, col: 0, int_val: 0, float_val: 0.0, ident: 0 as *u8, ident_len: 0 },\n"
+    + "    token_start: 0\n"
+    + "  };\n"
+    + "  let cur: u8[16] = [];\n"
+    + "  cur[0] = 0;\n"
+    + "  unsafe {\n"
+    + "    memcpy(&cur[0], lex_inout, 16);\n"
+    + "    pthin_primary_call_lex_next(&r0, &cur[0] as *PthinPrimaryLex, source);\n"
+    + "    pthin_primary_call_simd(arena, &r0, source, &res);\n"
+    + "    pthin_primary_write_back(&res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+    NULL5_RET0_NEW
+    + RES_RAW
+    + "  let raw0: u8[72] = [];\n"
+    + "  raw0[0] = 0;\n"
+    + "  let cur: u8[16] = [];\n"
+    + "  cur[0] = 0;\n"
+    + "  unsafe {\n"
+    + RES_PTR
+    + "    let r0: *PthinPrimaryLexResult = &raw0[0] as *PthinPrimaryLexResult;\n"
+    + "    memcpy(&cur[0], lex_inout, 16);\n"
+    + "    pthin_primary_call_lex_next(r0, &cur[0] as *PthinPrimaryLex, source);\n"
+    + "    pthin_primary_call_simd(arena, r0, source, res);\n"
+    + "    pthin_primary_write_back(res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n"
+    + "  return 1;\n",
+)
+sub_one(
+    "fields",
+    NULL5_RET
+    + RES_LIT
+    + "  let cur: u8[16] = [];\n"
+    + "  cur[0] = 0;\n"
+    + "  let ok: i32 = 0;\n"
+    + "  let refv: i32 = 0;\n"
+    + "  unsafe {\n"
+    + "    if (lit_ref != 0) {\n"
+    + "      memcpy(&cur[0], lex_inout, 16);\n"
+    + "      let rc: i32 = parser_asm_parse_struct_lit_fields_x_into_c(arena, lit_ref, &cur[0], source, &ok, &refv);\n"
+    + "      if (rc != 0 && ok != 0) {\n"
+    + "        res.ok = 1;\n"
+    + "        res.expr_ref = refv;\n"
+    + "        let rp: *u8 = &res as *u8;\n"
+    + "        memcpy(rp + 8, &cur[0], 16);\n"
+    + "      }\n"
+    + "    }\n"
+    + "    pthin_primary_write_back(&res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n",
+    NULL5_RET_NEW
+    + RES_RAW
+    + "  let cur: u8[16] = [];\n"
+    + "  cur[0] = 0;\n"
+    + "  let ok: i32 = 0;\n"
+    + "  let refv: i32 = 0;\n"
+    + "  unsafe {\n"
+    + RES_PTR
+    + "    let ri: *i32 = res as *i32;\n"
+    + "    if (lit_ref != 0) {\n"
+    + "      memcpy(&cur[0], lex_inout, 16);\n"
+    + "      let rc: i32 = parser_asm_parse_struct_lit_fields_x_into_c(arena, lit_ref, &cur[0], source, &ok, &refv);\n"
+    + "      if (rc != 0) {\n"
+    + "        if (ok != 0) {\n"
+    + "          ri[0] = 1;\n"
+    + "          ri[1] = refv;\n"
+    + "          let rp: *u8 = res as *u8;\n"
+    + "          memcpy(rp + 8, &cur[0], 16);\n"
+    + "        }\n"
+    + "      }\n"
+    + "    }\n"
+    + "    pthin_primary_write_back(res, lex_inout, out_ok, out_expr_ref);\n"
+    + "  }\n",
+)
+sub_one(
+    "type_ref",
+    "  if (arena == 0 as *u8 || lex_inout == 0 as *u8 || source == 0 as *u8) {\n"
+    "    return 0;\n"
+    "  }\n"
+    "  let cur: u8[16] = [];\n"
+    "  cur[0] = 0;\n"
+    "  let after: PthinPrimaryLex = { pos: 0, line: 0, col: 0 };\n"
+    "  let tr: i32 = 0;\n"
+    "  unsafe {\n"
+    "    memcpy(&cur[0], lex_inout, 16);\n"
+    "    tr = pthin_primary_call_type_ref(arena, &cur[0] as *PthinPrimaryLex, source, &after);\n"
+    "    memcpy(lex_inout, &after as *u8, 16);\n"
+    "  }\n"
+    "  return tr;\n",
+    "  if (arena == 0 as *u8) { return 0; }\n"
+    "  if (lex_inout == 0 as *u8) { return 0; }\n"
+    "  if (source == 0 as *u8) { return 0; }\n"
+    "  let cur: u8[16] = [];\n"
+    "  cur[0] = 0;\n"
+    "  let raw_after: u8[16] = [];\n"
+    "  raw_after[0] = 0;\n"
+    "  let tr: i32 = 0;\n"
+    "  unsafe {\n"
+    "    let after: *PthinPrimaryLex = &raw_after[0] as *PthinPrimaryLex;\n"
+    "    memcpy(&cur[0], lex_inout, 16);\n"
+    "    tr = pthin_primary_call_type_ref(arena, &cur[0] as *PthinPrimaryLex, source, after);\n"
+    "    memcpy(lex_inout, after as *u8, 16);\n"
+    "  }\n"
+    "  return tr;\n",
+)
+sub_one(
+    "skip_angle",
+    "  if (lex_inout == 0 as *u8 || source == 0 as *u8 || out_count == 0 as *i32) {\n"
+    "    return;\n"
+    "  }\n"
+    "  let cur: u8[16] = [];\n"
+    "  cur[0] = 0;\n"
+    "  let after: PthinPrimaryLex = { pos: 0, line: 0, col: 0 };\n"
+    "  unsafe {\n"
+    "    out_count[0] = 0;\n"
+    "    memcpy(&cur[0], lex_inout, 16);\n"
+    "    pthin_primary_call_skip_angle(&after, out_count, &cur[0] as *PthinPrimaryLex, source);\n"
+    "    memcpy(lex_inout, &after as *u8, 16);\n"
+    "  }\n",
+    "  if (lex_inout == 0 as *u8) { return; }\n"
+    "  if (source == 0 as *u8) { return; }\n"
+    "  if (out_count == 0 as *i32) { return; }\n"
+    "  let cur: u8[16] = [];\n"
+    "  cur[0] = 0;\n"
+    "  let raw_after: u8[16] = [];\n"
+    "  raw_after[0] = 0;\n"
+    "  unsafe {\n"
+    "    let after: *PthinPrimaryLex = &raw_after[0] as *PthinPrimaryLex;\n"
+    "    out_count[0] = 0;\n"
+    "    memcpy(&cur[0], lex_inout, 16);\n"
+    "    pthin_primary_call_skip_angle(after, out_count, &cur[0] as *PthinPrimaryLex, source);\n"
+    "    memcpy(lex_inout, after as *u8, 16);\n"
+    "  }\n",
+)
+
+for name, path, text in files:
+    if "next_lex: {" in text or "let after: PthinPrimaryLex = {" in text or "let res: PthinPrimaryExprResult = {" in text:
+        sys.stderr.write("g05_primary_tramp_win_build: struct lit remains in %s\n" % name)
+        sys.exit(1)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+print("struct-lit rewrite ok")
+PY
+
 # Nov 5 tip prefixes a non-export helper with the TU filename
 # (calls_pthin_primary_call_match). Other TUs call the bare name, so
 # phase1 ld reports U. Redefine back to the source name. Exports already
@@ -303,10 +560,13 @@ _unprefix_helpers() {
 }
 
 bi_one() {
-  local src="$1" obj="$2"
+  local src="$1" obj="$2" log
+  echo "g05_primary_tramp_win_build: compile $(basename "$src")" >&2
   rm -f "$obj"
-  if ! "$_xl" -backend asm -c "$src" -o "$obj" >/dev/null 2>&1 || [ ! -s "$obj" ]; then
+  log="${_workdir}/bi.log"
+  if ! "$_xl" -backend asm -c "$src" -o "$obj" >"$log" 2>&1 || [ ! -s "$obj" ]; then
     echo "g05_primary_tramp_win_build: bi failed $(basename "$src")" >&2
+    tail -n 40 "$log" >&2 || true
     return 1
   fi
   # localize bi per-TU Lxml_* so ld -r can merge
