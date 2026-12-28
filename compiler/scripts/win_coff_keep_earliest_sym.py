@@ -200,8 +200,10 @@ def undefine_externals(path: Path, names: list[str]) -> int:
     Value and section become 0. Storage class stays EXTERNAL, and the
     aux count stays put so relocation symbol indexes do not move.
     Same-file relocs then resolve to whatever other object still defines
-    the name. Returns how many definitions were cleared. Does not write
-    the file unless every requested name was found exactly once.
+    the name. A name with no definition is skipped: the other object
+    already owns it. More than one definition is an error and the file
+    is left unchanged. Returns how many definitions were cleared, or -1
+    when any name was defined more than once.
     """
     loaded = _load_coff(path)
     if loaded is None:
@@ -224,16 +226,22 @@ def undefine_externals(path: Path, names: list[str]) -> int:
                 file=sys.stderr,
             )
         i += 1 + naux
-    missing = [name for name, n in seen.items() if n != 1]
-    if missing:
+    multi = [name for name, n in seen.items() if n > 1]
+    if multi:
         print(
             f"win_coff_keep_earliest_sym: undefine expected one def each, "
-            f"bad={missing}",
+            f"bad={multi}",
             file=sys.stderr,
         )
-        return 0
+        return -1
+    absent = [name for name, n in seen.items() if n == 0]
+    if absent:
+        print(
+            f"win_coff_keep_earliest_sym: undefine skipped absent {absent}",
+            file=sys.stderr,
+        )
     path.write_bytes(data)
-    return len(want)
+    return sum(seen.values())
 
 
 def main() -> int:
@@ -256,7 +264,7 @@ def main() -> int:
             print(f"win_coff_keep_earliest_sym: missing {path}", file=sys.stderr)
             return 1
         n = undefine_externals(path, args[2:])
-        if n != len(args[2:]):
+        if n < 0:
             return 1
         print(f"win_coff_keep_earliest_sym: undefined={n}", file=sys.stderr)
         return 0
