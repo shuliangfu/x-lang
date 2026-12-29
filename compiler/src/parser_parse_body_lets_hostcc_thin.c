@@ -513,9 +513,20 @@ int parser_parse_body_lets_into(void *arena, Lexer lex, SliceU8 *source, OneFunc
        * parse_expr. The int-only loop returned 0 on TOKEN_AS (128) and
        * the driver reported P001 no functions for
        * tests/typeck/postfix_array_slice_type.x.
+       * A following infix (`+`, `==`, `as`, `.`) is one expression.
+       * Stopping at `]` and then requiring `;` soft-dropped the
+       * function (num_funcs=0, CG002) for `[1,2,3,4] + [10,20,30,40]`.
+       * That shape reparses from `[` through parse_expr, same as the
+       * int-lit continue path. Bare `= [1, 2];` stays on this walk.
        * PLATFORM: WINDOWS Soft Cap.
        */
+      size_t arr_start = r.token_start;
+      int32_t arr_line = r.tok.line;
+      int32_t arr_col = r.tok.col;
       int32_t arr_ref;
+      if (arr_start == 0) {
+        arr_start = lex.pos;
+      }
       parser_lex_from_result_ptr_into(&lex, &r);
       lexer_next_into(&r, lex, source);
       arr_ref = ast_ast_arena_expr_alloc(arena);
@@ -604,11 +615,23 @@ int parser_parse_body_lets_into(void *arena, Lexer lex, SliceU8 *source, OneFunc
           }
         }
       }
-      let_init_ref = arr_ref;
-      let_init_val = 0;
-      softcap_body_lets_dig("arr_lit", arr_ref, 0);
       parser_lex_from_result_ptr_into(&lex, &r);
       lexer_next_into(&r, lex, source);
+      if (body_lets_lit_continues(r.tok.kind)) {
+        if (body_lets_parse_expr_init(arena, source, &expr_tmp, &lex, &r, arr_start, arr_line,
+                                      arr_col, &let_init_ref) == 0) {
+          lex_out->pos = lex.pos;
+          lex_out->line = lex.line;
+          lex_out->col = lex.col;
+          return 0;
+        }
+        let_init_val = 0;
+        softcap_body_lets_dig("arr_expr", let_init_ref, 0);
+      } else {
+        let_init_ref = arr_ref;
+        let_init_val = 0;
+        softcap_body_lets_dig("arr_lit", arr_ref, 0);
+      }
     } else if (r.tok.kind == 75 || r.tok.kind == 76) {
       /*
        * Bool literal init. TOKEN_TRUE is 75 and TOKEN_FALSE is 76.
