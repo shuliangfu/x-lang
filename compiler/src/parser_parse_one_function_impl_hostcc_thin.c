@@ -72,6 +72,7 @@ extern void parser_lex_from_next_into(Lexer *out_lex, LexerResult r);
 extern void parser_lex_from_result_ptr_into(Lexer *out_lex, LexerResult *r);
 extern Lexer parser_lex_at_token_from_result(LexerResult r);
 extern void parser_set_onefunc_fail(void *out, Lexer next_lex);
+extern void parser_sig_type_hard_set_c(int32_t on);
 extern uint8_t *parser_onefunc_result_pool_ptr(void *res);
 extern void ast_pool_onefunc_reset(uint8_t *out);
 extern void parser_copy_onefunc_into(void *dst, void *src);
@@ -190,6 +191,22 @@ enum {
  */
 static void softcap_set_func_return_type_ref(void *out, int32_t ty) {
   *(int32_t *)((uint8_t *)out + OF_FUNC_RET_TY) = ty;
+}
+
+/**
+ * Reject this function so parse_into_buf does not build it again.
+ * ok=false alone makes the buf caller retry via parse_one_function_buf_into.
+ * That retry commits a function and codegen reports CG002, which
+ * run-parser.sh does not accept. The sig-type sticky skips the retry and
+ * parse_into_buf returns -2, so the driver reports P001.
+ * The i32 store is OneFuncResult.ok (next_lex starts at offset 8).
+ * PLATFORM: WINDOWS Soft Cap.
+ */
+static void softcap_onefn_reject(void *out, Lexer lex_cur) {
+  *(int32_t *)((uint8_t *)out + OF_OK) = 0;
+  parser_sig_type_hard_set_c(1);
+  parser_set_onefunc_fail(out, lex_cur);
+  *(int32_t *)((uint8_t *)out + OF_OK) = 0;
 }
 
 /**
@@ -378,7 +395,7 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
   /* Soft Cap body_lets (already tip-landed). */
   if (!parser_parse_body_lets_into(arena, lex_cur, source, out, &lex_cur)) {
     softcap_onefn_dig("body_lets_fail", 0, 0);
-    parser_set_onefunc_fail(out, lex_cur);
+    softcap_onefn_reject(out, lex_cur);
     return 1; /* handled fail — do not tip-retry */
   }
   pool = parser_onefunc_result_pool_ptr(out);
@@ -412,7 +429,7 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
     lexer_next_into(&if_r, if_lex, source);
     if (if_r.tok.kind == 84 || if_r.tok.kind == 85 || if_r.tok.kind == 95 || if_r.tok.kind == 0) {
       softcap_onefn_dig("if_no_cond", if_r.tok.kind, 0);
-      parser_set_onefunc_fail(out, lex_cur);
+      softcap_onefn_reject(out, lex_cur);
       return 1;
     }
     softcap_onefn_dig("if_tip", if_r.tok.kind, 0);
@@ -430,7 +447,7 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
     /* INT lit return */
     ret_ref = ast_ast_arena_expr_alloc(arena);
     if (ret_ref == 0) {
-      parser_set_onefunc_fail(out, lex_cur);
+      softcap_onefn_reject(out, lex_cur);
       return 1;
     }
     pipeline_expr_set_common_zeros_c(arena, ret_ref);
@@ -450,7 +467,7 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
     parser_parse_expr_into(arena, expr_lex, source, &expr);
     if (expr.ok == 0) {
       softcap_onefn_dig("ret_expr_fail", 0, 0);
-      parser_set_onefunc_fail(out, lex_cur);
+      softcap_onefn_reject(out, lex_cur);
       return 1;
     }
     ret_ref = expr.expr_ref;
@@ -474,7 +491,7 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
    */
   if (r.tok.kind == 80) {
     softcap_onefn_dig("asi_int", r.tok.kind, 0);
-    parser_set_onefunc_fail(out, lex_cur);
+    softcap_onefn_reject(out, lex_cur);
     return 1;
   }
   /* TOKEN_RBRACE=85 */
