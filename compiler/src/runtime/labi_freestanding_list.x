@@ -2571,8 +2571,11 @@ export function labi_win_ld_append_head(bufs: *u8, cap: i32, argv: **u8, la: *i3
   // PLATFORM: WINDOWS — console want-exe (else crtexewin → U WinMain despite T main).
   labi_win_ld_push(argv, la, max_la, "--subsystem");
   labi_win_ld_push(argv, la, max_la, "console");
+  // PLATFORM: WINDOWS — crt2.o mainCRTStartup calls main, then ExitProcess
+  // with that status. -e main skips it: the loader sees a raw ret, and some
+  // launches report exit 0 (while/struct gates flake on a byte-identical exe).
   labi_win_ld_push(argv, la, max_la, "-e");
-  labi_win_ld_push(argv, la, max_la, "main");
+  labi_win_ld_push(argv, la, max_la, "mainCRTStartup");
   // PLATFORM: WINDOWS — duplicate T inside unicode.o (mod_0/mod_1 ld -r);
   // bare MinGW ld needs the same allow-multiple as historical WIN_LDFLAGS.
   labi_win_ld_push(argv, la, max_la, "--allow-multiple-definition");
