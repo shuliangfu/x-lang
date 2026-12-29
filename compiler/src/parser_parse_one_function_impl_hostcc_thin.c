@@ -397,6 +397,27 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
   }
 
   lexer_next_into(&r, lex_cur, source);
+  /*
+   * `if {` has no condition. The tip seed still builds a function and
+   * codegen reports CG002, which run-parser.sh does not accept.
+   * `if (` and `if <expr>` stay on the tip.
+   * TOKEN_IF=4, TOKEN_LPAREN=82, TOKEN_LBRACE=84, TOKEN_RBRACE=85,
+   * TOKEN_SEMICOLON=95.
+   * PLATFORM: WINDOWS Soft Cap.
+   */
+  if (r.tok.kind == 4) {
+    LexerResult if_r;
+    Lexer if_lex;
+    parser_lex_from_next_into(&if_lex, r);
+    lexer_next_into(&if_r, if_lex, source);
+    if (if_r.tok.kind == 84 || if_r.tok.kind == 85 || if_r.tok.kind == 95 || if_r.tok.kind == 0) {
+      softcap_onefn_dig("if_no_cond", if_r.tok.kind, 0);
+      parser_set_onefunc_fail(out, lex_cur);
+      return 1;
+    }
+    softcap_onefn_dig("if_tip", if_r.tok.kind, 0);
+    return 0;
+  }
   /* TOKEN_RETURN=11 */
   if (r.tok.kind != 11) {
     softcap_onefn_dig("no_return", r.tok.kind, 0);
@@ -443,6 +464,18 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
   if (r.tok.kind == 95) {
     parser_lex_from_next_into(&lex_cur, r);
     lexer_next_into(&r, lex_cur, source);
+  }
+  /*
+   * `return 0 1` — the second INT cannot continue the literal and is
+   * not an ASI stmt head. Falling through to the tip seed codegens
+   * CG002. Operators (`return 0 + 1`) and a following stmt head still
+   * go to the tip. TOKEN_INT=80.
+   * PLATFORM: WINDOWS Soft Cap.
+   */
+  if (r.tok.kind == 80) {
+    softcap_onefn_dig("asi_int", r.tok.kind, 0);
+    parser_set_onefunc_fail(out, lex_cur);
+    return 1;
   }
   /* TOKEN_RBRACE=85 */
   if (r.tok.kind != 85) {
