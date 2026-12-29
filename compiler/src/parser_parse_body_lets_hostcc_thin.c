@@ -15,7 +15,8 @@
  *
  * PLATFORM: WINDOWS host-cc Soft Cap; SHARED contract vs parser.x /
  * parser_gen parse_body_lets_into (subset sufficient for DIG probe;
- * complex bracket/if/match inits fall through to fail like tip soft-drop).
+ * match inits still fall through to fail like a tip soft-drop).
+ * TOKEN_IF (4) let/const inits call parser_parse_if_expr_into (EXPR_IF).
  * TOKEN_FLOAT (81) uses the same thin EXPR_FLOAT_LIT writers as TOKEN_INT.
  * TOKEN_TRUE (75) and TOKEN_FALSE (76) use EXPR_BOOL_LIT (ordinal 2).
  * Do not call tip parser_alloc_float_lit (sub $0x9c0).
@@ -106,6 +107,8 @@ extern Lexer parser_lex_at_token_from_result(LexerResult r);
 extern void parser_lexer_copy_into(Lexer *out_lex, Lexer src_lex);
 extern void parser_parse_expr_result_reset(ParseExprResult *out_res, Lexer next_lex);
 extern void parser_parse_expr_into(void *arena, Lexer lex, SliceU8 *source, ParseExprResult *out);
+extern void parser_parse_if_expr_into(void *arena, Lexer lex_at_if, SliceU8 *source, int32_t type_ref,
+                                     ParseExprResult *out);
 extern void parser_lexer_copy_from_parse_expr_result_into(Lexer *out_lex, ParseExprResult *res);
 extern void parser_rewind_lex_for_following_stmt_into(Lexer *out_lex, Lexer lex_in, LexerResult r);
 extern int32_t parser_parse_type_ref_for_arena_into(void *arena, Lexer lex, SliceU8 *source, Lexer *out_lex);
@@ -470,6 +473,33 @@ int parser_parse_body_lets_into(void *arena, Lexer lex, SliceU8 *source, OneFunc
         return 0;
       }
       let_init_ref = expr_tmp.expr_ref;
+      parser_lexer_copy_from_parse_expr_result_into(&lex, &expr_tmp);
+      lexer_next_into(&r, lex, source);
+      parser_rewind_lex_for_following_stmt_into(&lex, lex, r);
+    } else if (r.tok.kind == 4) {
+      /*
+       * if-expr initializer. TOKEN_IF is 4.
+       * `let x: i32 = if (false) { 1 } else { 2 }`.
+       * Seed parser.x calls parse_if_expr_into, which builds EXPR_IF.
+       * parse_expr does not own this shape. Returning 0 here made the
+       * one-function thin call the tip, and asm codegen reported CG002
+       * on tests/if-expr/with_else.x. `return if` never enters body lets.
+       * PLATFORM: WINDOWS Soft Cap.
+       */
+      Lexer if_lex;
+      if_lex = parser_lex_at_token_from_result(r);
+      parser_parse_expr_result_reset(&expr_tmp, if_lex);
+      parser_parse_if_expr_into(arena, if_lex, source, let_ty_ref, &expr_tmp);
+      if (expr_tmp.ok == 0 || expr_tmp.expr_ref == 0) {
+        softcap_body_lets_dig("if_fail", expr_tmp.ok, expr_tmp.expr_ref);
+        lex_out->pos = lex.pos;
+        lex_out->line = lex.line;
+        lex_out->col = lex.col;
+        return 0;
+      }
+      let_init_ref = expr_tmp.expr_ref;
+      let_init_val = 0;
+      softcap_body_lets_dig("if_expr", let_init_ref, let_ty_ref);
       parser_lexer_copy_from_parse_expr_result_into(&lex, &expr_tmp);
       lexer_next_into(&r, lex, source);
       parser_rewind_lex_for_following_stmt_into(&lex, lex, r);
