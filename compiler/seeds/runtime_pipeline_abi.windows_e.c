@@ -29019,6 +29019,23 @@ int32_t glue_emit_index_eff_addr_base_elf_c(uint8_t * arena, uint8_t * elf_ctx, 
     (void)((rc = glue_index_deref_ptr_field_slot_rax_elf_c(arena, elf_ctx, base_ref, ta)));
     ((rc !=0) ? ({   return -1;
  }) : 0);
+    /* PTR field (slice.data is *T): the load above is the element pointer.
+     * The fall-through deref below would load through that pointer again,
+     * so s.data[i] reads *(data) + i. The .x peeled_ptr path returns here.
+     * PLATFORM: WINDOWS egg. TypeKind PTR = 9. */
+    {
+      int32_t peeled_ftr = 0;
+      int32_t peeled_fk = 0;
+      uint8_t * peeled_mod = 0;
+      (void)((peeled_mod = pipeline_asm_emit_ctx_module_get()));
+      (void)((peeled_ftr = glue_field_access_field_type_ref_c(arena, peeled_mod, base_ref)));
+      if ((peeled_ftr > 0)) {
+        (void)((peeled_fk = pipeline_type_kind_ord_at(arena, peeled_ftr)));
+        if ((peeled_fk == 9)) {
+          return 0;
+        }
+      }
+    }
   } else {
     ((base_ko ==3) ? ({   (void)((vlen = pipeline_expr_var_name_len(arena, base_ref)));
   if (((vlen <=0) || (vlen > 255))) {
