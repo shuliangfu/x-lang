@@ -30,7 +30,7 @@ die() {
 nolibc_pick_xlang() {
   local cand abs
   if [ -n "${XLANG:-}" ]; then
-    case "$XLANG" in /*) abs="$XLANG" ;; *) abs="$(pwd)/$XLANG" ;; esac
+    case "$XLANG" in /*|[A-Za-z]:/*|[A-Za-z]:\*) abs="$XLANG" ;; *) abs="$(pwd)/$XLANG" ;; esac
     if [ -x "$abs" ]; then echo "$abs"; return 0; fi
   fi
   for cand in ./compiler/xlang_asm ./compiler/xlang ./compiler/xlang-c; do

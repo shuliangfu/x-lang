@@ -94,7 +94,7 @@ resolve_shu() {
   root=$(pwd)
   if [ -n "${XLANG:-}" ]; then
     case "$XLANG" in
-      /*) abs="$XLANG" ;;
+      /*|[A-Za-z]:/*|[A-Za-z]:\*) abs="$XLANG" ;;
       *) abs="$root/$XLANG" ;;
     esac
     if dod_native_exe "$abs"; then

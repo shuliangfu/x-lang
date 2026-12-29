@@ -47,7 +47,7 @@ fi
 
 if [ -n "${XLANG:-}" ]; then
   case "$XLANG" in
-    /*) abs="$XLANG" ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\*) abs="$XLANG" ;;
     *) abs="$(pwd)/$XLANG" ;;
   esac
   dod_native_exe "$abs" || die "XLANG=$XLANG is not a native exe (refuse soft SKIP→OK)"
