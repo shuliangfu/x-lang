@@ -17,6 +17,7 @@ export extern function typeck_layout_metrics_al_slot_depth(depth: i32): *i32;
 export extern function pipeline_type_kind_ord_at(a: *u8, type_ref: i32): i32;
 export extern function pipeline_type_elem_ref_at(a: *u8, type_ref: i32): i32;
 export extern function pipeline_arena_type_ptr(a: *u8, type_ref: i32): *u8;
+export extern function pipeline_type_named_name_into(arena: *u8, type_ref: i32, out: *u8): i32;
 export extern function pipeline_arena_num_types(a: *u8): i32;
 export extern function asm_local_slot_bytes(arena: *u8, type_ref: i32): i32;
 export extern function asm_ctx_local_find_offset(ctx: *u8, name: *u8, name_len: i32): i32;
@@ -433,7 +434,10 @@ export function asm_type_is_simd_vector(arena: *u8, type_ref: i32): i32 {
 /**
  * True if NAMED type spelling is a known SIMD vector name.
  * Kind 13 is already a vector and returns 1 before the name list.
- * Cap 4.2.8 Type LE: kind at byte 0, name[256] at byte 4, name_len at byte 260.
+ * Name bytes sit at byte 4. name_len is 132 on the Windows leftover
+ * slot and 260 after the Cap 4.2.8 widen. pipeline_type_named_name_into
+ * reads 132, then 260 when that word is 0. A hardcoded 260 sees 0 on
+ * Windows, so a named i32x4 let is stored as a pointer.
  * A 6-byte f32x16 name is the same class as i32x16 and u32x16.
  * glue_vector_type_lanes_esz_c returns -1 when this function returns 0,
  * and glue_type_size_simple then reports 4. The call is not sret:
@@ -456,20 +460,17 @@ export function asm_type_is_simd_vector_spelling(arena: *u8, type_ref: i32): i32
     if (asm_type_is_simd_vector(arena, type_ref) != 0) {
       return 1;
     }
-    let t: *u8 = pipeline_arena_type_ptr(arena, type_ref);
-    if (t == (0 as *u8)) {
-      return 0;
-    }
-    let kind: i32 = 0;
+    let nameb: u8[256] = [];
     let nlen: i32 = 0;
+    let kind: i32 = 0;
     unsafe {
-      kind = *((t + 0) as *i32);
-      nlen = *((t + 260) as *i32);
+      nlen = pipeline_type_named_name_into(arena, type_ref, &nameb[0]);
+      kind = pipeline_type_kind_ord_at(arena, type_ref);
     }
     if (kind != 8 || nlen <= 0) {
       return 0;
     }
-    let name: *u8 = t + 4;
+    let name: *u8 = &nameb[0];
     if (nlen == 5 && w321_bytes_eq(name, "i32x4", 5) != 0) { return 1; }
     if (nlen == 5 && w321_bytes_eq(name, "i32x8", 5) != 0) { return 1; }
     if (nlen == 6 && w321_bytes_eq(name, "i32x16", 6) != 0) { return 1; }
