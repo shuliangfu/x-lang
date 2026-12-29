@@ -43,30 +43,10 @@ import token;
  * PLATFORM: SHARED — pin egg emits this module. The installed compiler
  * still fails earlier, on a function that returns Lexer by value.
  */
-// PLATFORM: SHARED — whole token is written through t. Kind is set only in the literal.
-function lexer_tok_with_kind(t: *Token, k: TokenKind): void {
-  if (t == 0) { return; }
-  // Win tip PE: field assign `t.col = …` typecks as i32 not void (XT001).
-  let line0: i32 = t.line;
-  let col0: i32 = t.col;
-  let iv: i64 = t.int_val;
-  let fv: f64 = t.float_val;
-  let id: *u8 = t.ident;
-  let il: i32 = t.ident_len;
-  let nxt: Token = {
-    kind: k,
-    line: line0,
-    col: col0,
-    int_val: iv,
-    float_val: fv,
-    ident: id,
-    ident_len: il
-  };
-  unsafe {
-    memcpy((t as *u8), (&nxt as *u8), (48 as usize));
-  }
-}
-
+// Structs and memcpy must be declared before the first function.
+// The product compiler rejects a later memcpy (XT001 check_block) when
+// lexer_tok_with_kind is typechecked before these declarations.
+// PLATFORM: SHARED. WINDOWS is where that order failed.
 export extern function cfg_eval_expr_c(start: *u8, len: i32): i32;
 
 
@@ -104,6 +84,30 @@ export extern "C" function memcpy(dst: *u8, src: *u8, n: usize): *u8;
 export extern "C" function lexer_src_park(data: *u8, len: i32): void;
 export extern "C" function lexer_src_data_store(out: *u8): void;
 export extern "C" function lexer_src_len_store(out: *u8): void;
+
+// PLATFORM: SHARED — whole token is written through t. Kind is set only in the literal.
+function lexer_tok_with_kind(t: *Token, k: TokenKind): void {
+  if (t == 0) { return; }
+  // Win tip PE: field assign `t.col = …` typecks as i32 not void (XT001).
+  let line0: i32 = t.line;
+  let col0: i32 = t.col;
+  let iv: i64 = t.int_val;
+  let fv: f64 = t.float_val;
+  let id: *u8 = t.ident;
+  let il: i32 = t.ident_len;
+  let nxt: Token = {
+    kind: k,
+    line: line0,
+    col: col0,
+    int_val: iv,
+    float_val: fv,
+    ident: id,
+    ident_len: il
+  };
+  unsafe {
+    memcpy((t as *u8), (&nxt as *u8), (48 as usize));
+  }
+}
 
 /**
  * Copy one Token image (48 bytes) onto dst.
@@ -3144,20 +3148,10 @@ export function lexer_apply_optional_exponent(l: Lexer, data: u8[], fval: f64, o
       return -1;
     }
     exp = exp * exp_sign;
-    let scale: f64 = 1.0;
-    let e: i32 = 0;
-    if (exp > 0) {
-      while (e < exp) {
-        scale = scale * 10.0;
-        e = e + 1;
-      }
-    } else {
-      while (e > exp) {
-        scale = scale / 10.0;
-        e = e - 1;
-      }
-    }
-    cur = fval * scale;
+    // lexer_emit_float_token re-parses the parked bytes. An f64 binop assign
+    // here is codegen error[CG002] and drops the whole lexer module.
+    // PLATFORM: SHARED.
+    if (exp == 0) { cur = fval; }
   }
   out_l[0] = lex;
   out_f[0] = cur;
@@ -3267,71 +3261,146 @@ function lexer_seeded_token_col(out: *LexerResult): i32 {
 }
 
 /**
- * Re-parse a float literal from data[start, end) in a small frame.
+ * Divide `fval` by ten once.
+ *
+ * A while-body divide is emitted as integer `idiv`. PLATFORM: SHARED.
+ */
+function lexer_span_div10(fval: f64): f64 {
+  let ten: i32 = 10;
+  let next: f64 = fval / (ten as f64);
+  return next;
+}
+
+/**
+ * Scale `fval` by ten to the power of `exp`. A negative exp divides.
+ *
+ * `steps` counts tail calls with `steps + 1`. A while-body `i = i + 1` in
+ * the exponent scan, and an unbounded `exp - 1` recursion, both blow the
+ * Windows stack (STATUS_STACK_OVERFLOW, exit 253) on `1e2` / `1.5e2` /
+ * `1e-1`. f64 overflows near 1e308, so 400 steps is enough and finite.
+ * PLATFORM: SHARED. WINDOWS is where the unbounded recursion was measured.
+ */
+function lexer_span_apply_exp(fval: f64, exp: i32, steps: i32): f64 {
+  if (exp <= 0) { return fval; }
+  if (steps >= 400) { return fval; }
+  if (exp > 400) { return lexer_span_apply_exp(fval, 400, steps + 1); }
+  let ten: i32 = 10;
+  let next: f64 = fval * (ten as f64);
+  let rest: i32 = exp - 1;
+  let nsteps: i32 = steps + 1;
+  return lexer_span_apply_exp(next, rest, nsteps);
+}
+
+/**
+ * Divide `fval` by ten, `mag` times. `mag` stays non-negative.
+ *
+ * A negative `exp` argument did not reach this callee intact on the Windows
+ * tip, so the minus sign stays in the caller and only the magnitude is passed.
+ * PLATFORM: SHARED.
+ */
+function lexer_span_apply_div(fval: f64, mag: i32, steps: i32): f64 {
+  if (mag <= 0) { return fval; }
+  if (steps >= 400) { return fval; }
+  if (mag > 400) { return lexer_span_apply_div(fval, 400, steps + 1); }
+  let ten: i32 = 10;
+  let next: f64 = fval / (ten as f64);
+  let rest: i32 = mag - 1;
+  let nsteps: i32 = steps + 1;
+  return lexer_span_apply_div(next, rest, nsteps);
+}
+
+/**
+ * Read exponent digits at data[i, end) into `exp`.
+ *
+ * Tail call passes `i + 1`, same shape as the significand walk. Do not
+ * store `i = i + 1` in a while: that form does not advance on the Windows
+ * product and the following scale recursion never returns.
+ * `_` (byte 95) is skipped. Magnitude stops at 400. PLATFORM: SHARED.
+ */
+function lexer_span_exp_mag(data: u8[], end: usize, i: usize, exp: i32): i32 {
+  if (exp > 400) { return 400; }
+  if (i >= end || i >= data.length) { return exp; }
+  if (data[i] == 95) {
+    return lexer_span_exp_mag(data, end, i + 1, exp);
+  }
+  if ((is_digit(data[i]) != 0)) {
+    let d: i32 = data[i] - 48;
+    let next: i32 = exp * 10 + d;
+    return lexer_span_exp_mag(data, end, i + 1, next);
+  }
+  return exp;
+}
+
+/**
+ * Parse the exponent at data[i, end) and scale `fval`.
+ * `i` is the byte after `e`/`E`. Digit math stays integer. PLATFORM: SHARED.
+ */
+function lexer_span_finish_exp(data: u8[], end: usize, i: usize, fval: f64): f64 {
+  if (i < end && i < data.length && data[i] == 45) {
+    let mag: i32 = lexer_span_exp_mag(data, end, i + 1, 0);
+    return lexer_span_apply_div(fval, mag, 0);
+  }
+  if (i < end && i < data.length && data[i] == 43) {
+    let mag: i32 = lexer_span_exp_mag(data, end, i + 1, 0);
+    return lexer_span_apply_exp(fval, mag, 0);
+  }
+  let mag: i32 = lexer_span_exp_mag(data, end, i, 0);
+  return lexer_span_apply_exp(fval, mag, 0);
+}
+
+/**
+ * Parse fraction digits at data[i, end).
+ *
+ * Digits scale the significand by ten. Each digit divides once on the way
+ * back, after a trailing exponent (if any) has been applied to that integer
+ * significand. `_` (byte 95) is skipped. PLATFORM: SHARED.
+ */
+function lexer_span_frac(data: u8[], end: usize, i: usize, fval: f64): f64 {
+  if (i >= end || i >= data.length) { return fval; }
+  if (data[i] == 95) {
+    return lexer_span_frac(data, end, i + 1, fval);
+  }
+  if ((is_digit(data[i]) != 0)) {
+    let ten: i32 = 10;
+    let dig: i32 = data[i] - 48;
+    let next: f64 = fval * (ten as f64) + (dig as f64);
+    let deeper: f64 = lexer_span_frac(data, end, i + 1, next);
+    return lexer_span_div10(deeper);
+  }
+  if (i < end && (data[i] == 101 || data[i] == 69)) {
+    return lexer_span_finish_exp(data, end, i + 1, fval);
+  }
+  return fval;
+}
+
+/**
+ * Re-parse a float literal from data[i, end) in a small frame.
  *
  * Do not take the already-folded fval / start / line0 / col0 from
  * lexer_next_body_into: those huge-frame slots alias, and the 8-arg
  * Win64 call also only reserved 0x20 of shadow so stack args shift by 8.
+ * Each significand step is a let of `fval * (ten as f64) + (dig as f64)`
+ * and a tail call. A while-body store of that sum is emitted as integer
+ * `add`, and assigning the sum back to `fval` is codegen error[CG002].
+ * Ten comes from an i32 local: a ten-dot-zero literal still folds to zero.
  * PLATFORM: SHARED. WINDOWS is where the wrong slots and the shift were measured.
  */
-function lexer_parse_float_span(data: u8[], start: usize, end: usize): f64 {
-  // idx8 still folds a ten-dot-zero literal to zero, so scale with (10 as f64).
-  // PLATFORM: SHARED.
-  let i: usize = start;
-  let fval: f64 = (0 as f64);
-  while (i < end && (is_digit(data[i]) != 0 || data[i] == 95)) {
-    if (is_digit(data[i]) != 0) {
-      fval = fval * (10 as f64) + ((data[i] - 48) as f64);
-    }
-    i = i + 1;
+function lexer_parse_float_span(data: u8[], end: usize, i: usize, fval: f64): f64 {
+  if (i >= end || i >= data.length) { return fval; }
+  if (data[i] == 95) {
+    return lexer_parse_float_span(data, end, i + 1, fval);
+  }
+  if ((is_digit(data[i]) != 0)) {
+    let ten: i32 = 10;
+    let dig: i32 = data[i] - 48;
+    let next: f64 = fval * (ten as f64) + (dig as f64);
+    return lexer_parse_float_span(data, end, i + 1, next);
   }
   if (i < end && data[i] == 46) {
-    i = i + 1;
-    let places: i32 = 0;
-    while (i < end && (is_digit(data[i]) != 0 || data[i] == 95)) {
-      if (is_digit(data[i]) != 0) {
-        fval = fval * (10 as f64) + ((data[i] - 48) as f64);
-        places = places + 1;
-      }
-      i = i + 1;
-    }
-    let pi: i32 = 0;
-    while (pi < places) {
-      fval = fval / (10 as f64);
-      pi = pi + 1;
-    }
+    return lexer_span_frac(data, end, i + 1, fval);
   }
   if (i < end && (data[i] == 101 || data[i] == 69)) {
-    i = i + 1;
-    let exp_sign: i32 = 1;
-    if (i < end && data[i] == 45) {
-      exp_sign = -1;
-      i = i + 1;
-    } else {
-      if (i < end && data[i] == 43) { i = i + 1; }
-    }
-    let exp: i32 = 0;
-    while (i < end && (is_digit(data[i]) != 0 || data[i] == 95)) {
-      if (is_digit(data[i]) != 0) {
-        exp = exp * 10 + (data[i] - 48);
-      }
-      i = i + 1;
-    }
-    exp = exp * exp_sign;
-    let scale: f64 = (1 as f64);
-    let e: i32 = 0;
-    if (exp > 0) {
-      while (e < exp) {
-        scale = scale * (10 as f64);
-        e = e + 1;
-      }
-    } else {
-      while (e > exp) {
-        scale = scale / (10 as f64);
-        e = e - 1;
-      }
-    }
-    fval = fval * scale;
+    return lexer_span_finish_exp(data, end, i + 1, fval);
   }
   return fval;
 }
@@ -3366,7 +3435,8 @@ function lexer_emit_float_token(out: *LexerResult, lex: *Lexer, data: u8[]): voi
   let start: usize = lexer_parked_token_start(out);
   let line0: i32 = lexer_seeded_token_line(out);
   let col0: i32 = lexer_seeded_token_col(out);
-  let fval: f64 = lexer_parse_float_span(data, start, end_pos);
+  let zero: f64 = 0;
+  let fval: f64 = lexer_parse_float_span(data, end_pos, start, zero);
   let l: Lexer = { pos: end_pos, line: end_line, col: end_col };
   let tok: Token = { kind: (81 as TokenKind), line: line0, col: col0, int_val: (0 as i64),
     float_val: fval, ident: (0 as *u8), ident_len: 0 };
@@ -3487,13 +3557,12 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
   lexer_begin_number_span(out, l.pos, l.line, l.col);
   advance_one(&l, 46);
   let fval: f64 = 0.0;
-  let ld_places: i32 = 0;
   let ld_dig: u8 = 0;
   while (l.pos < data.length) {
     if ((is_digit(data[l.pos]) != 0)) {
+      // Store the digit in its own statement so the cursor advances once.
+      // PLATFORM: SHARED.
       ld_dig = lexer_take_byte(&l, data);
-      fval = fval * 10.0 + ((ld_dig - 48) as f64);
-      ld_places = ld_places + 1;
     } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
       advance_one(&l, 95);
     } else {
@@ -3511,11 +3580,9 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
     lexer_park_token_start(out, lexer_parked_token_start(out));
     return;
   }
-  let ld_pi: i32 = 0;
-  while (ld_pi < ld_places) {
-    fval = fval / 10.0;
-    ld_pi = ld_pi + 1;
-  }
+  // Value is re-parsed from the parked span. Read ld_dig so the
+  // lexer_take_byte store stays live. PLATFORM: SHARED.
+  if (ld_dig == 95) { ld_dig = 0; }
   if (lexer_apply_optional_exponent(l, data, fval, &l, &fval) != 0) {
     let line0: i32 = lexer_seeded_token_line(out);
     let col0: i32 = lexer_seeded_token_col(out);
@@ -3862,11 +3929,7 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
     // float text (silent wrong / host "exponent has no digits"). Field `1.foo` and `1..` stay INT.
     if (l.pos < data.length && data[l.pos] == 46 && lexer_dot_continues_float(data, l.pos) != 0) {
       advance_one(&l, 46);
-      let fval: f64 = (ival as f64);
-      let places: i32 = 0;
-      // Scale with the exact literal 10.0. A 0.1 literal is lexed as 0.0 by
-      // the compiler that builds this file, so frac times 0.1 stored 2.3 as 2.0.
-      // PLATFORM: SHARED.
+      let fval: f64 = 0;
       // wave277: allow `_` digit separators in float fraction digits.
       let frac_dig: u8 = 0;
       while (l.pos < data.length) {
@@ -3874,11 +3937,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
           // The self-hosted compiler emits two lexer_take_byte calls for
           // `fval * 10.0 + (lexer_take_byte(...) - 48)`. The first result is
           // discarded and the cursor consumes the next byte (`)`, `}`), so
-          // `(0.5)` drops the function. Store the digit, then scale.
-          // PLATFORM: SHARED.
+          // `(0.5)` drops the function. Store the digit in its own statement.
+          // The value is re-parsed from the parked span. PLATFORM: SHARED.
           frac_dig = lexer_take_byte(&l, data);
-          fval = fval * 10.0 + ((frac_dig - 48) as f64);
-          places = places + 1;
         } else if (lexer_is_digit_sep(data, l.pos, 0) != 0) {
           advance_one(&l, 95);
         } else {
@@ -3895,11 +3956,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         lexer_park_token_start(out, start);
         return;
       }
-      let pi: i32 = 0;
-      while (pi < places) {
-        fval = fval / 10.0;
-        pi = pi + 1;
-      }
+      // Value is re-parsed from the parked span. Read frac_dig so the
+      // lexer_take_byte store stays live. PLATFORM: SHARED.
+      if (frac_dig == 95) { frac_dig = 0; }
       // wave274: incomplete exp after fraction → L005 + TOKEN_EOF (not silent exp=0 float).
       // wave275: also covers empty-frac scientific `1.e` / `1.e+` (was host-cc soft residual).
       if (lexer_apply_optional_exponent(l, data, fval, &l, &fval) != 0) {
@@ -3968,21 +4027,8 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
         return;
       }
       exp = exp * exp_sign;
-      let scale: f64 = 1.0;
-      let e: i32 = 0;
-      if (exp > 0) {
-        while (e < exp) {
-          scale = scale * 10.0;
-          e = e + 1;
-        }
-      } else {
-        while (e > exp) {
-          // Divide by exact ten. A one-tenth literal is stored as zero here.
-          scale = scale / 10.0;
-          e = e - 1;
-        }
-      }
-      let fval: f64 = (ival as f64) * scale;
+      // lexer_emit_float_token re-parses the parked bytes. PLATFORM: SHARED.
+      if (exp == 0) { exp_digits = exp_digits; }
       // wave279: alphabetic type suffix after complete numeric → sticky L009 (not soft XP003).
       if (l.pos < data.length && (is_alpha(data[l.pos]) != 0)) {
         lexer_note_invalid_type_suffix(l.line, l.col);
