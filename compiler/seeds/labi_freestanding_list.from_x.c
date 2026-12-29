@@ -1014,8 +1014,11 @@ void labi_win_ld_append_head(char *bufs, int cap, const char **argv, int *la, in
    * pulls crtexewin → U WinMain even when user.o exports T main (DIG soft). */
   labi_win_ld_push(argv, la, max_la, "--subsystem");
   labi_win_ld_push(argv, la, max_la, "console");
+  /* PLATFORM: WINDOWS — crt2.o mainCRTStartup calls main, then ExitProcess
+   * with that status. -e main skips it: the loader sees a raw ret, and some
+   * launches report exit 0 (while/struct gates flake on a byte-identical exe). */
   labi_win_ld_push(argv, la, max_la, "-e");
-  labi_win_ld_push(argv, la, max_la, "main");
+  labi_win_ld_push(argv, la, max_la, "mainCRTStartup");
   /* PLATFORM: WINDOWS — unicode.o (and peers) carry duplicate T from ld -r
    * mod_0/mod_1; product WIN_LDFLAGS historically used allow-multiple. Bare
    * MinGW ld must get the same flag (DIG soft BLD001 multi-def). */
