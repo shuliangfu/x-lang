@@ -392,11 +392,16 @@ static int softcap_try_dig_one_function(void *out, void *arena, Lexer lex, Slice
   }
   parser_lex_from_next_into(&lex_cur, r);
 
-  /* Soft Cap body_lets (already tip-landed). */
+  /*
+   * Lets the thin cannot parse (array, struct, address) are valid source.
+   * contextual_typing_p1.x is a POS file. Sticky here skips the tip and the
+   * driver reports P001. Return 0 so the tip parses the body.
+   * `return 0 1` and `if {` still reject below.
+   * PLATFORM: WINDOWS Soft Cap.
+   */
   if (!parser_parse_body_lets_into(arena, lex_cur, source, out, &lex_cur)) {
     softcap_onefn_dig("body_lets_fail", 0, 0);
-    softcap_onefn_reject(out, lex_cur);
-    return 1; /* handled fail — do not tip-retry */
+    return 0;
   }
   pool = parser_onefunc_result_pool_ptr(out);
   nlets = pipeline_onefunc_num_lets(pool);
