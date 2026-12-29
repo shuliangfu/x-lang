@@ -28095,17 +28095,50 @@ int32_t pipeline_expr_append_struct_lit_field(void *a, int32_t expr_ref, uint8_t
                                               int32_t name_len, int32_t init_ref) {
   W278_Expr *ex;
   W278_StructLitField *fe;
+  W278_Sidecar *sc;
   int32_t n;
+  int32_t idx;
+  int32_t base;
+  int32_t glen;
+  int32_t new_base;
+  int32_t k;
+  /* PLATFORM: SHARED — same relocate as runtime_pipeline_abi_expr_sidecar_thin.x.
+   * A nested struct lit appended its fields into the next slots. Copy this
+   * lit's fields to the end before the new field, or the write lands on the
+   * nested field (init_ref becomes the nested lit) and codegen returns CG002.
+   * Snapshot each slot before grow_vec_push: push may realloc. */
+  uint8_t tmp[sizeof(W278_StructLitField)];
   if (!a || expr_ref <= 0 || !name_bytes || name_len <= 0)
     return -1;
   ex = w278_expr_ptr(a, expr_ref);
   if (!ex)
     return -1;
-  if (ex->struct_lit_num_fields == 0) {
-    W278_Sidecar *sc = arena_sidecar_get(a, 1);
-    if (!sc)
-      return -1;
-    ex->struct_lit_field_base = sc->expr_struct_lit_fields.len;
+  sc = arena_sidecar_get(a, 1);
+  if (!sc)
+    return -1;
+  idx = ex->struct_lit_num_fields;
+  base = ex->struct_lit_field_base;
+  glen = sc->expr_struct_lit_fields.len;
+  if (idx == 0) {
+    ex->struct_lit_field_base = glen;
+  } else if (glen != base + idx) {
+    new_base = glen;
+    for (k = 0; k < idx; k++) {
+      W278_StructLitField *src;
+      src = (W278_StructLitField *)grow_vec_at(&sc->expr_struct_lit_fields, base + k);
+      if (!src)
+        return -1;
+      memcpy(tmp, src, sizeof(tmp));
+      while (sc->expr_struct_lit_fields.len <= new_base + k) {
+        if (grow_vec_push(&sc->expr_struct_lit_fields) < 0)
+          return -1;
+      }
+      fe = (W278_StructLitField *)grow_vec_at(&sc->expr_struct_lit_fields, new_base + k);
+      if (!fe)
+        return -1;
+      memcpy(fe, tmp, sizeof(tmp));
+    }
+    ex->struct_lit_field_base = new_base;
   }
   fe = expr_struct_lit_field_at(a, expr_ref, ex->struct_lit_num_fields, 1);
   if (!fe)
