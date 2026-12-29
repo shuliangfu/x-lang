@@ -1476,6 +1476,64 @@ export function labi_od_push_time_formal_and_os(
 }
 
 /**
+ * Ensure and push core/slice/slice.o, then core/option/option.o.
+ *
+ * Thin helper: mega append_on_demand large-frame pure-asm spill mis-loads the
+ * `rel` argument to push_obj (same class as labi_od_push_time_formal_and_os).
+ * length.x links core/slice/mod.o from the simple-group loop. The glue
+ * companion used to live in that frame, so Windows ld (no --gc-sections)
+ * kept core_slice_u64_from_ptr_c undefined while slice.o sat on disk.
+ * Callers are sg==9 and needs_core_slice. The mod.o push stays with the caller.
+ * push_obj dedups a second call.
+ *
+ * @param link_argv0 *u8 — product host argv0
+ * @param lib_roots **u8 — -L roots
+ * @param n_lib_roots i32 — root count
+ * @param bank *u8 — path bank (may be null)
+ * @param argv **u8 — ld argv
+ * @param la *i32 — argv length; null returns
+ * @param max_la i32 — argv capacity
+ * PLATFORM: SHARED — small frame. Windows ld keeps every reloc in mod.o.
+ */
+#[no_mangle]
+export function labi_od_push_slice_glue(
+  link_argv0: *u8,
+  lib_roots: **u8,
+  n_lib_roots: i32,
+  bank: *u8,
+  argv: **u8,
+  la: *i32,
+  max_la: i32
+): void {
+  // PLATFORM: SHARED — LANG-007 S0: Cap-T001 whole-body unsafe FFI gate.
+  unsafe {
+    if (la == 0 as *i32) {
+      return;
+    }
+    let root: *u8 = 0 as *u8;
+    unsafe {
+      root = xlang_repo_root_from_argv0(link_argv0);
+    }
+    if (root != 0 as *u8) {
+      if (root[0] != 0) {
+        unsafe {
+          let _es: i32 = xlang_ensure_formal_std_make_o(root, "core/slice/slice.o", "../core/slice/slice.o");
+          let _eo: i32 = xlang_ensure_formal_std_make_o(root, "core/option/option.o", "../core/option/option.o");
+        }
+      }
+    }
+    let csgl: *u8 = labi_od_rel_core_slice();
+    unsafe {
+      let _csg: i32 = link_abi_asm_ld_push_obj(0 as *u8, link_argv0, csgl, lib_roots, n_lib_roots, bank, argv, la, max_la, 0 as *i32);
+    }
+    let orel: *u8 = "core/option/option.o";
+    unsafe {
+      let _cso: i32 = link_abi_asm_ld_push_obj(0 as *u8, link_argv0, orel, lib_roots, n_lib_roots, bank, argv, la, max_la, 0 as *i32);
+    }
+  }
+}
+
+/**
  * Resolve path: skip_missing(primary) else try_under(rel).
  * @return *u8 — path or null
  */
@@ -2118,31 +2176,11 @@ export function xlang_asm_ld_append_on_demand_user_objs(link_argv0: *u8, user_o:
     // --- core_slice ---
     let need_cs: i32 = link_abi_user_o_needs_core_slice(user_o);
     if (need_cs != 0) {
-      // PLATFORM: SHARED — L4 wipe deletes core/slice/slice.o; the silent
-      // resolve_or_try skip below then leaves core_subslice_*_c UNDEF
-      // (subslice_split_chunks BLD001). Mirror the sys.o discipline: ensure
-      // the formal make before resolving. G.7: same single ensure authority.
-      let root_cs: *u8 = 0 as *u8;
+      // PLATFORM: SHARED — glue and option live in labi_od_push_slice_glue.
+      // The mega frame mis-loads push_obj rel (subslice_split_chunks and
+      // length.x). mod.o stays in this block.
       unsafe {
-        root_cs = xlang_repo_root_from_argv0(link_argv0);
-      }
-      if (root_cs != 0 as *u8) {
-        if (root_cs[0] != 0) {
-          unsafe {
-            let _ecs: i32 = xlang_ensure_formal_std_make_o(root_cs, "core/slice/slice.o", "../core/slice/slice.o");
-          }
-        }
-      }
-      let csrel: *u8 = labi_od_rel_core_slice();
-      let csprim: *u8 = 0 as *u8;
-      unsafe {
-        csprim = xlang_rel_o_path_from_argv0(link_argv0, csrel);
-      }
-      let p_cs: *u8 = labi_od_resolve_or_try(csprim, csrel, lib_roots, n_lib_roots, bank);
-      if (p_cs != 0 as *u8) {
-        unsafe {
-          link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p_cs);
-        }
+        labi_od_push_slice_glue(link_argv0, lib_roots, n_lib_roots, bank, argv, la, max_la);
       }
       /*
        * wave957: X-facing core_slice u64 symbols (chunks_len / split_at /
@@ -2160,34 +2198,6 @@ export function xlang_asm_ld_append_on_demand_user_objs(link_argv0: *u8, user_o:
       if (p_csmod != 0 as *u8) {
         unsafe {
           link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p_csmod);
-        }
-      }
-      /*
-       * note743y.6.8: core/slice/mod.o U core_option_{none,some}_*.
-       * User.o for subslice_split_chunks only U core_slice_* so g6 never
-       * fires → BLD001. Co-push formal option.o with needs_core_slice.
-       * PLATFORM: SHARED.
-       */
-      let opt_rel: *u8 = "core/option/option.o";
-      let root_opt: *u8 = 0 as *u8;
-      unsafe {
-        root_opt = xlang_repo_root_from_argv0(link_argv0);
-      }
-      if (root_opt != 0 as *u8) {
-        if (root_opt[0] != 0) {
-          unsafe {
-            let _eopt: i32 = xlang_ensure_formal_std_make_o(root_opt, opt_rel, "../core/option/option.o");
-          }
-        }
-      }
-      let opt_prim: *u8 = 0 as *u8;
-      unsafe {
-        opt_prim = xlang_rel_o_path_from_argv0(link_argv0, opt_rel);
-      }
-      let p_opt: *u8 = labi_od_resolve_or_try(opt_prim, opt_rel, lib_roots, n_lib_roots, bank);
-      if (p_opt != 0 as *u8) {
-        unsafe {
-          link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p_opt);
         }
       }
     }
@@ -2767,29 +2777,13 @@ export function xlang_asm_ld_append_on_demand_user_objs(link_argv0: *u8, user_o:
                 }
               }
             }
-            // g9: co-push glue slice.o after formal mod.o
-            // note743y.6.8: also co-push option.o (mod.o U core_option_*);
-            // g9 fires for split_at_i32 without needs_core_slice (u64/from_ptr table).
+            // PLATFORM: SHARED — g9 glue+option live in labi_od_push_slice_glue.
+            // Mega-frame push_obj rel mis-load left slice.o off the Windows
+            // ld line (length.x). mod.o was already pushed above.
+            // g9 fires for split_at_i32 without needs_core_slice.
             if (sg == 9) {
-              let rtg: *u8 = 0 as *u8;
               unsafe {
-                rtg = xlang_repo_root_from_argv0(link_argv0);
-              }
-              if (rtg != 0 as *u8) {
-                if (rtg[0] != 0) {
-                  unsafe {
-                    let _feg: i32 = xlang_ensure_formal_std_make_o(rtg, "core/slice/slice.o", "../core/slice/slice.o");
-                    let _feo: i32 = xlang_ensure_formal_std_make_o(rtg, "core/option/option.o", "../core/option/option.o");
-                  }
-                }
-              }
-              let csgl: *u8 = labi_od_rel_core_slice();
-              unsafe {
-                let _csg: i32 = link_abi_asm_ld_push_obj(0 as *u8, link_argv0, csgl, lib_roots, n_lib_roots, bank, argv, la, max_la, 0 as *i32);
-              }
-              let orel: *u8 = "core/option/option.o";
-              unsafe {
-                let _cso: i32 = link_abi_asm_ld_push_obj(0 as *u8, link_argv0, orel, lib_roots, n_lib_roots, bank, argv, la, max_la, 0 as *i32);
+                labi_od_push_slice_glue(link_argv0, lib_roots, n_lib_roots, bank, argv, la, max_la);
               }
             }
           }

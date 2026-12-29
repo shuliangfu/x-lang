@@ -842,13 +842,21 @@ int xlang_ensure_formal_std_make_o(const char *repo_root, const char *rel_from_r
    * product host asm -c SRC.x is the formal ensure path. PLATFORM: WINDOWS.
    * stem.x missing → same directory mod.x. formal_mod_spec_for_key maps
    * core/option/option.o to ../core/option/mod.x (result and types the same).
-   * One fallback, not a second copy of that catalog. Aligns with
+   * core/slice/slice.o is the glue in compiler/src/asm/runtime_slice_glue.x.
+   * Falling through to mod.x compiles the API, which references
+   * core_slice_u64_from_ptr_c and does not define it. Aligns with
    * labi_formal_std_dispatch_ensure_cmd in labi_invoke_ld_list.x. */
-  if (!labi_formal_std_rel_o_to_x(src_rel, 4096, rel_from_repo))
+  if (strcmp(rel_from_repo, "core/slice/slice.o") == 0) {
+    if (labi_net_tls_buf_append(src_rel, 4096, 0,
+                                "compiler/src/asm/runtime_slice_glue.x") < 0)
+      return 0;
+    if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
+      return 0;
+  } else if (!labi_formal_std_rel_o_to_x(src_rel, 4096, rel_from_repo)) {
     return 0;
-  if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
+  } else if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel)) {
     return 0;
-  if (xlang_path_access(src_abs, R_OK) != 0) {
+  } else if (xlang_path_access(src_abs, R_OK) != 0) {
     int slash = -1;
     int k;
     for (k = 0; src_rel[k] != '\0'; k++) {
