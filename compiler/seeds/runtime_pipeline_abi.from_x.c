@@ -31958,29 +31958,24 @@ int32_t asm_type_is_simd_vector(void *arena, int32_t type_ref) {
 }
 
 int32_t asm_type_is_simd_vector_spelling(void *arena, int32_t type_ref) {
-  /* Type LE (Cap 4.2.8): kind@0 name[256]@4 name_len@260. */
-  uint8_t *t;
+  /* PLATFORM: SHARED.
+   * Kind 13 returns above. NAMED SIMD bytes stay at +4.
+   * name_len is 132 on the Windows leftover slot and 260 after the
+   * Cap 4.2.8 widen. pipeline_type_named_name_into reads 132, then 260
+   * when that word is 0. A hardcoded 260 sees 0 on Windows, this
+   * predicate returns 0, and an i32x4 let is stored as a pointer. */
+  uint8_t name[256];
   int32_t kind;
   int32_t nlen;
-  uint8_t *name;
+  extern int32_t pipeline_type_named_name_into(void *arena, int32_t ref, uint8_t *out64);
   if (!arena || type_ref <= 0 || type_ref > pipeline_arena_num_types(arena))
     return 0;
   if (asm_type_is_simd_vector(arena, type_ref))
     return 1;
-  t = (uint8_t *)pipeline_arena_type_ptr(arena, type_ref);
-  if (!t)
-    return 0;
-  memcpy(&kind, t + 0, 4);
-  /* Cap 4.2.8 Type LE: name[256]@4 => name_len@260 (was 132 on name[128]).
-   * The stale +132 read garbage after the widen, so every NAMED SIMD
-   * spelling (i32x4, i32x8, u32x series, f32x4, Vec4f, Vec8i) compared
-   * against a garbage nlen and this predicate returned 0 — vector INDEX
-   * and let-init classification silently degraded (Ubuntu vec_add_verify,
-   * 2026-09-13). */
-  memcpy(&nlen, t + 260, 4);
+  nlen = pipeline_type_named_name_into(arena, type_ref, name);
+  kind = pipeline_type_kind_ord_at(arena, type_ref);
   if (kind != 8 || nlen <= 0)
     return 0;
-  name = t + 4;
   if (nlen == 5 && memcmp(name, "i32x4", 5) == 0)
     return 1;
   if (nlen == 5 && memcmp(name, "i32x8", 5) == 0)
