@@ -5666,7 +5666,34 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # PLATFORM: SHARED.
   # Cap residual stays a separate object. It is not inside codegen.x.
   g05_frontend_x_drop_stale codegen_x src/codegen src/typeck src/parser src/lexer src/ast
-  if [ ! -f codegen_x.o ]; then
+  # PLATFORM: WINDOWS — tip pure-asm of src/codegen/codegen.x finishes, then
+  # nm lacks T codegen_set_host_call_arg_param_ty and the object is deleted
+  # for Track L (r9 step 6). Linux and macOS tip emit the sentinel and keep
+  # the object, so they still try. Skip the throwaway only when the sentinel
+  # is already absent or the object is missing. An object that already
+  # defines the sentinel is kept, and the later rc==2 retry must not delete it.
+  _win_cg_skip_tip=0
+  if [ "$(uname -s)" = "Windows_NT" ]; then
+    if [ -f codegen_x.o ] && nm codegen_x.o 2>/dev/null | grep -q ' T _*codegen_set_host_call_arg_param_ty$'; then
+      echo "g05_ensure: Windows codegen_x.o already has cap residual T; skip tip pure-asm"
+      _win_cg_skip_tip=1
+    else
+      echo "g05_ensure: Windows codegen_x lacks cap residual T; Track L (skip tip pure-asm)"
+      rm -f codegen_x.o codegen_x.pure_asm
+      export XLANG_MIGRATE_TRACK_L_COLD_SEED=1
+      if ! bash scripts/migrate_x_objs.sh codegen_x.o >&2; then
+        echo "g05_ensure: codegen_x.o Track L restore failed (windows skip)" >&2
+        exit 1
+      fi
+      if ! nm codegen_x.o 2>/dev/null | grep -q ' T _*codegen_set_host_call_arg_param_ty$'; then
+        echo "g05_ensure: Track L codegen_x.o still lacks codegen_set_host_call_arg_param_ty" >&2
+        exit 1
+      fi
+      echo "g05_ensure: codegen_x.o <- Track L cold seed (windows cap residual)"
+      _win_cg_skip_tip=1
+    fi
+  fi
+  if [ "$_win_cg_skip_tip" -eq 0 ] && [ ! -f codegen_x.o ]; then
     echo "g05_ensure: codegen_x.o missing; pure-asm src/codegen/codegen.x (no host-cc)"
     if bash scripts/ensure_gen_x_o.sh codegen_x && g05_stamp_frontend_x_pure_asm . codegen_x; then
       echo "g05_ensure: codegen_x.o <- tip pure-asm OK (missing-path)"
@@ -5689,7 +5716,7 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # PLATFORM: SHARED.
   _cgx_rc=0
   g05_frontend_x_needs_host_cc . codegen_x || _cgx_rc=$?
-  if [ "$_cgx_rc" -eq 2 ]; then
+  if [ "$_win_cg_skip_tip" -eq 0 ] && [ "$_cgx_rc" -eq 2 ]; then
     # knife256 / 10.2: tip pure-asm first; Track L restore if tip cannot emit.
     # PLATFORM: SHARED.
     echo "g05_ensure: codegen_x needs pure-asm (rc=2); try tip pure-asm (no host-cc)"
