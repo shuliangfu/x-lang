@@ -36,10 +36,35 @@ ok_report() {
   echo "${PREFIX} status=ok run=${RUN_OK} skip=${SKIP} host=$(ci_host_summary)"
 }
 
+# PLATFORM: WINDOWS — BusyBox timeout.exe (the L4 bstrict ceiling) starts this
+# bash with logical PWD "C:/...". Nested resolve_shu treats only a leading /
+# as absolute, so exporting the drive form makes the child join it again and
+# die "no native" before any compile. Emit a leading-slash path.
+# PLATFORM: POSIX — pwd already starts with /; drive arms do not run.
+# G.7: conversion lives only in this abs_of. Do not add a third resolver.
+_drive_to_posix() {
+  local raw="$1" drive rest
+  drive=$(printf '%s' "$raw" | cut -c1 | tr '[:upper:]' '[:lower:]')
+  rest=$(printf '%s' "$raw" | cut -c3- | tr '\\' '/')
+  case "$rest" in
+    /*) printf '/%s%s\n' "$drive" "$rest" ;;
+    *) printf '/%s/%s\n' "$drive" "$rest" ;;
+  esac
+}
+
 abs_of() {
+  local p base
   case "$1" in
-    /*) echo "$1" ;;
-    *) echo "$(pwd)/$1" ;;
+    /*) printf '%s\n' "$1" ;;
+    [A-Za-z]:*) _drive_to_posix "$1" ;;
+    *)
+      p="$(pwd)"
+      case "$p" in
+        [A-Za-z]:*) base="$(_drive_to_posix "$p")" ;;
+        *) base="$p" ;;
+      esac
+      printf '%s/%s\n' "$base" "$1"
+      ;;
   esac
 }
 
