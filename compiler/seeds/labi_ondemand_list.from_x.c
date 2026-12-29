@@ -1356,6 +1356,27 @@ static int labi_od_user_needs_simple_group(const char *user_o, int g) {
     return 0;
 }
 
+/* PLATFORM: SHARED — small-frame twin of labi_od_push_slice_glue in
+ * labi_ondemand_heavy.x. The pure-asm mega frame mis-loads push_obj's rel,
+ * so Windows ld (no --gc-sections) left core_slice_u64_from_ptr_c undefined
+ * on tests/slice/length.x. Callers: needs_core_slice and the mod.o companion.
+ * mod.o itself stays with the caller. push_obj dedups a second call. */
+void labi_od_push_slice_glue(const char *link_argv0, const char **lib_roots,
+    int n_lib_roots, ShuAsmLdPathBank *bank, const char **argv, int *la, int max_la) {
+  const char *root;
+  if (!la)
+    return;
+  root = xlang_repo_root_from_argv0(link_argv0);
+  if (root && root[0]) {
+    (void)xlang_ensure_formal_std_make_o(root, "core/slice/slice.o", "../core/slice/slice.o");
+    (void)xlang_ensure_formal_std_make_o(root, "core/option/option.o", "../core/option/option.o");
+  }
+  link_abi_asm_ld_push_obj(NULL, link_argv0, labi_od_rel_core_slice(), lib_roots, n_lib_roots,
+                           bank, argv, la, max_la, NULL);
+  link_abi_asm_ld_push_obj(NULL, link_argv0, "core/option/option.o", lib_roots, n_lib_roots,
+                           bank, argv, la, max_la, NULL);
+}
+
 /* G-02f-165：逻辑源 .x（批折叠）；seed 保留同语义 C 供产品 cc */
 /* G-02f-272：on_demand 列表纯表 + 本函数 IO 解释 */
 void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char *user_o,
@@ -1673,21 +1694,9 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
         }
     }
     if (link_abi_user_o_needs_core_slice(user_o)) {
-        /* PLATFORM: SHARED — L4 wipe deletes core/slice/slice.o; the silent
-         * skip-missing below then leaves core_subslice_*_c UNDEF
-         * (subslice_split_chunks BLD001). Mirror the sys.o ensure. Mirrors
-         * the .x twin. */
-        {
-            const char *root_cs = xlang_repo_root_from_argv0(link_argv0);
-            if (root_cs && root_cs[0] != '\0')
-                (void)xlang_ensure_formal_std_make_o(root_cs, "core/slice/slice.o",
-                                                     "../core/slice/slice.o");
-        }
-        p = asm_link_obj_skip_missing(xlang_rel_o_path_from_argv0(link_argv0, labi_od_rel_core_slice()));
-        if (!p && bank)
-            p = xlang_asm_ld_try_under_lib_roots(labi_od_rel_core_slice(), lib_roots, n_lib_roots, bank);
-        if (p)
-            link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p);
+        /* PLATFORM: SHARED — glue and option live in labi_od_push_slice_glue.
+         * Mirrors the .x twin. mod.o stays here (wave957 API symbols). */
+        labi_od_push_slice_glue(link_argv0, lib_roots, n_lib_roots, bank, argv, la, max_la);
         /*
          * wave957: X-facing core_slice u64 symbols (chunks_len / split_at /
          * subslice) are in core/slice/mod.o (API), not slice.o (glue). Push
@@ -1701,25 +1710,6 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
                 p_csmod = xlang_asm_ld_try_under_lib_roots(csmod_rel, lib_roots, n_lib_roots, bank);
             if (p_csmod)
                 link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p_csmod);
-        }
-        /*
-         * note743y.6.8: core/slice/mod.o U core_option_{none,some}_* (get/first/last).
-         * User.o for subslice_split_chunks only U core_slice_* so g6 option
-         * simple-group never fires → BLD001. Co-push formal option.o with
-         * needs_core_slice (≡ encoding→string companion). PLATFORM: SHARED.
-         */
-        {
-            const char *opt_rel = "core/option/option.o";
-            const char *root_opt = xlang_repo_root_from_argv0(link_argv0);
-            if (root_opt && root_opt[0])
-                (void)xlang_ensure_formal_std_make_o(root_opt, opt_rel, "../core/option/option.o");
-            {
-                const char *p_opt = asm_link_obj_skip_missing(xlang_rel_o_path_from_argv0(link_argv0, opt_rel));
-                if (!p_opt && bank)
-                    p_opt = xlang_asm_ld_try_under_lib_roots(opt_rel, lib_roots, n_lib_roots, bank);
-                if (p_opt)
-                    link_abi_asm_ld_argv_push_stable(bank, argv, la, max_la, p_opt);
-            }
         }
     }
     if (labi_od_user_needs_any_sym_table(user_o, labi_od_kv_sym_count(), labi_od_kv_sym_at)) {
@@ -1929,21 +1919,10 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
                                          bank, argv, la, max_la, NULL);
             }
             /* PLATFORM: SHARED — formal mod.o U from_ptr/subslice → always co-push glue slice.o.
-             * User.o for length.x has no U core_slice_*_from_ptr_c, so needs_core_slice alone misses glue. */
-            if (strstr(rel, "core/slice/mod.o")) {
-                const char *include_root = xlang_repo_root_from_argv0(link_argv0);
-                if (include_root && include_root[0])
-                    (void)xlang_ensure_formal_std_make_o(include_root, "core/slice/slice.o",
-                                                        "../core/slice/slice.o");
-                link_abi_asm_ld_push_obj(NULL, link_argv0, labi_od_rel_core_slice(), lib_roots, n_lib_roots,
-                                         bank, argv, la, max_la, NULL);
-                /* note743y.6.8: mod.o U core_option_* — co-push option.o. */
-                if (include_root && include_root[0])
-                    (void)xlang_ensure_formal_std_make_o(include_root, "core/option/option.o",
-                                                        "../core/option/option.o");
-                link_abi_asm_ld_push_obj(NULL, link_argv0, "core/option/option.o", lib_roots, n_lib_roots,
-                                         bank, argv, la, max_la, NULL);
-            }
+             * User.o for length.x has no U core_slice_*_from_ptr_c, so needs_core_slice alone misses glue.
+             * Body is labi_od_push_slice_glue (twin of the .x small frame). */
+            if (strstr(rel, "core/slice/mod.o"))
+                labi_od_push_slice_glue(link_argv0, lib_roots, n_lib_roots, bank, argv, la, max_la);
         }
         /*
          * Formal core/*.o from xlang_compile_std_module carry preamble weak process_arg*_c
@@ -2151,6 +2130,10 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
                     (void)xlang_ensure_formal_std_make_o(include_root, rel, make_tgt);
             }
             link_abi_asm_ld_push_obj(NULL, link_argv0, rel, lib_roots, n_lib_roots, bank, argv, la, max_la, NULL);
+            /* PLATFORM: WINDOWS — same glue companion as the .x sg==9 path.
+             * length.x names core_slice_len_i32, not the from_ptr glue. */
+            if (strstr(rel, "core/slice/mod.o"))
+                labi_od_push_slice_glue(link_argv0, lib_roots, n_lib_roots, bank, argv, la, max_la);
         }
         /* option.o expect_* → xlang_panic_; core/debug often supplies it. */
         if (labi_od_user_needs_simple_group(user_o, 6)) {

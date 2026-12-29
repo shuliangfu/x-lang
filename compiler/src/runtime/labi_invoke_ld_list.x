@@ -1970,6 +1970,8 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
  * DIG s209: Windows formal ensure — no bash; product host asm -c SRC.x -o OUT.o.
  * Maps rel `….o` → `….x`. When that file is missing, the same directory's
  * `mod.x` is the source (core/option/option.o → core/option/mod.x).
+ * core/slice/slice.o is the exception: its body is
+ * compiler/src/asm/runtime_slice_glue.x, not core/slice/mod.x.
  * Joins under repo_root and fills cmd for cmd.exe/system.
  * @return i32 — 1 ok, 0 fail
  * PLATFORM: WINDOWS.
@@ -1994,6 +1996,24 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
   if (repo_root == 0 as *u8 || rel_from_repo == 0 as *u8 || out_abs == 0 as *u8) {
     return 0;
   }
+  // PLATFORM: WINDOWS — slice glue is not core/slice/mod.x.
+  // slice.x does not exist. The mod.x fallback compiles the API, which
+  // references core_slice_u64_from_ptr_c and does not define it. Windows
+  // ld has no --gc-sections, so tests/slice/length.x keeps that undef.
+  // Linux and macOS already asm-emit this same .x.
+  let eq_slice_glue: i32 = 0;
+  unsafe {
+    eq_slice_glue = strcmp(rel_from_repo, "core/slice/slice.o");
+  }
+  if (eq_slice_glue == 0) {
+    let wr_glue: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/runtime_slice_glue.x");
+    if (wr_glue < 0) {
+      return 0;
+    }
+    if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
+      return 0;
+    }
+  } else {
   // strlen(rel) without libc — scan to NUL.
   while (rel_from_repo[n] != 0) {
     if (n >= 4094) {
@@ -2051,6 +2071,7 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
       return 0;
     }
+  }
   }
   pos = labi_net_tls_buf_append(cmd, cap, 0, "set XLANG_FORMAL_STD_ENSURE=1&& \"");
   if (pos < 0) {
