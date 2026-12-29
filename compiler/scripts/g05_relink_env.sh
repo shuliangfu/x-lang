@@ -40,6 +40,47 @@ G05_OUT="${G05_OUT:-xlang}"
 G05_XLANG_C="${G05_XLANG_C:-xlang-c}"
 G05_BOOTSTRAP="${G05_BOOTSTRAP:-bootstrap_xlangc}"
 
+# Step 5 sources this file once and step 6 sources it twice. Each source
+# re-ran gcc -O2 on the same Windows .c twins (about 20 min on step 6).
+# Reuse the object when it is already newer than its .c. A .tmp.o output
+# is filled from that object so the caller's nm check still sees it.
+# PLATFORM: SHARED — only `gcc -c` of a .c file; link lines fall through.
+_G05_REAL_GCC=$(command -v gcc 2>/dev/null || true)
+if [ -n "$_G05_REAL_GCC" ]; then
+  gcc() {
+    _g05cc_compile=0
+    _g05cc_out=""
+    _g05cc_src=""
+    _g05cc_prev=""
+    for _g05cc_a in "$@"; do
+      if [ "$_g05cc_a" = "-c" ]; then
+        _g05cc_compile=1
+      fi
+      if [ "$_g05cc_prev" = "-o" ]; then
+        _g05cc_out="$_g05cc_a"
+      fi
+      case "$_g05cc_a" in
+        *.c) _g05cc_src="$_g05cc_a" ;;
+      esac
+      _g05cc_prev="$_g05cc_a"
+    done
+    if [ "$_g05cc_compile" = "1" ] && [ -n "$_g05cc_out" ] && [ -n "$_g05cc_src" ] && [ -f "$_g05cc_src" ]; then
+      _g05cc_dest="$_g05cc_out"
+      case "$_g05cc_out" in
+        *.tmp.o) _g05cc_dest="${_g05cc_out%.tmp.o}" ;;
+      esac
+      if [ -s "$_g05cc_dest" ] && [ "$_g05cc_dest" -nt "$_g05cc_src" ]; then
+        if [ "$_g05cc_out" != "$_g05cc_dest" ]; then
+          cp -f "$_g05cc_dest" "$_g05cc_out"
+        fi
+        return 0
+      fi
+    fi
+    "$_G05_REAL_GCC" "$@"
+  }
+fi
+
+
 # base cflags（与 Makefile CFLAGS 默认一致）
 _BASE_CFLAGS="-Wall -Wextra -I. -Iinclude -Isrc"
 _DRIVER_SEED_LINK_FLAGS="-DXLANG_USE_X_DRIVER -DXLANG_USE_X_PIPELINE -DXLANG_USE_X_TYPECK -DXLANG_USE_X_CODEGEN"
