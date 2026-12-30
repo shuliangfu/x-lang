@@ -1382,7 +1382,11 @@ void labi_od_push_slice_glue(const char *link_argv0, const char **lib_roots,
 void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char *user_o,
     const char **lib_roots, int n_lib_roots, ShuAsmLdPathBank *bank,
     const char **argv, int *la, int max_la, ShuAsmLdStdLinkFlags *flags) {
-#if defined(__linux__) || defined(__APPLE__)
+/* PLATFORM: WINDOWS — the old #else only walked simple groups, so
+ * link_abi_user_o_needs_core_mem never ran and tests/mem left every
+ * core_mem_* undefined (BLD001). Windows uses this same body. Linux-only
+ * objects stay under __linux__ below. */
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
     const char *p;
     int sg;
     if (!user_o || !user_o[0] || !la || *la >= max_la - 1)
@@ -1637,8 +1641,9 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
             }
         }
         if (need_sys_linux || need_page_mmap || need_sys) {
-            /* PLATFORM: SHARED — L4 wipe deletes linux.o; nested leaf sys_linux
-             * is authority for std_sys_linux_linux_*. Twin of need_sys ensure. */
+#if defined(__linux__)
+            /* PLATFORM: LINUX — linux.o + freestanding syscall stubs.
+             * Windows uses kernel32; do not push these into a mingw link. */
             {
                 const char *include_root = xlang_repo_root_from_argv0(link_argv0);
                 if (include_root && include_root[0])
@@ -1652,6 +1657,7 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
          * (run-process BLD001 root). Mirrors the .x twin. */
         (void)link_abi_asm_ld_push_obj(NULL, link_argv0, "compiler/src/asm/freestanding_io_x86_64.o",
                                        lib_roots, n_lib_roots, bank, argv, la, max_la, NULL);
+#endif
         }
         if (need_sys_macos) {
             /* PLATFORM: SHARED — Darwin cfg import macos_write_*; ensure+push. */
@@ -1871,6 +1877,7 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
                                          bank, argv, la, max_la, NULL);
                 /* Glue + -lz stay in asm_ld_append_compress_libs (needs_zlib).
                  * Do not push runtime_compress_zlib_glue.o here (duplicate T). */
+#if defined(__linux__)
                 /* PLATFORM: LINUX|x86_64 — zstd/brotli lib.x are extern C FFI;
                  * raw ld has no -l face. Push system .so when present. macOS
                  * brew .dylib is a separate card. Must stay in this compress.o
@@ -1881,6 +1888,7 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
                                          lib_roots, n_lib_roots, bank, argv, la, max_la, NULL);
                 link_abi_asm_ld_push_obj(NULL, link_argv0, "/usr/lib/x86_64-linux-gnu/libbrotlidec.so",
                                          lib_roots, n_lib_roots, bank, argv, la, max_la, NULL);
+#endif
             }
             /* PLATFORM: SHARED — g12 std/test/test.o monofile C dual (≡ need_test). */
             if (strstr(rel, "std/test/test.o"))
@@ -2108,10 +2116,8 @@ void xlang_asm_ld_append_on_demand_user_objs(const char *link_argv0, const char 
         }
     }
 #else
-    /* PLATFORM: WINDOWS — product -o previously no-op'd on_demand (linux/apple
-     * only). Entry-only asm then left core_option_* UNDEF despite formal
-     * core/option/option.o on disk. Push simple-group formals (option/result/…)
-     * for any UNDEF hit; skip-missing keeps hello clean. */
+    /* Hosts other than Linux, Apple, and Windows. Windows takes the shared
+     * body above (core.mem included). Simple groups only on this remainder. */
     {
         int sg;
         if (!user_o || !user_o[0] || !la || *la >= max_la - 1)
