@@ -297,12 +297,15 @@ formal_mod_spec_for_key() {
     # queue_f_queue_v2_marker_c. WINDOWS stays on the C path.
     std/queue/queue.o) printf '%s' "mod|1|../std/queue/mod.x|../std/queue/queue.x" ;;
     # PLATFORM: MACOS|DARWIN|LINUX — std.encoding is one asm leaf.
-    # WINDOWS stays on the C path. Import mangle stays std_encoding_*.
     # encoding.x is the bare impl and keeps -lib-name "" so the exports
     # stay encoding_utf8_valid_c, encoding_hex_encode_c, and
     # encoding_extra_smoke_c. Undefined symbols are std_base64_* and
     # std_string_string_capacity, std_string_string_clear,
     # std_string_string_data_ptr.
+    # PLATFORM: WINDOWS — ensure does not use this spec. Empty -lib-name
+    # is dropped and the same-TU call name does not match the definition,
+    # so xlang_win_l4_leaf_prep.sh writes encoding.o (jmp stubs). The C
+    # path left a 0-byte object. Do not send Windows back through cc.
     std/encoding/encoding.o) printf '%s' "mod|1|../std/encoding/mod.x|../std/encoding/encoding.x" ;;
     # PLATFORM: MACOS|DARWIN|LINUX — std.base64 is one asm leaf.
     # WINDOWS stays on the C path. Import mangle stays std_base64_*.
@@ -871,6 +874,20 @@ case "${1:-}" in
       fi
       # Dedicated script ignores out path; always writes $ROOT/std/string/string.o
       exec sh "$_str_sh"
+    fi
+    if [ "$_key" = "std/encoding/encoding.o" ]; then
+      # PLATFORM: WINDOWS — cc of encoding.x truncates the object to 0
+      # (incomplete type) and never defines encoding_*_c. The product
+      # compiler's asm -c names do not match the same-TU calls. The leaf
+      # script emits jmp stubs. Darwin and Linux stay on the spec below.
+      _enc_os="$(uname -s 2>/dev/null || echo Unknown)"
+      case "$_enc_os" in
+        MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+          _enc_sh="$(dirname "$0")/xlang_win_l4_leaf_prep.sh"
+          [ -f "$_enc_sh" ] || _enc_sh="./xlang_win_l4_leaf_prep.sh"
+          exec sh "$_enc_sh" encoding
+          ;;
+      esac
     fi
     if [ "$_kind" = "c_face" ]; then
       # PLATFORM: SHARED — pure-asm formal vehicle is a committed .c face (no .x monofile).
