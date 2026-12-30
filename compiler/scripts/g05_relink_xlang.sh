@@ -1798,7 +1798,20 @@ _g05_cp_fresh() {
     fi
   fi
   rm -f "$2"
-  cp -f "$1" "$2"
+  if ! cp -f "$1" "$2"; then
+    # Git bash /usr/bin/cp maps a bare dest onto the existing .exe and
+    # exits 1 ("are the same file") after that bare name was removed.
+    # Python open() keeps the literal name. PLATFORM: WINDOWS.
+    case "$(uname -s 2>/dev/null)" in
+      MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+        python3 -c 'import shutil,sys; shutil.copyfile(sys.argv[1], sys.argv[2])' "$1" "$2"
+        chmod +x "$2"
+        ;;
+      *)
+        return 1
+        ;;
+    esac
+  fi
 }
 _g05_cp_fresh "$OUT" "$XLANG_C"
 _g05_cp_fresh "$OUT" "$BOOTSTRAP"
