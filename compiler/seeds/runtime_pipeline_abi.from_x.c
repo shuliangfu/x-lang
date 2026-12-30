@@ -35510,8 +35510,9 @@ int32_t pipeline_asm_format_label_id_c(uint8_t *buf, int32_t buf_size, int32_t i
  *   - codegen_try_emit_slice_init_from_array_var  (codegen_gen / codegen.x authority)
  * Host residual pipeline_codegen_outbuf.c deleted; strict_minimal float_lit twin
  * removed same commit (G.7 single authority = this ALWAYS block).
- * Layout LE SHARED: CodegenOutBuf = data[PIPELINE_CODEGEN_OUTBUF_CAP] + length
- * via codegen_out_buf_len / codegen_out_buf_set_len (seed/pure faces).
+ * Layout LE SHARED: length i32 at byte 0, payload at byte 4
+ * (thin w521_codegen_out_append_bytes). Cap is PIPELINE_CODEGEN_OUTBUF_CAP.
+ * codegen_out_buf_len / codegen_out_buf_set_len read and write that i32.
  * Deps (extern): codegen_out_buf_len/set_len, codegen_emit_bytes_from_ptr,
  *   codegen_emit_expr, pipeline_expr_unary_operand_ref_at.
  * M2 Class E: .x thin leave = runtime_pipeline_abi_codegen_outbuf_thin.x
@@ -35537,7 +35538,10 @@ extern int32_t codegen_emit_expr(void *arena, void *out, int32_t expr_ref, void 
 extern int32_t pipeline_expr_unary_operand_ref_at(void *arena, int32_t expr_ref);
 
 /**
- * Append n bytes from p into out starting at len. Returns 0 / -1.
+ * Append n bytes from p into the payload. Returns 0 / -1.
+ * Length is the i32 at byte 0. Payload bytes start at byte 4.
+ * Writing at out+len overlaps that i32 and the 4 bytes before the payload
+ * (C `double val = 0.0` became `double va0.000000`).
  * PLATFORM: SHARED — seed ALWAYS residual (wave289).
  */
 static int32_t w289_glue_codegen_out_append_bytes(void *out, const uint8_t *p, int32_t n) {
@@ -35547,7 +35551,7 @@ static int32_t w289_glue_codegen_out_append_bytes(void *out, const uint8_t *p, i
   if (!out || !p || n < 0)
     return -1;
   len = codegen_out_buf_len(out);
-  data = (uint8_t *)out;
+  data = (uint8_t *)out + 4;
   for (i = 0; i < n; i++) {
     if (len >= PIPELINE_CODEGEN_OUTBUF_CAP - 1)
       return -1;
