@@ -198,6 +198,9 @@ elif [ -n "${XLANG_RUN_ALL_BOOTSTRAP_XLANG:-}" ]; then
   echo "run-all-bstrict: ensure std C .o for bootstrap -o linking ..."
   # PLATFORM: SHARED — C -o prelinks these; missing .o → silent push_existing skip → UNDEF.
   # error.o required by tests/error (std_error_ok) and http; was omitted → Ubuntu L4 red.
+  # context.o required by tests/http (std_context_is_cancelled / remaining_ns /
+  # deadline_ns). Windows product ensure, when the .o is missing, compiles
+  # context.x alone, so a fresh partial object has no mod.x wrappers.
   # core/*.o: required by run-import.sh (import("core.types") / core.result / core.option);
   # L4 wipes them too (Makefile already has rules); without ensure → pipeline XP003 (out_len=0).
   BSTRICT_STD_O=(
@@ -210,7 +213,7 @@ elif [ -n "${XLANG_RUN_ALL_BOOTSTRAP_XLANG:-}" ]; then
     ../std/math/math.o ../std/sort/sort.o ../std/ffi/ffi.o ../std/json/json.o
     ../std/csv/csv.o ../std/unicode/unicode.o
     ../std/dynlib/dynlib.o ../std/http/http.o ../std/tar/tar.o ../std/queue/queue.o
-    ../std/error/error.o ../std/test/test.o
+    ../std/error/error.o ../std/context/context.o ../std/test/test.o
     ../core/types/types.o ../core/result/result.o ../core/option/option.o
     ../core/debug/debug.o ../core/slice/mod.o ../core/mem/mem.o
   )

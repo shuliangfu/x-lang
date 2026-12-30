@@ -102,6 +102,16 @@ ensure_std_c_o() {
         xlang_compiler_make "$make_rel" || return 1
       fi
       ;;
+    std/context/context.o)
+      # PLATFORM: WINDOWS — product ensure asm -c's context.x only when the
+      # .o is missing (mod.x wrappers never land). mtime is then fresh, so
+      # make -q keeps the partial object and http.o stays U std_context_*.
+      if ! nm "$repo_rel" 2>/dev/null | grep -q 'std_context_is_cancelled'; then
+        echo "ensure_std_c_o: $repo_rel missing std_context_is_cancelled — force rebuild" >&2
+        rm -f "$repo_rel"
+        xlang_compiler_make "$make_rel" || return 1
+      fi
+      ;;
     std/base64/base64.o)
       if ! nm "$repo_rel" 2>/dev/null | grep -q 'std_base64_encode_standard'; then
         echo "ensure_std_c_o: $repo_rel missing std_base64_encode_standard — force rebuild" >&2
