@@ -190,19 +190,49 @@ set +e
 gate_run_timeout "$XLANG_CASE_TIMEOUT" "$exe_u" >/dev/null 2>&1
 r_ec=$?
 set -e
+# a=-1; b=a-1=-2; c=a-1=-2; d=neg(-1)=1; a<0 → return -1 early.
+# Unix shell sees that i32 as 255 (or 1). MSYS maps Win32 0xFFFFFFFF to 127,
+# the same code as a missing exe and an NTSTATUS crash, so bash 127 is not
+# success. Read the raw Win32 code before deleting the image.
+win_raw=""
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    if [ "$r_ec" -ne 124 ]; then
+      win_path=$(cygpath -w "$exe_u" 2>/dev/null | tr '\\' '/')
+      if [ -z "$win_path" ]; then
+        die "unary win path empty for $exe_u"
+      fi
+      set +e
+      win_raw=$(python3 -c 'import subprocess,sys; r=subprocess.run([sys.argv[1]]); print(r.returncode)' "$win_path" 2>/dev/null)
+      py_st=$?
+      set -e
+      if [ "$py_st" -ne 0 ] || [ -z "$win_raw" ]; then
+        die "unary win32 exit unreadable (bash $r_ec)"
+      fi
+    fi
+    ;;
+esac
 rm -f "$exe_u" "$log_u"
-# a=-1; b=a-1=-2; c=a-1=-2; d=neg(-1)=1; a<0 → return -1 early → exit 255 or -1 as u8?
-# Product early-return -1: treat as non-zero hard success only if build ran;
-# assert exact: if (a < 0) return -1 → exit 255 on Darwin unsigned 8-bit.
-# Probe showed formatting only; compute expected: a=-1 → return -1 → 255.
 if [ "$r_ec" -eq 124 ]; then
   die "unary run timeout"
 fi
-# Early return -1 → shell sees 255 on Unix.
-if [ "$r_ec" -ne 255 ] && [ "$r_ec" -ne 1 ]; then
-  # Some hosts report signed -1 as 255; accept only those two.
-  die "unary expected exit 255 (or 1), got $r_ec"
-fi
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # 4294967295 and -1 are the same i32 ExitProcess(-1). 255/1 stay for a
+    # host that already folded the status. Never accept bare bash 127.
+    case "$win_raw" in
+      4294967295|-1|255|1) ;;
+      *) die "unary expected exit 255 (or 1), got $win_raw (bash $r_ec)" ;;
+    esac
+    ;;
+  *)
+    # Early return -1 → shell sees 255 on Unix.
+    if [ "$r_ec" -ne 255 ] && [ "$r_ec" -ne 1 ]; then
+      # Some hosts report signed -1 as 255; accept only those two.
+      die "unary expected exit 255 (or 1), got $r_ec"
+    fi
+    ;;
+esac
 RUN_OK=$((RUN_OK + 1))
 echo "fmt unary minus test OK"
 
