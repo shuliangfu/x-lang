@@ -206,6 +206,7 @@ elif [ -n "${XLANG_RUN_ALL_BOOTSTRAP_XLANG:-}" ]; then
   BSTRICT_STD_O=(
     ../std/process/process.o ../std/string/string.o ../std/path/path.o
     ../std/runtime/runtime.o ../std/net/net.o ../std/thread/thread.o
+    ../std/io/driver.o
     ../std/time/time.o ../std/random/random.o ../std/env/env.o
     ../std/sync/sync.o ../std/encoding/encoding.o ../std/base64/base64.o
     ../std/crypto/crypto.o ../std/log/log.o ../std/atomic/atomic.o

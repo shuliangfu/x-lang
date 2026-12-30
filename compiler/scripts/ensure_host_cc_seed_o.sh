@@ -32158,15 +32158,41 @@ EOF
       objs=""
       # PLATFORM: SHARED — include tls_stub + tcp_pool (mod.x import both).
       # OpenSSL/mbedTLS variants remain separate product overlays.
+      # PLATFORM: WINDOWS — product asm -c of these .x files is CG002/P001 and
+      # leaves a 0-byte .o. That used to abort before the C seeds, so net.o
+      # never gained T net_tcp_listen_c. Skip the empty leaf and keep going.
+      # Linux and Darwin still hard-fail (their pure-asm leaves are the body).
+      _net_win=0
+      case "$uname_s" in
+        MINGW*|MSYS*|CYGWIN*|Windows_NT*) _net_win=1 ;;
+      esac
+      if [ "$_net_win" = 1 ]; then
+        # A leaf that compiles (tls_stub, workers) still calls tcp/thread
+        # bodies the product asm compiler did not emit. Merging that partial
+        # set leaves net.o with thread_create_c / net_tcp_pool_* undefs, and
+        # the listen smoke cannot link. Windows net.o is the five C seeds.
+        for x in alpn udp tcp udp_batch workers tls_stub tcp_pool; do
+          rm -f "../std/net/$x.o"
+        done
+        echo "net_merge: Windows C seeds only (skip std/net/*.x)" >&2
+      else
       for x in alpn udp tcp udp_batch workers tls_stub tcp_pool; do
-        sh scripts/xlang_compile_std_x.sh "$net_sub_xlang" "../std/net/$x.x" "../std/net/$x.o" || return 1
-        objs="$objs ../std/net/$x.o"
+        if sh scripts/xlang_compile_std_x.sh "$net_sub_xlang" "../std/net/$x.x" "../std/net/$x.o" \
+            && [ -s "../std/net/$x.o" ]; then
+          objs="$objs ../std/net/$x.o"
+        else
+          rm -f "../std/net/$x.o"
+          return 1
+        fi
       done
+      fi
       # Import-binding face: bare net_tls_*_c → std_net_tls_stub_net_tls_*_c
       # and bare net_tcp_pool_*_c → std_net_tcp_pool_net_tcp_pool_*_c.
       # xlang_compile_std_x emits bare C symbols; mod.x import path prefixes both
       # leaf and name. G.7: single alias .o after stub/pool compile (no second body).
-      if [ -f ../std/net/tls_stub.o ] || [ -f ../std/net/tcp_pool.o ]; then
+      # PLATFORM: WINDOWS — the alias calls net_tls_* / net_tcp_pool_* bodies
+      # that live in the .x leaves skipped above. Emitting it makes net.o unlinkable.
+      if [ "$_net_win" != 1 ] && { [ -f ../std/net/tls_stub.o ] || [ -f ../std/net/tcp_pool.o ]; }; then
         # Keep alias .o under std/net/ (not TMPDIR) so ld -r sees a stable path.
         _tls_alias_c="../std/net/tls_stub_import_alias.c"
         _tls_alias_o="../std/net/tls_stub_import_alias.o"
@@ -32279,15 +32305,9 @@ int32_t std_net_tcp_pool_net_tcp_pool_idle_count_c(int64_t h) {
   return net_tcp_pool_idle_count_c(h);
 }
 int32_t std_net_tcp_pool_net_tcp_pool_smoke_c(void) { return net_tcp_pool_smoke_c(); }
-/* Fast-path addr helpers sometimes only on asm leaves; weak for pure host-C net.o. */
-__attribute__((weak)) int64_t net_tcp_local_addr_c(int32_t fd) { (void)fd; return 0; }
-__attribute__((weak)) int64_t net_tcp_peer_addr_c(int32_t fd) { (void)fd; return 0; }
-__attribute__((weak)) void net_tcp_set_addr_port_buf_c(uint8_t *b, uint32_t a, uint32_t p) {
-  (void)b;(void)a;(void)p;
-}
-__attribute__((weak)) void net_udp_set_addr_port_buf_c(uint8_t *b, uint32_t a, uint32_t p) {
-  (void)b;(void)a;(void)p;
-}
+/* Addr faces are the strong bodies in runtime_net_addr_fast.from_x.c, linked
+ * in this same ld -r. A weak empty here would win on Windows (first-wins)
+ * and leave listen/bind with an unset sockaddr. PLATFORM: WINDOWS. */
 TEOF
         } >"$_tls_alias_c"
         if cc -std=c11 -c -o "$_tls_alias_o" "$_tls_alias_c" 2>/dev/null; then
@@ -32296,8 +32316,19 @@ TEOF
         rm -f "$_tls_alias_c"
         fi
       fi
-      sh scripts/xlang_compile_std_module.sh ../std/net/mod.o ../std/net/mod.x || return 1
-      objs="$objs ../std/net/mod.o"
+      # PLATFORM: WINDOWS — mod.x is the same CG002 class as udp.x. The listen
+      # symbol lives in the sock C seed, not in mod.o. Skip a failed mod.x
+      # instead of aborting the merge. Linux and Darwin still require mod.o.
+      if [ "$_net_win" = 1 ]; then
+        rm -f ../std/net/mod.o
+        echo "net_merge: skip ../std/net/mod.x (Windows C seeds only)" >&2
+      elif sh scripts/xlang_compile_std_module.sh ../std/net/mod.o ../std/net/mod.x \
+          && [ -s ../std/net/mod.o ]; then
+        objs="$objs ../std/net/mod.o"
+      else
+        rm -f ../std/net/mod.o
+        return 1
+      fi
       _std_core_net_fast_one ../std/net/net_dns_fast.o \
         seeds/runtime_net_dns_fast.from_x.c src/asm/runtime_net_dns_fast.x \
         XLANG_RUNTIME_NET_DNS_FAST_FROM_X thin_rest "$net_sub_xlang" || return 1
@@ -32315,12 +32346,19 @@ TEOF
         XLANG_RUNTIME_NET_SOCK_FAST_FROM_X thin_rest "$net_sub_xlang" || return 1
       # Zero execve(cc) for the final partial merge: XLANG_ZERO_CC_LD forces
       # ld -r (then Darwin libtool) instead of product-default $CC -r.
-      # PLATFORM: SHARED (LINUX|DARWIN). Windows net_merge still residual.
+      # PLATFORM: SHARED — Linux/Darwin merge the .x leaves. Windows merges
+      # whichever .x objects compiled plus the five C seeds (sock keeps
+      # net_tcp_listen_c). A merge that lacks that symbol is a hard fail.
       # shellcheck disable=SC2086
       if ! XLANG_ZERO_CC_LD=1 _std_core_ld_r "$o" $objs \
         ../std/net/net_dns_fast.o ../std/net/net_io_batch_fast.o \
         ../std/net/net_addr_fast.o ../std/net/net_ipv6_fast.o \
         ../std/net/net_sock_fast.o; then
+        return 1
+      fi
+      if ! nm "$o" 2>/dev/null | grep -q 'net_tcp_listen_c'; then
+        echo "net_merge: $o missing net_tcp_listen_c" >&2
+        rm -f "$o"
         return 1
       fi
       rm -f ../std/net/mod.o ../std/net/net_dns_fast.o ../std/net/net_io_batch_fast.o \
@@ -32350,7 +32388,7 @@ try_ensure_std_core_prefer_one() {
     return 3
   fi
   ensure_std_core_prefer_one "$o"
-  return 0
+  return $?
 }
 
 # ---------------------------------------------------------------------------
