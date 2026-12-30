@@ -77,4 +77,21 @@ int32_t net_udp_send_many_buf_impl_c(int32_t fd, uint32_t *addrs, uint32_t *port
 }
 
 #ifndef XLANG_RUNTIME_NET_IO_BATCH_FAST_FROM_X
+/* PLATFORM: WINDOWS — product asm -c of the thin .x is CG002, so the public
+ * net_udp_*_many_buf_c names never land. Linux/Darwin compile that .x under
+ * FROM_X and must not see these bodies. Non-Linux _impl returns -1, which
+ * tests/net/udp_batch_buf.x accepts as exit 0 after a real bind.
+ */
+int32_t net_udp_recv_many_buf_c(int32_t fd, XlangBuffer *bufs, int32_t n, uint32_t timeout_ms,
+                                int32_t *out_sizes, uint32_t *out_addrs, uint32_t *out_ports) {
+    if (n <= 0 || n > 8 || bufs == 0 || out_sizes == 0 || out_addrs == 0 || out_ports == 0)
+        return -1;
+    return net_udp_recv_many_buf_impl_c(fd, bufs, n, timeout_ms, out_sizes, out_addrs, out_ports);
+}
+
+int32_t net_udp_send_many_buf_c(int32_t fd, uint32_t *addrs, uint32_t *ports, XlangBuffer *bufs, int32_t n) {
+    if (n <= 0 || n > 8 || addrs == 0 || ports == 0 || bufs == 0)
+        return -1;
+    return net_udp_send_many_buf_impl_c(fd, addrs, ports, bufs, n);
+}
 #endif /* !XLANG_RUNTIME_NET_IO_BATCH_FAST_FROM_X */

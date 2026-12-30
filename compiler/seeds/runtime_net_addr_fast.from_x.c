@@ -7,6 +7,7 @@
  * PLATFORM: SHARED seed; MACOS|DARWIN arm64 prefers the .x pair.
  */
 #include <stdint.h>
+#include <string.h>
 
 #if defined(_WIN32) || defined(_WIN64)
 #include <winsock2.h>
@@ -25,7 +26,22 @@ typedef socklen_t xlang_socklen_t;
  * 语义差异：.x 用手动字节解析（无 libc 依赖）；seed 用 struct cast + ntohl/ntohs（libc 依赖）。两者语义等价。
  * rest 跨调用依赖：net_tcp_local/peer_addr_c 调用 net_sockaddr_in_pack_addr_port_c（thin 提供）。 */
 #ifndef XLANG_RUNTIME_NET_ADDR_FAST_FROM_X
-/* 记253／9.1: cold under #ifndef XLANG_RUNTIME_NET_ADDR_FAST_FROM_X removed */
+/* PLATFORM: WINDOWS — host-cc of this seed does not pass FROM_X, and the
+ * thin .x is CG002, so the pack body has to live here. Linux and Darwin
+ * compile runtime_net_addr_fast.x under FROM_X and must not see this
+ * definition. Layout matches that .x: port at bytes 2..3, addr at 4..7.
+ */
+int64_t net_sockaddr_in_pack_addr_port_c(uint8_t *sin_ptr) {
+    uint32_t port;
+    uint32_t addr;
+    if (sin_ptr == 0)
+        return 0;
+    port = ((uint32_t)sin_ptr[2] << 8) | (uint32_t)sin_ptr[3];
+    port &= 65535u;
+    addr = ((uint32_t)sin_ptr[4] << 24) | ((uint32_t)sin_ptr[5] << 16)
+         | ((uint32_t)sin_ptr[6] << 8) | (uint32_t)sin_ptr[7];
+    return ((int64_t)addr << 32) | (int64_t)port;
+}
 #else
 /* rest 模式：thin 函数由 .x 提供，extern 声明供 rest 部分调用 */
 extern int64_t net_sockaddr_in_pack_addr_port_c(uint8_t *sin_ptr);
@@ -55,6 +71,10 @@ int64_t net_tcp_peer_addr_c(int32_t fd) {
  * 【Asm/Perf】htonl/htons 编译为单条 bswap 指令（x86）或 rev（ARM）。 */
 void net_tcp_set_addr_port_buf_c(uint8_t *sin, uint32_t addr_u32, uint32_t port_u32) {
     struct sockaddr_in *sa = (struct sockaddr_in *)(void *)sin;
+    /* PLATFORM: WINDOWS — Winsock bind rejects a sockaddr whose sin_zero
+     * is stack garbage. The caller passes a 16-byte buffer.
+     */
+    memset(sa, 0, sizeof(*sa));
     sa->sin_family = AF_INET;
     sa->sin_port = htons((uint16_t)(port_u32 & 0xffffu));
     sa->sin_addr.s_addr = htonl(addr_u32);

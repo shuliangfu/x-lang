@@ -35,13 +35,22 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+/* PLATFORM: WINDOWS — Winsock has no POSIX struct iovec. The udp-batch
+ * seed names that type (msg_iov points at it). Same two-field layout as
+ * the previous anonymous member, so mmsg loops stay source-compatible.
+ */
+#ifndef _IOVEC_DEFINED
+#define _IOVEC_DEFINED
+struct iovec {
+  void   *iov_base;
+  size_t  iov_len;
+};
+#endif
+
 struct msghdr {
   void         *msg_name;
   int           msg_namelen;
-  struct {
-    void   *iov_base;
-    size_t  iov_len;
-  }            *msg_iov;
+  struct iovec *msg_iov;
   int           msg_iovlen;
   void         *msg_control;
   size_t        msg_controllen;

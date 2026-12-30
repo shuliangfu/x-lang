@@ -258,3 +258,36 @@ int32_t net_udp_bind_c(uint32_t addr_u32, uint32_t port_u32) {
     }
     return fd;
 }
+
+/* PLATFORM: WINDOWS — std/net/tcp.x is CG002 on the product asm compiler, so
+ * the non-Linux net_accept_many_c body never lands in net.o. runtime_net_workers.o
+ * calls it with a COFF REL32. A weak def does not survive ld -r (nm shows
+ * `w` and no address), and that relocation then fails. Linux defines the
+ * strong symbol in tcp.x and does not host-cc this seed.
+ */
+int32_t net_accept_many_c(int32_t listener_fd, int32_t *out_fds, int n,
+                                                uint32_t timeout_ms) {
+    int i;
+    if (n <= 0 || out_fds == 0)
+        return 0;
+    for (i = 0; i < n; i++) {
+        int fd;
+        if (i == 0 && timeout_ms != 0) {
+            struct pollfd pfd;
+            pfd.fd = (int)listener_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            if (xlang_net_poll((void *)&pfd, 1u, (int)timeout_ms) <= 0)
+                return i;
+        }
+        fd = xlang_net_accept((int)listener_fd, NULL, NULL);
+        if (fd < 0)
+            return i;
+        if (xlang_net_fcntl(fd, F_SETFL, O_NONBLOCK) != 0) {
+            xlang_net_close(fd);
+            return i;
+        }
+        out_fds[i] = fd;
+    }
+    return n;
+}

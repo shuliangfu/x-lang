@@ -112,6 +112,63 @@ ensure_std_c_o() {
         xlang_compiler_make "$make_rel" || return 1
       fi
       ;;
+    std/net/net.o)
+      # PLATFORM: WINDOWS — product asm of std/net/*.x is CG002, and a failed
+      # net_merge used to return without net.o. make's fast path then looks
+      # successful to the caller (this function has no set -e). tests/net
+      # links net_tcp_listen_c only from this object.
+      if ! nm "$repo_rel" 2>/dev/null | grep -q 'net_tcp_listen_c'; then
+        echo "ensure_std_c_o: $repo_rel missing net_tcp_listen_c — force rebuild" >&2
+        rm -f "$repo_rel"
+        xlang_compiler_make "$make_rel" || return 1
+        if ! nm "$repo_rel" 2>/dev/null | grep -q 'net_tcp_listen_c'; then
+          echo "ensure_std_c_o: $repo_rel still missing net_tcp_listen_c" >&2
+          return 1
+        fi
+      fi
+      ;;
+    std/io/driver.o)
+      # PLATFORM: WINDOWS — product ensure asm -c's driver.x when the .o is
+      # missing. That object calls std_io_core_xlang_io_* and does not define
+      # the c_face std_io_driver_* names. need_net always links this file.
+      if ! nm "$repo_rel" 2>/dev/null | awk '$2=="T" && $3=="std_io_driver_register" { found=1 } END { exit found ? 0 : 1 }'; then
+        echo "ensure_std_c_o: $repo_rel missing std_io_driver_register — force rebuild" >&2
+        rm -f "$repo_rel"
+        xlang_compiler_make "$make_rel" || return 1
+        if ! nm "$repo_rel" 2>/dev/null | awk '$2=="T" && $3=="std_io_driver_register" { found=1 } END { exit found ? 0 : 1 }'; then
+          echo "ensure_std_c_o: $repo_rel still missing std_io_driver_register" >&2
+          return 1
+        fi
+      fi
+      ;;
+    std/thread/thread.o)
+      # PLATFORM: WINDOWS — mod.x only references thread_*_c. The product
+      # COFF symbol check does not push runtime_thread_glue.o, so those
+      # undefs fail the link. Fold the glue into this object. Linux and
+      # Darwin already emit the bodies in the asm leaf.
+      case "$(uname -s 2>/dev/null || echo Unknown)" in
+        MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+          if ! nm "$repo_rel" 2>/dev/null | awk '$2=="T" && $3=="thread_create_c" { found=1 } END { exit found ? 0 : 1 }'; then
+            echo "ensure_std_c_o: $repo_rel missing thread_create_c — fold glue" >&2
+            if [ ! -s "$repo_rel" ]; then
+              xlang_compiler_make "$make_rel" || return 1
+            fi
+            (
+              cd compiler || exit 1
+              XLANG_G05_PREFER_X_O=1 XLANG_HOST_CC_SEED_FORCE=1 \
+                bash scripts/ensure_host_cc_seed_o.sh try-runtime-os-prefer runtime_thread_glue.o
+            ) || return 1
+            ld -r --allow-multiple-definition -o "${repo_rel}.merge" \
+              "$repo_rel" compiler/runtime_thread_glue.o || return 1
+            mv "${repo_rel}.merge" "$repo_rel"
+            if ! nm "$repo_rel" 2>/dev/null | awk '$2=="T" && $3=="thread_create_c" { found=1 } END { exit found ? 0 : 1 }'; then
+              echo "ensure_std_c_o: $repo_rel still missing thread_create_c" >&2
+              return 1
+            fi
+          fi
+          ;;
+      esac
+      ;;
     std/base64/base64.o)
       if ! nm "$repo_rel" 2>/dev/null | grep -q 'std_base64_encode_standard'; then
         echo "ensure_std_c_o: $repo_rel missing std_base64_encode_standard — force rebuild" >&2
