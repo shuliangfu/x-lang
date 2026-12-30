@@ -737,7 +737,19 @@ case "$HOST_OS" in
     if nm -u "$ROOT/std/heap/heap.o" | grep -q 'posix_memalign'; then
       fail "windows heap.o still undefined posix_memalign"
     fi
-    log "step8prep: string.o=$(wc -c < "$ROOT/std/string/string.o" | tr -d ' ') heap.o=$(wc -c < "$ROOT/std/heap/heap.o" | tr -d ' ')"
+    # encoding.o is mod.x + encoding.x plus COFF jmp stubs. string.o then
+    # weak-absorbs heap.o and mem.o so the product link, which pulls
+    # string.o and not those two, still resolves arena64 and mem_copy.
+    # ensure keeps a non-empty .o, so this has to land before step 8.
+    # PLATFORM: WINDOWS
+    set +e
+    XLANG="$XLANG" bash "$SCRIPT_DIR/xlang_win_l4_leaf_prep.sh" all 2>&1 | tee -a "$LOG"
+    _enc_rc=${PIPESTATUS[0]}
+    set -e
+    if [ "$_enc_rc" -ne 0 ]; then
+      fail "windows encoding.o / string weak-merge failed (rc=$_enc_rc)"
+    fi
+    log "step8prep: string.o=$(wc -c < "$ROOT/std/string/string.o" | tr -d ' ') heap.o=$(wc -c < "$ROOT/std/heap/heap.o" | tr -d ' ') encoding.o=$(wc -c < "$ROOT/std/encoding/encoding.o" | tr -d ' ')"
     ;;
 esac
 

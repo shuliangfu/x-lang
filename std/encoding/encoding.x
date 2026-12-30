@@ -23,15 +23,45 @@
 export const UTF8_CONT_MASK: u8 = 0xC0;
 export const UTF8_CONT_VAL: u8 = 0x80;
 
-/* See implementation. */
-export const HEX_LOWER: u8[16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102];
-/* See implementation. */
-export const HEX_UPPER: u8[16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70];
-/* See implementation. */
-export const B32_ALPHABET: u8[32] = [
-  65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
-  81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 50, 51, 52, 53, 54, 55
-];
+/**
+ * Lowercase hex digit for nibble `i`.
+ * A top-level `u8[]` initializer CG002s on the product compiler, so the
+ * 16 ASCII bytes live in this function.
+ * @param i usize — nibble, 0 through 15
+ * @return u8 — ASCII `0-9` or `a-f`
+ * PLATFORM: SHARED
+ */
+function hex_lower_byte(i: usize): u8 {
+  let t: u8[16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102];
+  return t[i];
+}
+
+/**
+ * Uppercase hex digit for nibble `i`.
+ * Same local-table shape as `hex_lower_byte`.
+ * @param i usize — nibble, 0 through 15
+ * @return u8 — ASCII `0-9` or `A-F`
+ * PLATFORM: SHARED
+ */
+function hex_upper_byte(i: usize): u8 {
+  let t: u8[16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70];
+  return t[i];
+}
+
+/**
+ * Base32 alphabet byte at index `i`.
+ * Same local-table shape as `hex_lower_byte`.
+ * @param i usize — index, 0 through 31
+ * @return u8 — RFC 4648 alphabet byte
+ * PLATFORM: SHARED
+ */
+function b32_alphabet_byte(i: usize): u8 {
+  let t: u8[32] = [
+    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 50, 51, 52, 53, 54, 55
+  ];
+  return t[i];
+}
 
 /** Exported function `utf8_first_byte_len`.
  * Query helper `utf8_first_byte_len`.
@@ -268,8 +298,8 @@ export function encoding_hex_encode_c(src: *u8, src_len: i32, out: *u8, out_cap:
   if (src == 0 || out == 0 || src_len < 0) { return -1; }
   if (out_cap < src_len * 2) { return -1; }
   while (i < src_len) {
-    out[i * 2] = HEX_LOWER[((src[i] >> 4) & 15) as usize];
-    out[i * 2 + 1] = HEX_LOWER[(src[i] & 15)];
+    out[i * 2] = hex_lower_byte(((src[i] >> 4) & 15) as usize);
+    out[i * 2 + 1] = hex_lower_byte((src[i] & 15) as usize);
     i = i + 1;
   }
   return src_len * 2;
@@ -355,7 +385,7 @@ export function encoding_base32_encode_c(src: *u8, src_len: i32, out: *u8, out_c
     if (bits >= 5) {
       val = (buffer >> (bits - 5)) & 0x1F;
       bits = bits - 5;
-      out[o] = B32_ALPHABET[val];
+      out[o] = b32_alphabet_byte(val as usize);
       o = o + 1;
     }
   }
@@ -433,8 +463,8 @@ export function encoding_percent_encode_c(src: *u8, src_len: i32, out: *u8, out_
     } else {
       if (o + 3 > out_cap) { return -1; }
       out[o] = 37;
-      out[o + 1] = HEX_UPPER[((c >> 4) & 15)];
-      out[o + 2] = HEX_UPPER[(c & 15)];
+      out[o + 1] = hex_upper_byte(((c >> 4) & 15) as usize);
+      out[o + 2] = hex_upper_byte((c & 15) as usize);
       o = o + 3;
     }
     i = i + 1;
