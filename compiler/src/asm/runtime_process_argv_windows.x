@@ -18,10 +18,12 @@
 // runtime_process_argv.o.
 //
 // One pure-asm shot. No seed rest, no gcc -E, no host cc, no retry.
-// The C seed's bind has no Win32 branch: it returns without reading
-// the CRT. There is no constructor syntax and nothing to bind, so
-// both bind functions return immediately. Getters read the globals.
-// Codegen in another translation unit may store them.
+// Getters prefer a codegen store in the globals. When those are still
+// clear, they read kernel32 GetCommandLineA. That string is the official
+// process command line, so argc is at least 1 when it is non-empty and
+// argv[0] is that pointer. There is no constructor and no file-level
+// store: this compiler drops those. Codegen in another translation
+// unit may still store the globals.
 //
 // This file does not call malloc and does not put a buffer on the stack.
 // process_args_count_c and process_arg_c are weakened after emit so
@@ -101,8 +103,16 @@ export function runtime_process_argv_x_w1529_anchor(): i32 {
 }
 
 /**
- * Public bind name. The C body does not read a Win32 CRT, so this
- * returns without touching the globals.
+ * Official process command line. kernel32, not a guessed CRT global.
+ * @return *u8 — command line, or null
+ * PLATFORM: WINDOWS x86_64.
+ */
+export extern "C" function GetCommandLineA(): *u8;
+
+/**
+ * Public bind name. Windows has no constructor here, and this compiler
+ * drops a store to the file-level argc/argv lets, so the bind stays a
+ * no-op. The getters read GetCommandLineA when the globals are clear.
  * @return void
  * PLATFORM: WINDOWS x86_64.
  */
@@ -122,35 +132,77 @@ export function xlang_process_argv_bind_from_crt(): void {
 }
 
 /**
- * Read the process argc from the global.
+ * Read the process argc. Load the global into a local first: a bare
+ * `return xlang_process_argc` folds to movabs $0, and the ensure rename
+ * treats the first Lxml relocation in this function as the count.
+ * A positive global with a non-null vector wins (codegen store).
+ * Otherwise a non-empty GetCommandLineA means argc is at least 1.
  * @return i32 — argument count, or 0 when unset
  * PLATFORM: WINDOWS x86_64.
  */
 #[no_mangle]
 export function process_xlang_argc_get(): i32 {
-  return xlang_process_argc;
+  let n: i32 = 0;
+  let bound: *u8 = 0;
+  let cmd: *u8 = 0;
+  let b: u8 = 0;
+  n = xlang_process_argc;
+  bound = xlang_process_argv;
+  if (n > 0 && bound != 0 as *u8) {
+    return n;
+  }
+  unsafe {
+    cmd = GetCommandLineA();
+  }
+  if (cmd == 0 as *u8) {
+    return 0;
+  }
+  b = cmd[0];
+  if (b == 0) {
+    return 0;
+  }
+  return 1;
 }
 
 /**
- * Read argv[i]. A negative index, a null vector, or an index past
- * argc returns null.
+ * Read argv[i]. A negative index returns 0. When the globals are
+ * already bound, the slot load is local. Otherwise index 0 is the
+ * GetCommandLineA pointer and any other index is 0.
  * @param i i32 — argument index; negative is rejected
  * @return i64 — argument pointer bits in rax, or 0; link name unchanged
  * PLATFORM: WINDOWS — the installed product cannot asm-emit this *u8 return.
  */
 #[no_mangle]
 export function process_xlang_argv_get(i: i32): i64 {
-  if (xlang_process_argv == 0 as *u8) {
-    return 0;
-  }
+  let n: i32 = 0;
+  let bound: *u8 = 0;
+  let cmd: *u8 = 0;
+  let b: u8 = 0;
   if (i < 0) {
     return 0;
   }
-  if (i >= xlang_process_argc) {
+  n = xlang_process_argc;
+  bound = xlang_process_argv;
+  if (n > 0 && bound != 0 as *u8) {
+    if (i >= n) {
+      return 0;
+    }
+    return process_argv_slot_i64(bound, i);
+  }
+  if (i != 0) {
     return 0;
   }
-  // Slot load is local. User links do not have driver_argv_at.
-  return process_argv_slot_i64(xlang_process_argv, i);
+  unsafe {
+    cmd = GetCommandLineA();
+  }
+  if (cmd == 0 as *u8) {
+    return 0;
+  }
+  b = cmd[0];
+  if (b == 0) {
+    return 0;
+  }
+  return cmd as i64;
 }
 
 /**

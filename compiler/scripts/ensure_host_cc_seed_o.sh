@@ -31949,11 +31949,27 @@ ensure_std_core_prefer_one() {
           ;;
       esac
       if [ "$_pargs_asm" != "1" ] && [ -n "$x_src" ] && [ -f "$x_src" ] && [ -x ./xlang_asm ]; then
-        if ! ./xlang_asm -x -E -L .. "$x_src" >"$seed" 2>/dev/null \
-           || ! grep -q '^int32_t process_args_count_c(' "$seed" \
-           || ! grep -q '^uint8_t \* process_arg_c(' "$seed"; then
-          echo "ensure_host_cc_seed_o: process args .x regen failed; cold seed needed" >&2
-          return 1
+        # Write -E to a temp. A rejected emit must not truncate $seed.
+        # The .x returns i64 (pointer bits) because the product cannot
+        # asm-emit *u8. Windows -E therefore emits `int64_t process_arg_c`.
+        # The old check required `uint8_t *` and returned 1, so process_merge
+        # never linked argv + import_alias and run-process died on
+        # std_process_arg / process_xlang_argc_get. Accept both spellings.
+        # PLATFORM: WINDOWS (Linux/Darwin take the asm branch above).
+        _pargs_e="$(mktemp "${TMPDIR:-/tmp}/proc_args_e.XXXXXX")"
+        if ./xlang_asm -x -E -L .. "$x_src" >"$_pargs_e" 2>/dev/null \
+           && grep -q '^int32_t process_args_count_c(' "$_pargs_e" \
+           && grep -qE '^(uint8_t \*|int64_t) process_arg_c\(' "$_pargs_e"; then
+          cp "$_pargs_e" "$seed" || { rm -f "$_pargs_e"; return 1; }
+          rm -f "$_pargs_e"
+        else
+          rm -f "$_pargs_e"
+          if ! grep -q '^int32_t process_args_count_c(' "$seed" \
+             || ! grep -qE '^(uint8_t \*|int64_t) process_arg_c\(' "$seed"; then
+            echo "ensure_host_cc_seed_o: process args .x regen failed; cold seed needed" >&2
+            return 1
+          fi
+          echo "ensure_host_cc_seed_o: process args .x regen rejected; keep existing $seed" >&2
         fi
       fi
       if [ "$_pargs_asm" != "1" ] && [ ! -f "$seed" ]; then

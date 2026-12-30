@@ -49,8 +49,11 @@
 // See implementation.
 // See implementation.
 // See implementation.
-// Cap residual 9.1.3: Linux getpid/getppid → std.sys.linux (raw_syscall).
-const linux = import("std.sys.linux");
+// Cap residual 9.1.3: getpid/getppid go through process_*_c.
+// That glue is xlang_proc_getpid / xlang_proc_getppid (Linux raw
+// syscall, Darwin raw syscall, Windows GetCurrentProcessId).
+// One body, no cfg: this product compiler drops every same-name
+// cfg copy, so Windows typeck saw no getpid.
 
 extern function process_args_count_c(): i32;
 extern function process_arg_c(i: i32): *u8;
@@ -140,21 +143,10 @@ export function unsetenv(name: *u8): i32 {
   return _rc;
 }
 /** Exported function `getpid`.
- * Process id. Linux: Cap residual 9.1.3 via std.sys.linux.linux_getpid
- * (raw_syscall0). Other OS: process_getpid_c glue.
+ * Process id via process_getpid_c (Cap xlang_proc_getpid).
  * @return i32
- * PLATFORM: LINUX raw; else glue
+ * PLATFORM: SHARED.
  */
-#[cfg(target_os = "linux")]
-export function getpid(): i32 {
-  return linux.linux_getpid();
-}
-
-/** Exported function `getpid`.
- * Implements `getpid` (non-Linux: OS glue / libc or Win API).
- * @return i32
- */
-#[cfg(not(target_os = "linux"))]
 export function getpid(): i32 {
   let _rc: i32 = 0;
   unsafe { _rc = process_getpid_c(); }
@@ -162,20 +154,11 @@ export function getpid(): i32 {
 }
 
 /** Exported function `getppid`.
- * Parent process id. Linux: Cap residual 9.1.3 via linux_getppid.
+ * Parent process id via process_getppid_c (Cap xlang_proc_getppid).
+ * Windows glue returns -1; the Windows runner skips that case.
  * @return i32
- * PLATFORM: LINUX raw; else glue
+ * PLATFORM: SHARED.
  */
-#[cfg(target_os = "linux")]
-export function getppid(): i32 {
-  return linux.linux_getppid();
-}
-
-/** Exported function `getppid`.
- * Implements `getppid` (non-Linux glue).
- * @return i32
- */
-#[cfg(not(target_os = "linux"))]
 export function getppid(): i32 {
   let _rc: i32 = 0;
   unsafe { _rc = process_getppid_c(); }
