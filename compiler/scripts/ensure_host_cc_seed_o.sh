@@ -918,6 +918,46 @@ ensure_path_fast_darwin_pure() {
   return 0
 }
 
+# Windows product path.o is std/path/mod.x, not the gutted C seed.
+# seeds/runtime_path_fast.from_x.c has no function bodies, so host-cc
+# writes an empty object and run-path.sh misses std_path_sep.
+# Linux keeps
+# runtime_path_fast.x (symbol std_path_sep). No host cc.
+# PLATFORM: WINDOWS.
+# $1 = output object (default ../std/path/path.o, cwd is compiler/).
+ensure_path_mod_windows() {
+  local o="${1:-../std/path/path.o}"
+  local xsrc="../std/path/mod.x"
+  local log=""
+  local nm_out=""
+  local sym=""
+  if [ ! -x ./xlang ] || [ ! -f "$xsrc" ]; then
+    echo "ensure_path_mod_windows: need ./xlang and $xsrc" >&2
+    return 1
+  fi
+  mkdir -p "$(dirname "$o")"
+  log="${o}.asm.log"
+  rm -f "$o"
+  if ! ./xlang -backend asm -c -L .. -o "$o" "$xsrc" >"$log" 2>&1 || [ ! -s "$o" ]; then
+    echo "ensure_path_mod_windows: asm -c failed for $xsrc" >&2
+    cat "$log" >&2
+    rm -f "$o"
+    return 1
+  fi
+  nm_out=$(nm "$o" 2>/dev/null || true)
+  for sym in std_path_empty_len std_path_join std_path_clean std_path_sep; do
+    if ! printf '%s\n' "$nm_out" | grep -E " T ${sym}$" >/dev/null; then
+      echo "ensure_path_mod_windows: missing T ${sym}" >&2
+      cat "$log" >&2
+      rm -f "$o"
+      return 1
+    fi
+  done
+  rm -f "$log"
+  echo "ensure_path_mod_windows: $o <- std/path/mod.x (pure-asm)"
+  return 0
+}
+
 # w1101: Darwin arm64 and Linux runtime_sqlite_glue_stub.o are the no-libsqlite3 face.
 # Every call returns -9, or 0 for the column and handle readers.
 # The real sqlite3 forwards are ensure_sqlite_glue_darwin_pure.
@@ -6840,13 +6880,20 @@ ensure_one() {
     fi
   fi
 
-  # w1081: Darwin arm64 and Linux path helpers are the .x, not this seed.
-  # Linux miss does not cc. Windows path_sep_c is '\\' and keeps host-cc.
-  # PLATFORM: MACOS|DARWIN arm64 | LINUX. WINDOWS stays on the seed.
+  # w1081: Darwin arm64 and Linux path helpers are runtime_path_fast.x.
+  # Linux miss does not cc. Windows host-cc of the seed is an empty
+  # object (bodies removed). Windows pure-asms std/path/mod.x.
+  # PLATFORM: MACOS|DARWIN arm64 | LINUX | WINDOWS. No gcc -E.
   if [ "$(basename "$seed")" = "runtime_path_fast.from_x.c" ]; then
     local pf_s pf_m
     pf_s="$(uname -s 2>/dev/null || echo Unknown)"
     pf_m="$(uname -m 2>/dev/null || echo unknown)"
+    case "$pf_s" in
+      MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+        ensure_path_mod_windows "$out" || return 1
+        return 0
+        ;;
+    esac
     if [ "$pf_s" = "Linux" ]; then
       if [ ! -x ./xlang ] || [ ! -f src/asm/runtime_path_fast.x ]; then
         echo "ensure_host_cc_seed_o path-fast: pure-asm needs ./xlang and src/asm/runtime_path_fast.x" >&2
@@ -31823,15 +31870,20 @@ ensure_std_core_prefer_one() {
         echo "ensure_host_cc_seed_o try-std-core-prefer: missing seed $seed for $o" >&2
         return 1
       fi
-      # w1081: Darwin arm64 and Linux path.o is one TU. Pure-asm the .x first.
-      # xlang-c still emits C and host-cc's it, so it is not the first path.
-      # Linux miss does not cc. Windows keeps the branches below.
-      # No gcc -E of this seed.
-      # PLATFORM: MACOS|DARWIN arm64 | LINUX. WINDOWS stays on the seed.
+      # w1081: Darwin arm64 and Linux path.o is runtime_path_fast.x.
+      # Linux miss does not cc. Windows pure-asms std/path/mod.x.
+      # The C seed has no bodies. No gcc -E of this seed.
+      # PLATFORM: MACOS|DARWIN arm64 | LINUX | WINDOWS.
       if [ "$x_src" = "src/asm/runtime_path_fast.x" ]; then
         local pf_s pf_m
         pf_s="$(uname -s 2>/dev/null || echo Unknown)"
         pf_m="$(uname -m 2>/dev/null || echo unknown)"
+        case "$pf_s" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+            ensure_path_mod_windows "$o" || return 1
+            return 0
+            ;;
+        esac
         if [ "$pf_s" = "Linux" ]; then
           if [ ! -x ./xlang ] || [ ! -f src/asm/runtime_path_fast.x ]; then
             echo "ensure_host_cc_seed_o path-fast: pure-asm needs ./xlang and src/asm/runtime_path_fast.x" >&2
