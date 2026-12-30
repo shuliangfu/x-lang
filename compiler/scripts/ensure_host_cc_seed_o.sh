@@ -4749,6 +4749,19 @@ ensure_process_argv_w1529() {
     echo "ensure: $o missing $xsrc; no host cc" >&2
     return 1
   fi
+  # Windows product tip folds `return xlang_process_argc` to movabs $0 and
+  # drops the argc common, so the Lxml rename cannot see it. The Nov 05
+  # aside still emits both commons. Prefer that aside when it is present.
+  # PLATFORM: WINDOWS x86_64.
+  case "$os_s" in
+    Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+      if [ -x ./xlang.pre_l4_aside ]; then
+        export XLANG=./xlang.pre_l4_aside
+      elif [ -x ./xlang.pre_l4_aside.exe ]; then
+        export XLANG=./xlang.pre_l4_aside.exe
+      fi
+      ;;
+  esac
   if [ "$FORCE" != "1" ] && [ -f "$o" ] && [ ! "$xsrc" -nt "$o" ] \
     && r3_prefer_nm_has_sym "$o" runtime_process_argv_x_w1529_anchor \
     && r3_prefer_nm_has_sym "$o" xlang_process_argc \

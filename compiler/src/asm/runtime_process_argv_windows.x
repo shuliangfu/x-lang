@@ -42,8 +42,42 @@ export let xlang_process_argc: i32 = 0;
  */
 export let xlang_process_argv: *u8 = 0 as *u8;
 
-/** Slot load: table is *u8, element is *u8. PLATFORM: WINDOWS. */
-export extern "C" function driver_argv_at(argv: *u8, i: i32): *u8;
+/**
+ * Load argv[i] as an 8-byte little-endian pointer.
+ * User links push this object without runtime_link_abi.o, so the load
+ * cannot call driver_argv_at (that symbol is only in the compiler TU).
+ * @param argv *u8 — process argv table; null → 0
+ * @param i i32 — slot index; negative → 0
+ * @return i64 — pointer bits, or 0
+ * PLATFORM: WINDOWS x86_64.
+ */
+function process_argv_slot_i64(argv: *u8, i: i32): i64 {
+  let off: i32 = 0;
+  if (argv == 0 as *u8) {
+    return 0;
+  }
+  if (i < 0) {
+    return 0;
+  }
+  off = i * 8;
+  unsafe {
+    // Same LE cell as driver_abi_load_usize_le. Parens on the lit cast:
+    // the Windows tip rejects a bare lit-as on the let RHS.
+    let m: i64 = (256 as i64);
+    let m2: i64 = m * m;
+    let m4: i64 = m2 * m2;
+    let a0: i64 = (argv[off] as i64);
+    let a1: i64 = a0 + (argv[off + 1] as i64) * m;
+    let a2: i64 = a1 + (argv[off + 2] as i64) * m2;
+    let a3: i64 = a2 + (argv[off + 3] as i64) * (m2 * m);
+    let a4: i64 = a3 + (argv[off + 4] as i64) * m4;
+    let a5: i64 = a4 + (argv[off + 5] as i64) * (m4 * m);
+    let a6: i64 = a5 + (argv[off + 6] as i64) * (m4 * m2);
+    let a7: i64 = a6 + (argv[off + 7] as i64) * (m4 * m2 * m);
+    return a7;
+  }
+  return 0;
+}
 
 /**
  * Doc anchor for this translation unit.
@@ -106,7 +140,6 @@ export function process_xlang_argc_get(): i32 {
  */
 #[no_mangle]
 export function process_xlang_argv_get(i: i32): i64 {
-  let slot: *u8 = 0 as *u8;
   if (xlang_process_argv == 0 as *u8) {
     return 0;
   }
@@ -116,11 +149,8 @@ export function process_xlang_argv_get(i: i32): i64 {
   if (i >= xlang_process_argc) {
     return 0;
   }
-  // Slot load stays in driver_argv_at. PLATFORM: WINDOWS.
-  unsafe {
-    slot = driver_argv_at(xlang_process_argv, i);
-  }
-  return slot as i64;
+  // Slot load is local. User links do not have driver_argv_at.
+  return process_argv_slot_i64(xlang_process_argv, i);
 }
 
 /**
