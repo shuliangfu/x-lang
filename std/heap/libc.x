@@ -21,7 +21,9 @@
 // See implementation.
 //
 // See implementation.
-// - libc：malloc、free、realloc、calloc、posix_memalign、getenv
+// - libc: malloc, free, realloc, calloc, getenv.
+//   Aligned blocks are malloc returns so free() can release them.
+//   MinGW has no posix_memalign symbol for the pure-asm object.
 // See implementation.
 
 const mem = import("core.mem");
@@ -34,7 +36,6 @@ extern "C" function malloc(size: usize): *u8;
 extern "C" function free(ptr: *u8): void;
 extern "C" function realloc(ptr: *u8, new_size: usize): *u8;
 extern "C" function calloc(nmemb: usize, size: usize): *u8;
-extern "C" function posix_memalign(memptr: * *void, alignment: usize, size: usize): i32;
 extern "C" function getenv(name: *u8): *u8;
 
 /** Exported function `heap_libc_malloc`.
@@ -74,16 +75,30 @@ export function heap_libc_calloc(nmemb: usize, size: usize): *u8 {
   unsafe { return calloc(nmemb, size); }
   return 0 as *u8; // unreachable — typeck workaround
 }
-/** Exported function `heap_libc_posix_memalign`.
- * Implements `heap_libc_posix_memalign`.
- * @param memptr * *void
- * @param alignment usize
- * @param size usize
- * @return i32
+/**
+ * Allocate `size` bytes and write the pointer through `memptr`.
+ * The pointer is a malloc return, so heap_libc_free can release it.
+ * CRT malloc is already aligned to at least the pointer size. Requests
+ * above that (arena chunk align 64) are satisfied by heap_arena64_bump_c,
+ * which aligns the absolute address. MinGW's pure-asm link has no
+ * posix_memalign symbol; _aligned_malloc memory is not free-compatible.
+ * @param memptr * *void — destination for the block; null fails
+ * @param alignment usize — requested alignment; 0 fails
+ * @param size usize — byte count; 0 fails
+ * @return i32 — 0 on success, -1 on failure
+ * PLATFORM: SHARED — one malloc path on Linux, macOS, and Windows.
  */
 export function heap_libc_posix_memalign(memptr: * *void, alignment: usize, size: usize): i32 {
-  unsafe { return posix_memalign(memptr, alignment, size); }
-  return 0; // unreachable — typeck workaround
+  if (memptr == 0 || alignment == 0 || size == 0) {
+    return -1;
+  }
+  let raw: *u8 = heap_libc_malloc(size);
+  if (raw == 0) {
+    return -1;
+  }
+  let slot: * *u8 = memptr as * *u8;
+  unsafe { slot[0] = raw; }
+  return 0;
 }
 /** Exported function `heap_libc_getenv`.
  * Implements `heap_libc_getenv`.
@@ -95,8 +110,10 @@ export function heap_libc_getenv(name: *u8): *u8 {
   return 0 as *u8; // unreachable — typeck workaround
 }
 
-/* See implementation. */
-let XLANG_HEAP_TRACE_ENV: u8[17] = [88, 76, 65, 78, 71, 95, 72, 69, 65, 80, 95, 84, 82, 65, 67, 69, 0];
+/* PLATFORM: SHARED — the trace env name is a local, not a global u8[].
+ * The Windows product compiler CG002s a top-level byte-array initializer.
+ * "XLANG_HEAP_TRACE" plus a trailing NUL is 17 bytes.
+ */
 
 /* See implementation. */
 let xlang_heap_trace_on: i32 = -1;
@@ -116,14 +133,18 @@ allow(padding) struct LibcArena64 {
 }
 
 /**
- * See implementation.
- * See implementation.
+ * Return 1 when heap tracing is enabled.
+ * Reads getenv("XLANG_HEAP_TRACE") once and caches 0 or 1.
+ * @return i32 — 1 enabled, 0 disabled
+ * PLATFORM: SHARED — local name bytes avoid a global u8[] the product
+ * compiler cannot emit (CG002).
  */
 export function heap_trace_is_on(): i32 {
   if (xlang_heap_trace_on >= 0) {
     return xlang_heap_trace_on;
   }
-  let env: *u8 = heap_libc_getenv(&XLANG_HEAP_TRACE_ENV[0]);
+  let env_name: u8[17] = [88, 76, 65, 78, 71, 95, 72, 69, 65, 80, 95, 84, 82, 65, 67, 69, 0];
+  let env: *u8 = heap_libc_getenv(&env_name[0]);
   if (env != 0 && env[0] == 49) {
     xlang_heap_trace_on = 1;
   } else {
@@ -418,7 +439,13 @@ export function heap_arena64_bump_c(a: *LibcArena64, size: usize, obj_align: usi
     return 0 as *u8;
   }
   cur = a.off;
-  rem = cur % obj_align;
+  /* Absolute address, not the offset. The chunk itself is a malloc
+   * return (pointer-aligned, not necessarily 64). Offset modulo would
+   * miss that base misalignment.
+   * PLATFORM: SHARED
+   */
+  let abs_addr: usize = (a.chunk as usize) + cur;
+  rem = abs_addr % obj_align;
   if (rem != 0) {
     gap = obj_align - rem;
   }

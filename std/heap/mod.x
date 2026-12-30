@@ -28,8 +28,14 @@
 const heap_ops = import("std.heap.ops");
 const heap_libc = import("std.heap.libc");
 
-/* See implementation. */
-#[cfg(target_os = "linux")]
+/* PLATFORM: SHARED — always import page_mmap.
+ * The Windows product compiler's cfg-skip of
+ * `#[cfg] const name = import(...)` steps one token
+ * (parser_asm_skip_one_top_level_const_into_c miswire) and then
+ * drops later exports, including arena64_alloc. page_mmap.x parses
+ * on every target. The linux-only page_heap_* functions below stay
+ * cfg-gated, so Windows does not call mmap.
+ */
 const page_mmap = import("std.heap.page_mmap");
 
 /* See implementation. */
