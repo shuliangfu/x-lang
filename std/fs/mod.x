@@ -1,3 +1,10 @@
+#[cfg(target_os = "windows")]
+const fs_platform = import("std.fs.win32");
+#[cfg(not(target_os = "windows"))]
+const fs_platform = import("std.fs.posix");
+#[cfg(target_os = "linux")]
+const fs_freestanding = import("std.fs.freestanding_linux");
+
 // Copyright (C) 2026 ShuLiangfu <admin@shuliangfu.com>
 // SPDX-License-Identifier: Apache-2.0
 //
@@ -38,18 +45,6 @@
 const io = import("std.io");
 const driver = import("std.io.driver");
 
-/* See implementation. */
-#[cfg(target_os = "linux")]
-const fs_platform = import("std.fs.posix");
-#[cfg(target_os = "macos")]
-const fs_platform = import("std.fs.posix");
-/* See implementation. */
-#[cfg(target_os = "windows")]
-const fs_platform = import("std.fs.win32");
-
-/* See implementation. */
-#[cfg(target_os = "linux")]
-const fs_freestanding = import("std.fs.freestanding_linux");
 
 // See implementation.
 // See implementation.
@@ -774,6 +769,12 @@ export function dir_close(handle: i64): i32 {
   return fs_dir_close_c(handle);
 }
 
+/** Exported function `fs_module_anchor`.
+ * Implements `fs_module_anchor`.
+ * @return i32
+ */
+export function fs_module_anchor(): i32 { return 0; }
+
 /** Exported function `freestanding_fs_available`.
  * Memory management helper `freestanding_fs_available`.
  * @return i32
@@ -795,8 +796,3 @@ export function read_file(path: *u8, buf: *u8, cap: i32): i32 {
   return fs_freestanding.freestanding_read_file_into(path, buf, cap);
 }
 
-/** Exported function `fs_module_anchor`.
- * Implements `fs_module_anchor`.
- * @return i32
- */
-export function fs_module_anchor(): i32 { return 0; }

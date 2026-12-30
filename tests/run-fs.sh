@@ -99,6 +99,17 @@ export XLANG="$XLANG_BIN"
 export XLANG_LINK_XLANG="$XLANG_BIN"
 echo "XLANG=$XLANG_BIN"
 
+# PLATFORM: WINDOWS — product -o reuses std/fs/fs.o and does not rebuild it.
+# The in-compiler ensure of a missing fs.o is `xlang -c mod.x` only, which
+# leaves undefined std_fs_win32_*. Formal ld -r merges win32.o first.
+case "$(uname -s 2>/dev/null || echo Unknown)" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+    (
+      cd compiler && XLANG="$XLANG_BIN" bash scripts/xlang_compile_std_fs_formal.sh ../std/fs/fs.o
+    ) || die "formal std/fs/fs.o"
+    ;;
+esac
+
 run_case main tests/fs/main.x
 run_case write_read tests/fs/write_read.x
 rm -f tests/fs/.mmap_ro_tmp
