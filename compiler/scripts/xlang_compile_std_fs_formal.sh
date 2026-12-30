@@ -9,7 +9,7 @@
 # Authority: same product sources (std/fs/mod.x + posix via import); vehicle is only a
 # compile driver, not a second API surface (G.7).
 #
-# PLATFORM: LINUX|MACOS (POSIX formal; Windows gold N/A for this path).
+# PLATFORM: LINUX|MACOS posix formal; WINDOWS mod.x + win32.x (kernel32, no mswsock).
 #
 # Usage: xlang_compile_std_fs_formal.sh <out.o>
 # Env: XLANG=compiler binary (default ./xlang_asm → ./xlang → ./xlang-c)
@@ -28,7 +28,8 @@ fi
 # Catalog sources: std/fs/mod.x + posix.x (vehicle imports std.fs). PLATFORM: SHARED.
 if [ "${FORCE:-0}" != "1" ] && [ -f "$out_o" ]; then
   _fs_stale=0
-  for _s in ../std/fs/mod.x ../std/fs/posix.x std/fs/mod.x std/fs/posix.x \
+  for _s in ../std/fs/mod.x ../std/fs/posix.x ../std/fs/win32.x \
+            std/fs/mod.x std/fs/posix.x std/fs/win32.x \
             ../std/fs/freestanding_linux.x std/fs/freestanding_linux.x \
             ../std/sys/mod.x ../std/sys/linux.x ../std/sys/mmap.x \
             std/sys/mod.x std/sys/linux.x std/sys/mmap.x \
@@ -42,6 +43,21 @@ if [ "${FORCE:-0}" != "1" ] && [ -f "$out_o" ]; then
       break
     fi
   done
+  # PLATFORM: WINDOWS — a naive `xlang -c mod.x` fs.o has U std_fs_win32_* and
+  # is not the formal merge. Rebuild even when mtime says the leaf is new.
+  _fs_os_early="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$_fs_os_early" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      if ! nm "$out_o" 2>/dev/null | grep -qE ' T _?std_fs_win32_fs_dir_close_c$'; then
+        _fs_stale=1
+        echo "xlang_compile_std_fs_formal: windows $out_o missing win32 dir_close" >&2
+      fi
+      if nm -u "$out_o" 2>/dev/null | grep -q 'TransmitFile'; then
+        _fs_stale=1
+        echo "xlang_compile_std_fs_formal: windows $out_o still references TransmitFile" >&2
+      fi
+      ;;
+  esac
   # 10.75: compiler/ABI stamp
   if [ "$_fs_stale" = "0" ] && std_o_stale_vs_compiler "$out_o"; then
     _fs_stale=1
@@ -101,6 +117,15 @@ if [ "$_fs_os" = "Darwin" ] || { [ "$_fs_os" = "Linux" ] && [ "$_fs_mach" = "x86
       /*) ;;
       *) XLANG_BIN="$_fs_compiler_dir/${XLANG_BIN#./}" ;;
     esac
+    # PLATFORM: WINDOWS — mktemp under TEMP=C:\... is not a bash absolute path.
+    # Prefixing compiler/ onto C:\xlang_tmp makes the -c log redirect fail.
+    case "$tmp_dir" in
+      *[\\:]*)
+        if command -v cygpath >/dev/null 2>&1; then
+          tmp_dir=$(cygpath -u "$tmp_dir")
+        fi
+        ;;
+    esac
     case "$tmp_dir" in
       /*) ;;
       *) tmp_dir="$_fs_compiler_dir/$tmp_dir" ;;
@@ -152,7 +177,30 @@ if [ "$_fs_os" = "Darwin" ] || { [ "$_fs_os" = "Linux" ] && [ "$_fs_mach" = "x86
     # Retarget before the Darwin contract check. Prefer pure-asm; no FORCE_CC.
     # Linux posix.o has neither symbol.
     _fs_asm_ok=0
-    if "$XLANG_BIN" -backend asm -c -L "$_fs_L" -o "$tmp_dir/mod.o" "$_fs_mod" \
+    # PLATFORM: WINDOWS — posix.x cfg-after-header is P001 on this compiler,
+    # and the product leaf is win32.x. ld -r so fs.o defines std_fs_win32_*.
+    if [ "$_fs_win" = "1" ]; then
+      _fs_win32="std/fs/win32.x"
+      if "$XLANG_BIN" -backend asm -c -L "$_fs_L" -o "$tmp_dir/mod.o" "$_fs_mod" \
+          >"$tmp_dir/mod_asm.log" 2>&1 \
+        && [ -s "$tmp_dir/mod.o" ] \
+        && nm "$tmp_dir/mod.o" 2>/dev/null | grep -qE ' T _?std_fs_invalid$' \
+        && "$XLANG_BIN" -backend asm -c -L "$_fs_L" -o "$tmp_dir/win32.o" "$_fs_win32" \
+          >"$tmp_dir/win32_asm.log" 2>&1 \
+        && [ -s "$tmp_dir/win32.o" ] \
+        && nm "$tmp_dir/win32.o" 2>/dev/null | grep -qE ' T _?std_fs_win32_fs_open_read_c$' \
+        && nm "$tmp_dir/win32.o" 2>/dev/null | grep -qE ' T _?std_fs_win32_fs_dir_close_c$' \
+        && ! nm -u "$tmp_dir/win32.o" 2>/dev/null | grep -q 'TransmitFile' \
+        && ld -r -o "$tmp_dir/fs_formal_raw.o" "$tmp_dir/mod.o" "$tmp_dir/win32.o" \
+          >"$tmp_dir/ld_asm.err" 2>&1; then
+        _fs_asm_ok=1
+      else
+        echo "xlang_compile_std_fs_formal: Windows mod.o+win32.o failed" >&2
+        cat "$tmp_dir/mod_asm.log" "$tmp_dir/win32_asm.log" "$tmp_dir/ld_asm.err" >&2 || true
+        exit 1
+      fi
+    fi
+    if [ "$_fs_win" != "1" ] && "$XLANG_BIN" -backend asm -c -L "$_fs_L" -o "$tmp_dir/mod.o" "$_fs_mod" \
         >"$tmp_dir/mod_asm.log" 2>&1 \
       && [ -s "$tmp_dir/mod.o" ] \
       && nm "$tmp_dir/mod.o" 2>/dev/null | grep -qE ' T _?std_fs_invalid$' \
@@ -193,7 +241,11 @@ if [ "$_fs_os" = "Darwin" ] || { [ "$_fs_os" = "Linux" ] && [ "$_fs_mach" = "x86
     if [ "$_fs_asm_ok" = "1" ]; then
       asm_ok=1
       raw_o="$tmp_dir/fs_formal_raw.o"
-      echo "xlang_compile_std_fs_formal: mod.o+posix.o <- asm"
+      if [ "$_fs_win" = "1" ]; then
+        echo "xlang_compile_std_fs_formal: mod.o+win32.o <- asm"
+      else
+        echo "xlang_compile_std_fs_formal: mod.o+posix.o <- asm"
+      fi
     else
       # knife256/10.2 Cap tip: tip xlang -backend asm mis-resolves std.fs
       # imports (../std/debug/std/fs/posix.x). Retry pure-asm with Cap tip REF

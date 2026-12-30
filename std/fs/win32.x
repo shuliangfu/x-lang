@@ -95,7 +95,6 @@ extern "C" function malloc(size: usize): *u8;
 extern "C" function free(ptr: *u8): void;
 extern "C" function memcpy(dst: *u8, src: *u8, n: usize): *u8;
 extern "C" function strlen(s: *u8): usize;
-extern "C" function TransmitFile(hSocket: *u8, hFile: *u8, nNumberOfBytesToWrite: u32, nNumberOfBytesPerSend: u32, lpOverlapped: *u8, lpTransmitBuffers: *u8, dwReserved: u32): i32;
 
 export const WIN32_INVALID_HANDLE: i64 = -1;
 export const GENERIC_READ: u32 = 0x80000000;
@@ -115,7 +114,6 @@ export const FILE_BEGIN: u32 = 0;
 export const FILE_CURRENT: u32 = 1;
 export const GetFileExInfoStandard: i32 = 0;
 export const FILE_ATTRIBUTE_DIRECTORY: u32 = 16;
-export const TF_USE_DEFAULT_WORKER: u32 = 0;
 export const _O_RDONLY: i32 = 0;
 export const _O_WRONLY: i32 = 1;
 export const _O_APPEND: i32 = 8;
@@ -431,26 +429,16 @@ export function fs_writev2_c(fd: i32, p0: *u8, l0: usize, p1: *u8, l1: usize): i
 }
 
 /** Exported function `fs_sendfile_c`.
- * Implements `fs_sendfile_c`.
- * @param out_fd i32
- * @param in_fd i32
- * @param count usize
- * @return i64
+ * Copy `count` bytes from `in_fd` to `out_fd`.
+ * @param out_fd i32 — destination descriptor
+ * @param in_fd i32 — source descriptor
+ * @param count usize — maximum bytes to copy
+ * @return i64 — bytes copied, or -1
+ * PLATFORM: WINDOWS — kernel32 ReadFile/WriteFile via fs_copy_file_range_c.
+ * TransmitFile is mswsock, and the product fs link does not pass -lmswsock.
  */
 export function fs_sendfile_c(out_fd: i32, in_fd: i32, count: usize): i64 {
-  let hFile: *u8 = fs_win32_handle_from_fd(in_fd);
-  let s: *u8 = fs_win32_handle_from_fd(out_fd);
-  let c: u32 = count as u32;
-  if (count > 0x7fffffff) {
-    c = 0x7fffffff;
-  }
-  if (hFile == 0) {
-    return -1;
-  }
-  unsafe { if (TransmitFile(s, hFile, c, 0, 0 as *u8, 0 as *u8, TF_USE_DEFAULT_WORKER) != 0) {
-    return count as i64;
-  } }
-  return -1;
+  return fs_copy_file_range_c(in_fd, out_fd, count);
 }
 
 /** Exported function `fs_pipe_splice_c`.
