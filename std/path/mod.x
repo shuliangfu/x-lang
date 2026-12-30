@@ -1,3 +1,12 @@
+/** Exported function `sep`.
+ * Implements `sep`.
+ * @return u8
+ * PLATFORM: SHARED - product clean and join write '/'. One function, no cfg.
+ * A cfg after empty_len drops every later function on the Windows compiler.
+ */
+export function sep(): u8 {
+  return 47 as u8;
+}
 // Copyright (C) 2026 ShuLiangfu <admin@shuliangfu.com>
 // SPDX-License-Identifier: Apache-2.0
 //
@@ -35,23 +44,6 @@
  * @return i32
  */
 export function empty_len(): i32 { return 0; }
-
-/** Exported function `sep`.
- * Implements `sep`.
- * @return u8
- */
-#[cfg(target_os = "windows")]
-export function sep(): u8 {
-  return 92 as u8;
-}
-/** Exported function `sep`.
- * Implements `sep`.
- * @return u8
- */
-#[cfg(not(target_os = "windows"))]
-export function sep(): u8 {
-  return 47 as u8;
-}
 
 /** Exported function `join`.
  * Implements `join`.
