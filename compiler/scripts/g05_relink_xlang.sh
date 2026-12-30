@@ -75,6 +75,42 @@ fi
 CC="${G05_CC:-cc}"
 CFLAGS="${G05_CFLAGS:-}"
 
+# PLATFORM: WINDOWS — lexer_parse_float_span's `(10 as f64)` is not
+# cvtsi2sd, so integer digits of a float literal are dropped
+# (`1.5` → 0.5). Weaken the lexer object and link the host-cc twin
+# before OBJS is snapshotted.
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+    _fs_c="src/runtime_pipeline_abi_lexer_parse_float_span_thin.c"
+    _fs_o="build_asm/selfhost_pabi/lexer_parse_float_span_hostcc.o"
+    _fs_sym="lexer_parse_float_span"
+    _fs_lex="lexer_x.o"
+    if [ -f "$_fs_c" ] && [ -f "$_fs_lex" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      "$CC" -c -O2 -o "$_fs_o" "$_fs_c" \
+        || { echo "g05_relink_xlang: float span hostcc compile failed" >&2; exit 1; }
+      if ! nm "$_fs_o" | grep -E " T [_]?${_fs_sym}\$" >/dev/null; then
+        echo "g05_relink_xlang: float span hostcc missing T $_fs_sym" >&2
+        exit 1
+      fi
+      if nm "$_fs_lex" | grep -E " T [_]?${_fs_sym}\$" >/dev/null; then
+        if [ ! -f "${_fs_lex}.pre_floatspan" ]; then
+          cp -f "$_fs_lex" "${_fs_lex}.pre_floatspan"
+        fi
+        objcopy --weaken-symbol="$_fs_sym" "$_fs_lex" \
+          || { echo "g05_relink_xlang: weaken $_fs_sym failed" >&2; exit 1; }
+        echo "g05_relink_xlang: weakened $_fs_sym in $_fs_lex" >&2
+      fi
+      case " $G05_OBJS " in
+        *" $_fs_o "*) ;;
+        *) G05_OBJS="$G05_OBJS $_fs_o"
+           echo "g05_relink_xlang: link $_fs_o" >&2
+           ;;
+      esac
+    fi
+    ;;
+esac
+
 # Stage 12.2.1: XLANG_FORBID_HOST_CC gate (no-op when flag unset; zero impact
 # on normal builds). When XLANG_FORBID_HOST_CC=1, replaces $CC with a wrapper
 # that logs and blocks all host-CC invocations — builds the zero-CC problem map.
@@ -1672,6 +1708,19 @@ case "$(uname -s 2>/dev/null)" in
       python3 scripts/win_patch_lexer_next_impl_eof_arm.py "$OUT" \
         || { echo "g05_relink_xlang: win_patch_lexer_next_impl_eof_arm failed" >&2; exit 1; }
     fi
+    # .x lexer_parse_float_span drops integer digits (1.0 → 0.0). The
+    # host-cc twin is linked, but the emit call stays inside lexer_x.o.
+    # Jmp each sub-$0x458 entry at the host-cc body. PLATFORM: WINDOWS.
+    if [ -f scripts/win_patch_lexer_parse_float_span_jmp.py ] && [ -f "$OUT" ]; then
+      python3 scripts/win_patch_lexer_parse_float_span_jmp.py "$OUT" \
+        || { echo "g05_relink_xlang: win_patch_lexer_parse_float_span_jmp failed" >&2; exit 1; }
+    fi
+    # Peek reads Token.float_val at +24. The live emitter stored it at +32,
+    # so `div = 1.0` became `div = 0.000000`. PLATFORM: WINDOWS.
+    if [ -f scripts/win_patch_lex_peek_float_slot.py ] && [ -f "$OUT" ]; then
+      python3 scripts/win_patch_lex_peek_float_slot.py "$OUT" \
+        || { echo "g05_relink_xlang: win_patch_lex_peek_float_slot failed" >&2; exit 1; }
+    fi
     ;;
 esac
 
@@ -1729,8 +1778,15 @@ _g05_cp_fresh() {
   # runs (DIG 2026-11-10, formal L4 @ de6a59418). PLATFORM: WINDOWS.
   case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      # Same path pair is one file when MinGW -o xlang lands on xlang.exe.
+      # A bare xlang left from an earlier copy is a different inode; that
+      # one must be replaced or ./xlang stays on the previous image.
       if [ "$1" = "$2.exe" ] || [ "$2" = "$1.exe" ]; then
-        return 0
+        _g05_i1=$(ls -i "$1" 2>/dev/null | awk '{print $1; exit}') || true
+        _g05_i2=$(ls -i "$2" 2>/dev/null | awk '{print $1; exit}') || true
+        if [ -n "$_g05_i1" ] && [ "$_g05_i1" = "$_g05_i2" ]; then
+          return 0
+        fi
       fi
       ;;
   esac
