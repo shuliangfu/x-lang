@@ -197,10 +197,20 @@ function rais_io_writev(fd: i32, iov: *u8, iovcnt: i32): i64 {
 
 // ---- integer text (snprintf %d/%u/%lld/%llu twin) ----
 
-/** Write decimal digits of v into out; return byte count. PLATFORM: SHARED */
+/**
+ * Write the decimal digits of v into out and return the byte count.
+ * @param v u64 — value to format; 0 writes one ASCII '0'
+ * @param out *u8 — caller-owned buffer; capacity at least 20 bytes
+ * @return i32 — digits written, from 1 to 20
+ * PLATFORM: SHARED — arm64 product codegen emits sdiv for u64 division, so a
+ * value whose top bit is set is peeled first (2^63 = 10 * 922337203685477580 + 8).
+ * The reverse copy counts with u64. In this large TU the Windows tip aside
+ * splits an i32 index across a dead stack slot and a typool global, and
+ * `while (k < n)` then never runs. u64 counters stay on one stack home.
+ */
 function rais_u64_digits(v: u64, out: *u8): i32 {
   let tmp: u8[24] = [];
-  let n: i32 = 0;
+  let nu: u64 = 0;
   let x: u64 = v;
   if (x == 0) {
     out[0] = 48;
@@ -212,51 +222,74 @@ function rais_u64_digits(v: u64, out: *u8): i32 {
     let h: u64 = x & 9223372036854775807;
     let r: u64 = (h % 10) + 8;
     tmp[0] = (48 + (r % 10)) as u8;
-    n = 1;
+    nu = 1;
     x = (h / 10) + 922337203685477580 + (r / 10);
   }
   while (x > 0) {
     let d: u64 = x % 10;
-    tmp[n] = (48 + d) as u8;
+    // Fresh i32 index. A long-lived i32 named n in this TU is spilled to one
+    // shared typool slot, so the next digit would land past the first.
+    let at: i32 = nu as i32;
+    tmp[at] = (48 + d) as u8;
     x = x / 10;
-    n = n + 1;
+    nu = nu + 1;
   }
-  let k: i32 = 0;
-  while (k < n) {
-    out[k] = tmp[n - 1 - k];
-    k = k + 1;
+  // Copy least-significant digit first, driven only by u64 homes.
+  let src: u64 = nu;
+  let dst: i32 = 0;
+  while (src > 0) {
+    src = src - 1;
+    let si: i32 = src as i32;
+    out[dst] = tmp[si];
+    dst = dst + 1;
   }
-  return n;
+  return dst;
 }
 
-/** Print unsigned v to fd 1, optional trailing newline. PLATFORM: SHARED */
+/**
+ * Print unsigned v to fd 1, with a newline when nl is not 0.
+ * @param v u64 — value to print
+ * @param nl i32 — non-zero appends one newline byte
+ * PLATFORM: SHARED — the byte count stays in a u64. An i32 count in this TU
+ * is spilled to a typool global that rais_u64_digits also writes.
+ */
 function rais_print_u64(v: u64, nl: i32): void {
   let b: u8[32] = [];
-  let n: i32 = rais_u64_digits(v, &b[0]);
+  let m: i32 = rais_u64_digits(v, &b[0]);
+  let nu: u64 = m as u64;
   if (nl != 0) {
-    b[n] = 10;
-    n = n + 1;
+    let ni: i32 = nu as i32;
+    b[ni] = 10;
+    nu = nu + 1;
   }
-  rais_io_write(1, &b[0], n as usize);
+  rais_io_write(1, &b[0], nu as usize);
 }
 
-/** Print signed v to fd 1, optional trailing newline. PLATFORM: SHARED */
+/**
+ * Print signed v to fd 1, with a newline when nl is not 0.
+ * @param v i64 — value to print; a leading '-' is written when v is negative
+ * @param nl i32 — non-zero appends one newline byte
+ * PLATFORM: SHARED — the sign offset and the digit count share one u64 so a
+ * negative value does not drop its first digit.
+ */
 function rais_print_i64(v: i64, nl: i32): void {
   let b: u8[32] = [];
-  let n: i32 = 0;
   let u: u64 = v as u64;
+  let nu: u64 = 0;
   if (v < 0) {
     b[0] = 45;
-    n = 1;
+    nu = 1;
     u = (0 as u64) - u;
   }
-  let m: i32 = rais_u64_digits(u, &b[n]);
-  n = n + m;
+  let at: i32 = nu as i32;
+  let m: i32 = rais_u64_digits(u, &b[at]);
+  nu = nu + (m as u64);
   if (nl != 0) {
-    b[n] = 10;
-    n = n + 1;
+    let ni: i32 = nu as i32;
+    b[ni] = 10;
+    nu = nu + 1;
   }
-  rais_io_write(1, &b[0], n as usize);
+  rais_io_write(1, &b[0], nu as usize);
 }
 
 /** io_cap_putc twin. PLATFORM: SHARED */
@@ -1074,11 +1107,13 @@ struct RaisReadPtrView {
 #[no_mangle]
 export function std_io_ptr_view(handle: usize, timeout_ms: u32): RaisReadPtrView {
   let p: *u8 = io_read_ptr(handle as u32, timeout_ms);
-  let n: i32 = io_read_ptr_len();
   let g: u64 = g_rais_read_ptr_gen[0];
   let v: RaisReadPtrView;
   v.ptr = p;
-  v.length = n;
+  // Load the length cell straight into the field. A local i32 copy in this
+  // TU is spilled to a shared typool slot that stays 0, so the view length
+  // would be empty after a successful read.
+  v.length = g_rais_read_ptr_len[0];
   v.pad0 = 0;
   v.gen = g;
   return v;
@@ -1113,11 +1148,11 @@ export function std_io_ptr_view_valid(v: RaisReadPtrView): i32 {
 #[no_mangle]
 export function std_io_stdin_ptr_view(): RaisReadPtrView {
   let p: *u8 = io_read_ptr(0, 0);
-  let n: i32 = io_read_ptr_len();
   let g: u64 = g_rais_read_ptr_gen[0];
   let v: RaisReadPtrView;
   v.ptr = p;
-  v.length = n;
+  // Same direct length cell as std_io_ptr_view. A local i32 would split.
+  v.length = g_rais_read_ptr_len[0];
   v.pad0 = 0;
   v.gen = g;
   return v;
@@ -1144,10 +1179,11 @@ export function std_io_unregister_provided(): void {
 export function std_io_read_stdin_ptr_slice(): RaisSliceU8 {
   let d: *u8 = io_read_ptr(0, 0);
   if (d != (0 as *u8)) {
-    let n: usize = (g_rais_read_ptr_len[0] as usize);
     let s: RaisSliceU8 = [];
     s.data = d;
-    s.length = n;
+    // Direct cell load. Copying through a local usize splits onto the shared
+    // typool i32 and the returned length stays 0.
+    s.length = g_rais_read_ptr_len[0] as usize;
     return s;
   }
   let z: RaisSliceU8 = [];
@@ -1167,10 +1203,11 @@ export function std_io_stdin_slice(): RaisSliceU8 {
 export function std_io_read_ptr_slice(handle: usize, timeout_ms: u32): RaisSliceU8 {
   let d: *u8 = io_read_ptr(handle as u32, timeout_ms);
   if (d != (0 as *u8)) {
-    let n: usize = (g_rais_read_ptr_len[0] as usize);
     let s: RaisSliceU8 = [];
     s.data = d;
-    s.length = n;
+    // Direct cell load. Copying through a local usize splits onto the shared
+    // typool i32 and the returned length stays 0.
+    s.length = g_rais_read_ptr_len[0] as usize;
     return s;
   }
   let z: RaisSliceU8 = [];
