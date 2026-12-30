@@ -695,6 +695,52 @@ if [ "$MODE" = "no-bstrict" ]; then
   exit 0
 fi
 
+# PLATFORM: WINDOWS — in-compiler ensure writes one TU to std/heap/heap.o
+# (mod.x only). The product link pulls that single object, so libc and ops
+# must already be inside it. Linux formal_mod ld -r's those three TUs;
+# Darwin/Linux are not touched here. string.o is the dedicated
+# xlang_compile_std_string_o.sh leaf (mod.x + runtime_string_fast), not
+# the one-file ensure. Objects are in place before bstrict, so ensure
+# sees them and skips.
+case "$HOST_OS" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    log "step8prep: Windows formal string.o + merged heap.o"
+    set +e
+    XLANG="$XLANG" bash "$SCRIPT_DIR/xlang_compile_std_string_o.sh" 2>&1 | tee -a "$LOG"
+    _hs_rc=${PIPESTATUS[0]}
+    set -e
+    if [ "$_hs_rc" -ne 0 ]; then
+      fail "windows formal string.o failed (rc=$_hs_rc)"
+    fi
+    _hw_td="$(mktemp -d)"
+    set +e
+    (
+      cd "$ROOT" || exit 1
+      "$XLANG" -backend asm -c -L . -o "$_hw_td/heap_mod.o" std/heap/mod.x || exit 1
+      "$XLANG" -backend asm -c -L . -o "$_hw_td/heap_libc.o" std/heap/libc.x || exit 1
+      "$XLANG" -backend asm -c -L . -o "$_hw_td/heap_ops.o" std/heap/ops.x || exit 1
+      ld -r -o "$ROOT/std/heap/heap.o" \
+        "$_hw_td/heap_mod.o" "$_hw_td/heap_libc.o" "$_hw_td/heap_ops.o" || exit 1
+    ) 2>&1 | tee -a "$LOG"
+    _hw_rc=${PIPESTATUS[0]}
+    set -e
+    rm -rf "$_hw_td"
+    if [ "$_hw_rc" -ne 0 ]; then
+      fail "windows formal heap.o failed (rc=$_hw_rc)"
+    fi
+    if ! nm "$ROOT/std/string/string.o" | grep -q 'xlang_string_copy_c'; then
+      fail "windows string.o missing xlang_string_copy_c"
+    fi
+    if ! nm "$ROOT/std/heap/heap.o" | grep -q 'std_heap_libc_heap_alloc_u8_c'; then
+      fail "windows heap.o missing std_heap_libc_heap_alloc_u8_c"
+    fi
+    if nm -u "$ROOT/std/heap/heap.o" | grep -q 'posix_memalign'; then
+      fail "windows heap.o still undefined posix_memalign"
+    fi
+    log "step8prep: string.o=$(wc -c < "$ROOT/std/string/string.o" | tr -d ' ') heap.o=$(wc -c < "$ROOT/std/heap/heap.o" | tr -d ' ')"
+    ;;
+esac
+
 # --- 8) Full bstrict; do not re-bootstrap over this-wave xlang_asm ---
 _l4_step_begin "8_run_all_bstrict"
 log "step8: run-all-bstrict (XLANG_BSTRICT_SKIP_BUILD=1 JOBS=${XLANG_BSTRICT_JOBS:-1})"
