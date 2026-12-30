@@ -169,6 +169,33 @@ ensure_std_c_o() {
           ;;
       esac
       ;;
+    std/queue/queue.o)
+      # PLATFORM: WINDOWS — queue.o always references
+      # sync_queue_contention_smoke_c from sync_smoke, and the product
+      # link pushes compiler/runtime_queue_contention.o only when that
+      # file is already on disk. The in-compiler ensure does not spawn
+      # try-runtime-os-prefer during -o, so a wiped tree fails ld in a
+      # few seconds with the object still absent. Build it here, before
+      # run-queue.sh. Do not ld -r it into queue.o: the product linker
+      # pushes this object itself once it exists. Linux and Darwin
+      # already satisfy the undef on their own link line.
+      case "$(uname -s 2>/dev/null || echo Unknown)" in
+        MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+          if ! nm compiler/runtime_queue_contention.o 2>/dev/null | awk '$2=="T" && $3=="sync_queue_contention_smoke_c" { found=1 } END { exit found ? 0 : 1 }'; then
+            echo "ensure_std_c_o: runtime_queue_contention.o missing sync_queue_contention_smoke_c — build" >&2
+            (
+              cd compiler || exit 1
+              XLANG_G05_PREFER_X_O=1 XLANG_HOST_CC_SEED_FORCE=1 \
+                bash scripts/ensure_host_cc_seed_o.sh try-runtime-os-prefer runtime_queue_contention.o
+            ) || return 1
+            if ! nm compiler/runtime_queue_contention.o 2>/dev/null | awk '$2=="T" && $3=="sync_queue_contention_smoke_c" { found=1 } END { exit found ? 0 : 1 }'; then
+              echo "ensure_std_c_o: runtime_queue_contention.o still missing sync_queue_contention_smoke_c" >&2
+              return 1
+            fi
+          fi
+          ;;
+      esac
+      ;;
     std/base64/base64.o)
       if ! nm "$repo_rel" 2>/dev/null | grep -q 'std_base64_encode_standard'; then
         echo "ensure_std_c_o: $repo_rel missing std_base64_encode_standard — force rebuild" >&2
