@@ -2,11 +2,11 @@
 """Read Windows peek-float from the live token slot.
 
 lexer_emit_float_token stores an 8-byte-slot Token: kind@0, line@8,
-col@16, int_val@24, float_val@32. parser_asm_lex_peek_float_val_into_c
-adds tok+0x10 then field+0x18, so it loads int_val (0) and every
-non-let float literal becomes 0.000000. Let-inits already memcpy +32
-in the body-lets host-cc thin. This changes the second add to +0x20.
-Idempotent. PLATFORM: WINDOWS.
+col@16, int_val@24, float_val@32. The .x read of r.tok.float_val is
+result+0x28, which is that int_val. Two encodings sum to the same
+slot: add $0x10; add $0x18, or add $0x8; add $0x20. Both become
+add $0x10; add $0x20 (result+0x30, live float_val). Let-inits already
+memcpy +32 in the body-lets host-cc thin. Idempotent. PLATFORM: WINDOWS.
 """
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 
 OLD = bytes.fromhex("480510000000480518000000")
+# Same +0x28 sum, split the other way by the r17 self-host body.
+OLD_ALT = bytes.fromhex("480508000000480520000000")
 NEW = bytes.fromhex("480510000000480520000000")
 
 
@@ -78,17 +80,27 @@ def main() -> int:
     nend = va_to_off(img_base, secs, end)
     blob = bytes(data[off:nend])
     old_n = blob.count(OLD)
+    alt_n = blob.count(OLD_ALT)
     new_n = blob.count(NEW)
-    if old_n == 1 and new_n == 0:
+    if old_n == 1 and alt_n == 0 and new_n == 0:
         at = blob.find(OLD)
         data[off + at : off + at + len(OLD)] = NEW
         path.write_bytes(data)
         print("peek_float slot %#x +0x18 -> +0x20" % (start + at))
         return 0
-    if old_n == 0 and new_n == 1:
+    if old_n == 0 and alt_n == 1 and new_n == 0:
+        at = blob.find(OLD_ALT)
+        data[off + at : off + at + len(OLD_ALT)] = NEW
+        path.write_bytes(data)
+        print("peek_float slot %#x +0x8/+0x20 -> +0x10/+0x20" % (start + at))
+        return 0
+    if old_n == 0 and alt_n == 0 and new_n == 1:
         print("peek_float slot already +0x20")
         return 0
-    print("peek_float slot pattern old=%d new=%d" % (old_n, new_n), file=sys.stderr)
+    print(
+        "peek_float slot pattern old=%d alt=%d new=%d" % (old_n, alt_n, new_n),
+        file=sys.stderr,
+    )
     return 1
 
 
