@@ -214,7 +214,7 @@ build_merge() {
     cat "$td/sw.log" >&2
     exit 1
   fi
-  if ! ld -r -o "$td/string.mem.o" "$td/string.weak.o" "$MEM_O" >"$td/smm.log" 2>&1; then
+  if ! ld -r -o "$td/string.mem.o" "$td/string.weak.o" "$td/mem.o" >"$td/smm.log" 2>&1; then
     echo "xlang_win_l4_leaf_prep: ld -r string+mem failed" >&2
     cat "$td/smm.log" >&2
     exit 1
