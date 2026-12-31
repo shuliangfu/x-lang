@@ -1975,6 +1975,9 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
  * std/fmt/fmt.o is compiler/src/asm/std_fmt_formal_darwin.x, not
  * std/fmt/mod.x. mod.x forwards to core.fmt and leaves core_fmt_fmt_*
  * undefined. Windows ld has no --gc-sections, so those undefs fail the link.
+ * std/debug/debug.o is compiler/src/asm/std_debug_formal_darwin.x, not
+ * std/debug/mod.x. mod.x calls core.assert and leaves
+ * core_assert_assert_ne_ptr undefined on that same linker.
  * Joins under repo_root and fills cmd for cmd.exe/system.
  * @return i32 — 1 ok, 0 fail
  * PLATFORM: WINDOWS.
@@ -2028,6 +2031,23 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
   if (eq_fmt_formal == 0) {
     let wr_fmt: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/std_fmt_formal_darwin.x");
     if (wr_fmt < 0) {
+      return 0;
+    }
+    if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
+      return 0;
+    }
+  } else {
+  // PLATFORM: WINDOWS — std/debug/mod.x calls core.assert, std.fmt, and
+  // std.io. Those calls stay U. Windows ld has no --gc-sections, so
+  // tests/std-debug/main.x keeps core_assert_assert_ne_ptr. Linux and
+  // macOS already asm-emit this formal .x (assert / print / println only).
+  let eq_debug_formal: i32 = 0;
+  unsafe {
+    eq_debug_formal = strcmp(rel_from_repo, "std/debug/debug.o");
+  }
+  if (eq_debug_formal == 0) {
+    let wr_dbg: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/std_debug_formal_darwin.x");
+    if (wr_dbg < 0) {
       return 0;
     }
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
@@ -2091,6 +2111,7 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
       return 0;
     }
+  }
   }
   }
   }
