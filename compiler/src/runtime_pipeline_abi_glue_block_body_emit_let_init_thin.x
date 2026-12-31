@@ -11,6 +11,7 @@
 
 export extern function backend_asm_ctx_slot_offset(ctx: *u8, slot_idx: i32): i32;
 export extern function asm_ctx_local_find_offset(ctx: *u8, name: *u8, name_len: i32): i32;
+export extern function asm_ctx_local_find_offset_scoped(ctx: *u8, arena: *u8, name: *u8, name_len: i32): i32;
 export extern function asm_ctx_local_set_offset_by_name(ctx: *u8, name: *u8, name_len: i32, offset: i32): i32;
 export extern function glue_lazy_append_block_let_local(arena: *u8, ctx: *u8, block_ref: i32, let_idx: i32, name: *u8, name_len: i32): i32;
 export extern function backend_enc_store_eax_to_rbp_arch(elf_ctx: *u8, offset: i32, ta: i32): i32;
@@ -125,19 +126,21 @@ export function glue_block_body_emit_let_init(arena: *u8, elf_ctx: *u8, block_re
 
   unsafe {
     slot_off = backend_asm_ctx_slot_offset(ctx, slot);
-    // Prefer-M2: when the let name is known, prefer name-table offset over
-    // index slot_offset (SoftCap multi: index can be torn while find is clean).
-    // Prefer-M2 SoftCap ensure+fill (10.69 DIG2): if name-find misses, lazy-
-    // append the block-let local then re-find before clamp/store. SoftCap
-    // multi/parity can reach emit with fill_tree not yet registering the
-    // slot; index slot_offset then tears while ensure+fill yields clean home.
-    // PLATFORM: SHARED freestanding emit (Win SoftCap host).
+    // Prefer the name-table home over the index slot. SoftCap can tear the
+    // index while the name entry is still the real frame offset.
+    // Whole-table end scan returns the last sibling with this name. Two
+    // `let b` in successive while bodies then store the first initializer
+    // into the second slot, and scoped loads still read the first slot.
+    // The vtable sanitizer emitted 000000 for the trait bytes and ______
+    // for the wrapper def. Scoped lookup starts at the block being emitted
+    // (the loop body sets that scope before lets run) and stops on a hit.
+    // PLATFORM: SHARED — sibling lets, not an outer-shadow override.
     if (llen > 0 && lnb != 0 as *u8) {
-      let found: i32 = asm_ctx_local_find_offset(ctx, lnb, llen);
+      let found: i32 = asm_ctx_local_find_offset_scoped(ctx, arena, lnb, llen);
       if (found < 0) {
         let ap: i32 = glue_lazy_append_block_let_local(arena, ctx, block_ref, idx, lnb, llen);
         if (ap == 0) {
-          found = asm_ctx_local_find_offset(ctx, lnb, llen);
+          found = asm_ctx_local_find_offset_scoped(ctx, arena, lnb, llen);
         }
       }
       if (found >= 0) {
