@@ -1844,7 +1844,13 @@ int32_t math_fenv_fe_to_mask(int fe) {
 }
 #endif
 
-/* fenv_emit_cap_report_impl: thin calls this via bridge declaration */
+#endif /* XLANG_MATH_HAVE_FENV */
+
+/* Cap report does not use fenv.h. Windows sets XLANG_MATH_HAVE_FENV to 0,
+ * so this body stays outside that guard. The cold object calls
+ * math_fenv_emit_cap_report from the no-fenv branch; without this definition
+ * the smoke link fails. PLATFORM: SHARED.
+ */
 void math_fenv_emit_cap_report_impl(int32_t avail) {
   const char *plat = "Unknown";
 #if defined(__APPLE__)
@@ -1859,14 +1865,12 @@ void math_fenv_emit_cap_report_impl(int32_t avail) {
                plat, (int)avail);
 }
 
-/* fenv_emit_cap_report: thin wrapper in .x; rest keeps C copy for cold path */
+/* Thin wrapper in .x when FROM_X; cold path keeps the C copy. */
 #ifndef XLANG_RUNTIME_MATH_LIBM_FROM_X
 void math_fenv_emit_cap_report(int32_t avail) {
     math_fenv_emit_cap_report_impl(avail);
 }
 #endif
-
-#endif /* XLANG_MATH_HAVE_FENV */
 
 /* === fenv public API _impl functions (called by thin .x wrappers) === */
 
