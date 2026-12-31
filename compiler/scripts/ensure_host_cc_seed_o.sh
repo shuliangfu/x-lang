@@ -6666,7 +6666,11 @@ ensure_runtime_asm_io_stubs_pure() {
     return 1
   fi
   # knife256: post-weaken overlapping io T (egg emit may ignore WEAK_FUNCS).
-  # PLATFORM: MACOS|LINUX tip cold · pure-ld no multidef on Darwin.
+  # Darwin `nm -m` prints a leading underscore. COFF and ELF nm print the
+  # plain name and have no `nm -m` weak column, so a strong T
+  # std_io_driver_submit_write_batch (returns -1) stays ahead of
+  # std/io/driver.o (returns 0). tests/io-driver/main.x then exits 1.
+  # PLATFORM: MACOS|LINUX tip cold · WINDOWS x86_64 COFF.
   _oc="$(pure_asm_find_objcopy 2>/dev/null || true)"
   if [ -n "$_oc" ]; then
     for _ws in       _io_read _io_write _io_read_ptr _io_read_ptr_len       _io_read_batch _io_read_batch_buf _io_write_batch _io_write_batch_buf       _io_register_buffer _io_register_buffers_4 _io_unregister_buffers       _io_wait_readable _xlang_io_register _xlang_io_register_buf       _xlang_io_submit_read _xlang_io_submit_write       _std_io_driver_submit_write_batch _std_io_driver_submit_read_batch_buf _std_io_driver_submit_write_batch_buf
@@ -6674,9 +6678,13 @@ ensure_runtime_asm_io_stubs_pure() {
       if nm -m "$o" 2>/dev/null | grep -E " ${_ws}\$" | grep -qv weak; then
         "$_oc" --weaken-symbol="$_ws" "$o" 2>/dev/null || true
       fi
+      _plain="${_ws#_}"
+      if nm "$o" 2>/dev/null | awk -v s="$_plain" '$2=="T" && $3==s { found=1 } END { exit found ? 0 : 1 }'; then
+        "$_oc" --weaken-symbol="$_plain" "$o" 2>/dev/null || true
+      fi
     done
   fi
-  unset _oc _ws
+  unset _oc _ws _plain
   log "pure-asm $x → $o (w1516/knife256; no host-cc; io faces weak)"
   return 0
 }

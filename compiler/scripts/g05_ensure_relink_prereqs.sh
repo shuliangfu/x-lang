@@ -1569,6 +1569,23 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
       fi
     fi
   fi
+  # Windows pure-asm leaves std_io_driver_submit_write_batch strong (returns
+  # -1). crt0 links this object before std/io/driver.o, whose formal face
+  # returns 0, so tests/io-driver/main.x exits 1. COFF names have no
+  # leading underscore. PLATFORM: WINDOWS.
+  if [ "$_rais_os" = "Windows" ] && [ -s "$_rais_o" ]; then
+    _rais_oc="$(command -v objcopy 2>/dev/null || true)"
+    if [ -n "$_rais_oc" ]; then
+      for _rais_sym in std_io_driver_submit_write_batch \
+          std_io_driver_submit_read_batch_buf \
+          std_io_driver_submit_write_batch_buf; do
+        if nm "$_rais_o" 2>/dev/null | awk -v s="$_rais_sym" '$2=="T" && $3==s { found=1 } END { exit found ? 0 : 1 }'; then
+          "$_rais_oc" --weaken-symbol="$_rais_sym" "$_rais_o" 2>/dev/null || true
+        fi
+      done
+    fi
+    unset _rais_oc _rais_sym
+  fi
   # wave765 G.7: labi multi-slice product PREFER → ensure try-labi-prefer
   # (single body; L0..L9+L8b+L8c + rest FROM_X → cc -r; cold full seed fallback).
   # Leaf = src/runtime_link_abi.o (R1_CORE cold twin). No dual inline hybrid.
