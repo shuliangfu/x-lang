@@ -1,11 +1,13 @@
 // Copyright (C) 2026 ShuLiangfu <admin@shuliangfu.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// std_fmt_formal_darwin.x — Darwin arm64 + Linux body of std/fmt/fmt.o.
+// std_fmt_formal_darwin.x — body of std/fmt/fmt.o.
 // Twin of std/fmt/formal_surface.c. Hand-rolled decimal/hex/f64/%.6f (no
 // snprintf varargs). null ptr_to_buf → portable "0x0".
-// Windows keeps formal_surface.c (记225).
-// PLATFORM: MACOS|DARWIN arm64 | LINUX.
+// Linux and Darwin arm64: shell ensure. Windows product ensure compiles this
+// same .x. std/fmt/mod.x only forwards to core.fmt, and Windows ld keeps every
+// U core_fmt_fmt_* (no --gc-sections).
+// PLATFORM: MACOS|DARWIN arm64 | LINUX | WINDOWS.
 
 extern function memcpy(dst: *u8, src: *u8, n: u64): *u8;
 
