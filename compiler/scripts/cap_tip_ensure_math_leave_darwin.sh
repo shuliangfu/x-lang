@@ -74,9 +74,16 @@ elif [ -x ./xlang ]; then
   _xl=./xlang
 fi
 
-thin_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_thin.XXXXXX.o")"
-rest_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_rest.XXXXXX.o")"
-cold_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_cold.XXXXXX.o")"
+# Same BusyBox rule: the template must end in XXXXXX, then the .o suffix is added.
+thin_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_thin.XXXXXX")"
+mv "$thin_o" "${thin_o}.o"
+thin_o="${thin_o}.o"
+rest_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_rest.XXXXXX")"
+mv "$rest_o" "${rest_o}.o"
+rest_o="${rest_o}.o"
+cold_o="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_cold.XXXXXX")"
+mv "$cold_o" "${cold_o}.o"
+cold_o="${cold_o}.o"
 cleanup() { rm -f "$thin_o" "$rest_o" "$cold_o"; }
 trap cleanup EXIT
 
