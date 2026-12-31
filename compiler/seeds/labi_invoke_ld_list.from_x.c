@@ -844,11 +844,21 @@ int xlang_ensure_formal_std_make_o(const char *repo_root, const char *rel_from_r
    * core/option/option.o to ../core/option/mod.x (result and types the same).
    * core/slice/slice.o is the glue in compiler/src/asm/runtime_slice_glue.x.
    * Falling through to mod.x compiles the API, which references
-   * core_slice_u64_from_ptr_c and does not define it. Aligns with
-   * labi_formal_std_dispatch_ensure_cmd in labi_invoke_ld_list.x. */
+   * core_slice_u64_from_ptr_c and does not define it.
+   * std/fmt/fmt.o is compiler/src/asm/std_fmt_formal_darwin.x. std/fmt/mod.x
+   * only forwards to core.fmt, so the object is full of U core_fmt_fmt_*.
+   * Windows ld has no --gc-sections, so tests/fmt/main.x keeps
+   * core_fmt_fmt_ptr_to_buf. Linux and macOS already asm-emit this .x.
+   * Aligns with labi_formal_std_dispatch_ensure_cmd in labi_invoke_ld_list.x. */
   if (strcmp(rel_from_repo, "core/slice/slice.o") == 0) {
     if (labi_net_tls_buf_append(src_rel, 4096, 0,
                                 "compiler/src/asm/runtime_slice_glue.x") < 0)
+      return 0;
+    if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
+      return 0;
+  } else if (strcmp(rel_from_repo, "std/fmt/fmt.o") == 0) {
+    if (labi_net_tls_buf_append(src_rel, 4096, 0,
+                                "compiler/src/asm/std_fmt_formal_darwin.x") < 0)
       return 0;
     if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
       return 0;

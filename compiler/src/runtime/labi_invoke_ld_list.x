@@ -1972,6 +1972,9 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
  * `mod.x` is the source (core/option/option.o → core/option/mod.x).
  * core/slice/slice.o is the exception: its body is
  * compiler/src/asm/runtime_slice_glue.x, not core/slice/mod.x.
+ * std/fmt/fmt.o is compiler/src/asm/std_fmt_formal_darwin.x, not
+ * std/fmt/mod.x. mod.x forwards to core.fmt and leaves core_fmt_fmt_*
+ * undefined. Windows ld has no --gc-sections, so those undefs fail the link.
  * Joins under repo_root and fills cmd for cmd.exe/system.
  * @return i32 — 1 ok, 0 fail
  * PLATFORM: WINDOWS.
@@ -2008,6 +2011,23 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
   if (eq_slice_glue == 0) {
     let wr_glue: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/runtime_slice_glue.x");
     if (wr_glue < 0) {
+      return 0;
+    }
+    if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
+      return 0;
+    }
+  } else {
+  // PLATFORM: WINDOWS — std/fmt/mod.x forwards every face to core.fmt.
+  // Those calls are U core_fmt_fmt_*. Windows ld has no --gc-sections, so
+  // tests/fmt/main.x keeps core_fmt_fmt_ptr_to_buf. Linux and macOS already
+  // asm-emit compiler/src/asm/std_fmt_formal_darwin.x into std/fmt/fmt.o.
+  let eq_fmt_formal: i32 = 0;
+  unsafe {
+    eq_fmt_formal = strcmp(rel_from_repo, "std/fmt/fmt.o");
+  }
+  if (eq_fmt_formal == 0) {
+    let wr_fmt: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/std_fmt_formal_darwin.x");
+    if (wr_fmt < 0) {
       return 0;
     }
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
@@ -2071,6 +2091,7 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
       return 0;
     }
+  }
   }
   }
   pos = labi_net_tls_buf_append(cmd, cap, 0, "set XLANG_FORMAL_STD_ENSURE=1&& \"");
