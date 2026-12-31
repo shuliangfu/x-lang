@@ -6535,7 +6535,21 @@ ensure_deleted_seed_leaf_pure() {
       ./xlang.pre_l4_aside ./xlang.pre_l4_aside.exe ./xlang_bi ./xlang_bi.exe; do
     if [ -n "$_aside" ] && [ -x "$_aside" ]; then
       rm -f "$o"
-      if g05_xasm "$_aside" -backend asm -c "$x" -o "$o" >/dev/null 2>&1 && [ -s "$o" ]; then
+      # traitfix tip-aside spins on this 17KB TU (flat RSS, no .o). Bound it
+      # so the loop reaches ./xlang.pre_l4_aside, which emits the object.
+      # PLATFORM: WINDOWS.
+      _aside_rc=0
+      if [ "$x" = "src/asm/asm_backend_compat_stubs.x" ] \
+        && case "$(uname -s 2>/dev/null || echo Unknown)" in
+             Windows_NT*|MINGW*|MSYS*|CYGWIN*) true ;;
+             *) false ;;
+           esac \
+        && command -v timeout >/dev/null 2>&1; then
+        timeout 90 "$_aside" -backend asm -c "$x" -o "$o" >/dev/null 2>&1 || _aside_rc=$?
+      else
+        g05_xasm "$_aside" -backend asm -c "$x" -o "$o" >/dev/null 2>&1 || _aside_rc=$?
+      fi
+      if [ "$_aside_rc" -eq 0 ] && [ -s "$o" ]; then
         log "pure-asm $x → $o via tip_aside $_aside (deleted-seed)"
         return 0
       fi
