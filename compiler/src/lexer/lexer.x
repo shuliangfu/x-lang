@@ -3607,6 +3607,121 @@ function lexer_emit_leading_dot_float(out: *LexerResult, l: Lexer, data: u8[]): 
   lexer_emit_float_token(out, &l, data);
 }
 
+/**
+ * Zero the cursor byte index with an 8-byte store.
+ *
+ * The ident span cannot build a fresh Lexer literal: tip-aside reports
+ * XP001 at 0:0 for that literal inside lexer_lex_ident_or_keyword_span.
+ * Copy the incoming cursor, then overwrite pos here.
+ * @param scan *Lexer — cursor; null returns without writing
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_plant_pos0(scan: *Lexer): void {
+  if (scan == 0) { return; }
+  let z: usize = 0;
+  unsafe { memcpy((scan as *u8), &z as *u8, 8); }
+}
+
+/**
+ * Plant line 1 and column 1 with 4-byte stores.
+ *
+ * A widened i32 field store smashes the neighbor. Same 4-byte shape as
+ * advance_one.
+ * @param scan *Lexer — cursor; null returns without writing
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_plant_origin(scan: *Lexer): void {
+  if (scan == 0) { return; }
+  let line1: i32 = 1;
+  let col1: i32 = 1;
+  unsafe {
+    memcpy((scan as *u8) + 8, &line1 as *u8, 4);
+    memcpy((scan as *u8) + 12, &col1 as *u8, 4);
+  }
+}
+
+/**
+ * Load one i32 cursor word.
+ *
+ * Offset 8 is line and offset 12 is column. A field load of that i32 is
+ * eight bytes wide, so the neighbor rides along. Copy four bytes.
+ * @param scan *Lexer — cursor; null returns 1
+ * @param off usize — 8 for line, 12 for column
+ * @return i32 — the four bytes at that offset
+ * PLATFORM: SHARED.
+ */
+function lexer_load_cursor_i32(scan: *Lexer, off: usize): i32 {
+  let v: i32 = 1;
+  if (scan == 0) { return 1; }
+  unsafe { memcpy(&v as *u8, (scan as *u8) + off, 4); }
+  return v;
+}
+
+/**
+ * Walk a cursor until pos reaches end_pos.
+ *
+ * Counts newlines with advance_one. A while-body `i = i + 1` does not
+ * advance on the Windows product.
+ * @param scan *Lexer — cursor; null returns
+ * @param data u8[] — source bytes
+ * @param end_pos usize — stop when scan.pos reaches this index
+ * @return void
+ * PLATFORM: SHARED. WINDOWS is where the while-body increment was measured.
+ */
+function lexer_walk_to_pos(scan: *Lexer, data: u8[], end_pos: usize): void {
+  if (scan == 0) { return; }
+  while (scan.pos < end_pos && scan.pos < data.length) {
+    advance_one(scan, data[scan.pos]);
+  }
+}
+
+/**
+ * Lex one identifier or keyword in a small frame.
+ *
+ * lexer_next_body_into is a huge frame. By the time this call runs, l.line
+ * is already a pointer high half (about 0x7FF6, printed as 32759) and l.col
+ * is 0. Copying those words just reprints them. l.pos still indexes the
+ * source byte, and the ident text is already right. Count the span start
+ * from a copied cursor whose pos is zeroed and whose line and column are
+ * planted at 1. Walk bytes [0, l.pos) with advance_one. Do not read
+ * l.line or l.col. Do not write a Lexer literal in this function:
+ * tip-aside reports XP001 at 0:0 for that literal here.
+ * @param out *LexerResult — result image; null returns without writing
+ * @param l Lexer — cursor on the first identifier byte; only l.pos is trusted
+ * @param data u8[] — source bytes for this file
+ * @return void
+ * PLATFORM: SHARED. WINDOWS is where the huge-frame line word was measured.
+ */
+function lexer_lex_ident_or_keyword_span(out: *LexerResult, l: Lexer, data: u8[]): void {
+  if (out == 0) { return; }
+  // Copy, then overwrite. A Lexer literal in this function is XP001 on
+  // tip-aside. PLATFORM: SHARED.
+  let scan: Lexer = l;
+  lexer_plant_pos0(&scan);
+  lexer_plant_origin(&scan);
+  lexer_walk_to_pos(&scan, data, l.pos);
+  let line_n: i32 = lexer_load_cursor_i32(&scan, 8);
+  let col_n: i32 = lexer_load_cursor_i32(&scan, 12);
+  lexer_begin_number_span(out, l.pos, line_n, col_n);
+  let c0: u8 = 0;
+  if (l.pos < data.length) {
+    c0 = data[l.pos];
+  }
+  advance_one(&scan, c0);
+  while (scan.pos < data.length && (is_alnum_underscore(data[scan.pos]) != 0)) {
+    advance_one(&scan, data[scan.pos]);
+  }
+  let start_parked: usize = lexer_parked_token_start(out);
+  let span_len: usize = scan.pos - start_parked;
+  write_next_lex_into(out, scan);
+  let line0: i32 = lexer_seeded_token_line(out);
+  let col0: i32 = lexer_seeded_token_col(out);
+  lexer_emit_ident_or_keyword(out, data, start_parked, span_len, line0, col0);
+  lexer_park_token_start(out, start_parked);
+}
+
 export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): void {
   // tip PE Ubuntu: do NOT take (&data as *u8) / rewrite the u8[] fat here —
   // tip PE then treats later data[i] as *Fat and SEGV (ASCII-as-ptr). Cap tip
@@ -3719,23 +3834,9 @@ export function lexer_next_body_into(out: *LexerResult, l: Lexer, data: u8[]): v
     return;
   }
   if ((is_alpha(c) != 0)) {
-    // knife256 / 10.2: tip hoists block lets + may eval call args before stores.
-    // Park start via helper (sequenced); peel pointer-to-fat; try_keyword_buf.
+    // Huge-frame line/col lets alias on Windows. Scan in a small callee.
     // PLATFORM: SHARED.
-    lexer_park_token_start(out, l.pos);
-    let line_save: i32 = l.line;
-    let col_save: i32 = l.col;
-    advance_one(&l, c);
-    while (l.pos < data.length && (is_alnum_underscore(data[l.pos]) != 0)) {
-      advance_one(&l, data[l.pos]);
-    }
-    let start_parked: usize = lexer_parked_token_start(out);
-    let span_len: usize = l.pos - start_parked;
-    write_next_lex_into(out, l);
-    // Huge-frame tok/kind_i slots diverged; finish ident vs keyword in a small callee.
-    // PLATFORM: SHARED.
-    lexer_emit_ident_or_keyword(out, data, start_parked, span_len, line_save, col_save);
-    lexer_park_token_start(out, start_parked);
+    lexer_lex_ident_or_keyword_span(out, l, data);
     return;
   }
   if ((is_digit(c) != 0)) {
