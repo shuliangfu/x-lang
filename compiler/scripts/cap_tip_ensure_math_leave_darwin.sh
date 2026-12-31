@@ -16,9 +16,12 @@ seed=seeds/runtime_math_libm.from_x.c
 _smoke_ok() {
   local o="$1" bin probe
   # BusyBox mktemp (Windows) and BSD mktemp require XXXXXX at the end.
+  # The probe is renamed to .c afterwards. -x c would also parse the .o.
   # PLATFORM: WINDOWS — w64devkit rejects a .c suffix after XXXXXX.
   bin="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_smoke.XXXXXX")"
   probe="$(mktemp "${TMPDIR:-/tmp}/cap_tip_math_probe.XXXXXX")"
+  mv "$probe" "${probe}.c"
+  probe="${probe}.c"
   cat > "$probe" <<'C'
 #include <stdio.h>
 double math_sqrt_c(double);
@@ -32,7 +35,8 @@ int main(void) {
   return 0;
 }
 C
-  if ! cc -x c -o "$bin" "$probe" "$o" -lm 2>/dev/null; then
+  # Do not pass -x c: gcc would also parse the .o input as C source.
+  if ! cc -o "$bin" "$probe" "$o" -lm 2>/dev/null; then
     rm -f "$bin" "$bin.exe" "$probe"
     return 1
   fi
