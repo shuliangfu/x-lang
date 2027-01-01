@@ -1978,6 +1978,13 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
  * std/debug/debug.o is compiler/src/asm/std_debug_formal_darwin.x, not
  * std/debug/mod.x. mod.x calls core.assert and leaves
  * core_assert_assert_ne_ptr undefined on that same linker.
+ * std/io/io.o is compiler/src/asm/std_io_formal_darwin.x, not
+ * std/io/mod.x. io.x does not exist, so the stem fallback compiles mod.x.
+ * mod.x calls std.io.driver and std.io.core and leaves
+ * std_io_driver_* and std_io_core_* undefined. Windows ld has no
+ * --gc-sections, so tests/io/context_read_write.x keeps those undefs.
+ * The formal .x exports timeout_from_ctx, read_ctx, and write_ctx and
+ * forwards live I/O to std_io_read and std_io_write.
  * Joins under repo_root and fills cmd for cmd.exe/system.
  * @return i32 — 1 ok, 0 fail
  * PLATFORM: WINDOWS.
@@ -2054,6 +2061,24 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
       return 0;
     }
   } else {
+  // PLATFORM: WINDOWS — std/io/io.x does not exist. The stem fallback
+  // compiles std/io/mod.x, which calls driver and core and leaves those
+  // symbols undefined. Windows ld has no --gc-sections, so
+  // tests/io/context_read_write.x keeps std_io_core_xlang_io_uring_is_available_c.
+  // Linux and macOS already asm-emit this formal .x (ctx timeout faces only).
+  let eq_io_formal: i32 = 0;
+  unsafe {
+    eq_io_formal = strcmp(rel_from_repo, "std/io/io.o");
+  }
+  if (eq_io_formal == 0) {
+    let wr_io: i32 = labi_net_tls_buf_append(&src_rel[0], 4096, 0, "compiler/src/asm/std_io_formal_darwin.x");
+    if (wr_io < 0) {
+      return 0;
+    }
+    if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
+      return 0;
+    }
+  } else {
   // strlen(rel) without libc — scan to NUL.
   while (rel_from_repo[n] != 0) {
     if (n >= 4094) {
@@ -2111,6 +2136,7 @@ export function labi_formal_std_dispatch_ensure_cmd(cmd: *u8, cap: i32, xlang_bi
     if (labi_net_tls_join_repo_rel(&src_abs[0], 4096, repo_root, &src_rel[0]) == 0) {
       return 0;
     }
+  }
   }
   }
   }

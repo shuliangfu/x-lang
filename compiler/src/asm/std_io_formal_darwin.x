@@ -8,8 +8,12 @@
 // Cancelled is -1. Expired is -2. A positive remainder becomes
 // milliseconds, with a floor of 1 and a cap of 2147483647.
 // Live reads and writes forward to std_io_read and std_io_write.
-// Each helper makes one extern call. Linux and Windows keep the C face.
-// PLATFORM: MACOS|DARWIN arm64 | LINUX.
+// Each helper makes one extern call.
+// Windows product ensure has no io.x, so it asm-emits this file into
+// std/io/io.o. Compiling std/io/mod.x leaves driver and core symbols
+// undefined, and Windows ld has no --gc-sections.
+// The catalog C face std/io/formal_surface.c stays the host-cc vehicle.
+// PLATFORM: MACOS|DARWIN arm64 | LINUX | WINDOWS.
 
 extern function std_context_is_cancelled(handle: i64): i32;
 extern function std_context_remaining_ns(handle: i64): i64;

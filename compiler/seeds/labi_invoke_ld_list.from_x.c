@@ -853,6 +853,12 @@ int xlang_ensure_formal_std_make_o(const char *repo_root, const char *rel_from_r
    * std/debug/mod.x calls core.assert, std.fmt, and std.io. The same
    * linker keeps core_assert_assert_ne_ptr from tests/std-debug/main.x.
    * The formal .x exports only std_debug_assert / print / println.
+   * std/io/io.o is compiler/src/asm/std_io_formal_darwin.x. io.x is
+   * missing, so the stem fallback compiles std/io/mod.x. mod.x calls
+   * driver and core and leaves std_io_driver_* and std_io_core_*
+   * undefined. Windows ld has no --gc-sections, so
+   * tests/io/context_read_write.x keeps those undefs. The formal .x
+   * exports the three context-timeout faces only.
    * Aligns with labi_formal_std_dispatch_ensure_cmd in labi_invoke_ld_list.x. */
   if (strcmp(rel_from_repo, "core/slice/slice.o") == 0) {
     if (labi_net_tls_buf_append(src_rel, 4096, 0,
@@ -869,6 +875,13 @@ int xlang_ensure_formal_std_make_o(const char *repo_root, const char *rel_from_r
   } else if (strcmp(rel_from_repo, "std/debug/debug.o") == 0) {
     if (labi_net_tls_buf_append(src_rel, 4096, 0,
                                 "compiler/src/asm/std_debug_formal_darwin.x") < 0)
+      return 0;
+    if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
+      return 0;
+  } else if (strcmp(rel_from_repo, "std/io/io.o") == 0) {
+    /* PLATFORM: WINDOWS — io.x is absent. mod.x leaves driver/core undefs. */
+    if (labi_net_tls_buf_append(src_rel, 4096, 0,
+                                "compiler/src/asm/std_io_formal_darwin.x") < 0)
       return 0;
     if (!labi_net_tls_join_repo_rel(src_abs, 4096, repo_root, src_rel))
       return 0;
