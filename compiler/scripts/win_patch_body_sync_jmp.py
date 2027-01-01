@@ -134,6 +134,12 @@ _STATIC_T_TO_OVERLAY: tuple[str, ...] = (
     # has been weakened. The private cell loader is not an egg symbol and
     # stays out of this list. PLATFORM: WINDOWS.
     "glue_store_retval_pair_to_rbp_elf_c",
+    # The leftover rest addr_of returns unhandled when a VAR is not a
+    # stack slot, so `return &g` of a module let fails CG002. The .x
+    # body already leas the module-let cell. Same-TU egg calls still
+    # enter the leftover t. Fold that t onto the .x T. The overlay
+    # stays W because Windows lets the egg win. PLATFORM: WINDOWS.
+    "pipeline_asm_emit_addr_of_elf_c",
 )
 
 # w1504 (10.30): egg copies of the i32 literal probe skip the wide check, so
