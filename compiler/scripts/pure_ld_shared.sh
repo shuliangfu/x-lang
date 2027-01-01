@@ -435,6 +435,78 @@ pure_asm_find_objcopy() {
 }
 
 # ---------------------------------------------------------------------------
+# pure_asm_win_child_gone PID LIMIT
+# PLATFORM: WINDOWS — MSYS `wait` can stay blocked after the child has already
+# exited. r54 left objcopy as a zombie under lsp_diag_pipeline_ctx polish:
+# the stage object was written, lsp_diag_references_at stayed T, and the thin
+# object was never installed. Poll kill -0 and do not call wait. Return 0 when
+# the pid is gone, 124 when it is still alive after LIMIT seconds.
+# POSIX callers keep foreground wait so the child exit status stays exact.
+# ---------------------------------------------------------------------------
+pure_asm_win_child_gone() {
+  local pid="$1" limit="$2" waited=0
+  if [ -z "$pid" ] || [ -z "$limit" ]; then
+    return 1
+  fi
+  while [ "$waited" -le "$limit" ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    return 124
+  fi
+  return 0
+}
+
+# pure_asm_objcopy_run OBJCOPY [args...]
+# Run one objcopy. Windows backgrounds it and polls, because a foreground
+# objcopy can exit while bash stays in wait. A zero return on Windows means
+# the pid disappeared; the caller still checks nm. Other hosts keep the
+# objcopy exit status. PLATFORM: SHARED.
+pure_asm_objcopy_run() {
+  local oc="$1"
+  local os="" pid="" rc=0
+  shift
+  if [ -z "$oc" ]; then
+    return 1
+  fi
+  os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$os" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      "$oc" "$@" >/dev/null 2>&1 &
+      pid=$!
+      if ! pure_asm_win_child_gone "$pid" 30; then
+        kill -TERM "$pid" 2>/dev/null || true
+        sleep 1
+        kill -KILL "$pid" 2>/dev/null || true
+        return 1
+      fi
+      return 0
+      ;;
+    *)
+      "$oc" "$@" 2>/dev/null
+      rc=$?
+      return "$rc"
+      ;;
+  esac
+}
+
+# pure_asm_sym_is_weak OBJ SYM
+# True when nm lists SYM, or the Darwin underscore form, as W or w.
+# Used after a Windows objcopy whose exit status was not waited.
+# PLATFORM: SHARED.
+pure_asm_sym_is_weak() {
+  local obj="$1" sym="$2"
+  if [ -z "$obj" ] || [ -z "$sym" ] || [ ! -s "$obj" ]; then
+    return 1
+  fi
+  nm -g "$obj" 2>/dev/null | grep -E " [Ww] _?${sym}$" >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------------------
 # pure_asm_apply_weak_polish OUT
 # Mirror rt_prefer_try_x_to_o C rewrite of G05_X_O_WEAK / G05_X_O_WEAK_FUNCS
 # after freestanding pure-asm emit (no temp C). G.7 有则补全 on pure_asm path:
@@ -444,6 +516,7 @@ pure_asm_find_objcopy() {
 # Returns 0 on success; 1 if no capable objcopy or polish failed (caller must
 # fall through to -E+$CC so product hybrid stays green without the tool).
 # PLATFORM: SHARED — ELF/Mach-O weak binding; PE residual still -E path.
+# Windows objcopy goes through pure_asm_objcopy_run.
 # ---------------------------------------------------------------------------
 pure_asm_apply_weak_polish() {
   local out="$1"
@@ -467,24 +540,44 @@ pure_asm_apply_weak_polish() {
       _ok=0
       # PLATFORM: MACOS|DARWIN — C symbols in Mach-O objects are underscore-prefixed.
       if [ "$uname_s" = "Darwin" ]; then
-        if "$oc" --weaken-symbol="_${_wfn}" "$out" 2>/dev/null; then
+        if pure_asm_objcopy_run "$oc" --weaken-symbol="_${_wfn}" "$out"; then
           _ok=1
         fi
       fi
       if [ "$_ok" != "1" ]; then
-        if ! "$oc" --weaken-symbol="${_wfn}" "$out" 2>/dev/null; then
+        if ! pure_asm_objcopy_run "$oc" --weaken-symbol="${_wfn}" "$out"; then
           IFS="$_old_ifs"
           return 1
         fi
       fi
+      # Windows poll does not carry objcopy's exit status. Require the symbol
+      # to be weak before the next name. A missing symbol stays a hard fail,
+      # same as a non-zero objcopy on the foreground path.
+      case "$uname_s" in
+        MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+          if ! pure_asm_sym_is_weak "$out" "$_wfn"; then
+            IFS="$_old_ifs"
+            return 1
+          fi
+          ;;
+      esac
     done
     IFS="$_old_ifs"
     return 0
   fi
   # G05_X_O_WEAK=1: weaken every defined global (matches -E perl XLANG_WEAK polish).
-  if ! "$oc" --weaken "$out" 2>/dev/null; then
+  if ! pure_asm_objcopy_run "$oc" --weaken "$out"; then
     return 1
   fi
+  case "$uname_s" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      # Poll has no exit status. A strong global text symbol means --weaken
+      # did not finish. PLATFORM: WINDOWS.
+      if nm -g "$out" 2>/dev/null | grep -E ' T ' >/dev/null 2>&1; then
+        return 1
+      fi
+      ;;
+  esac
   return 0
 }
 
