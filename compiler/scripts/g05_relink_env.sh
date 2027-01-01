@@ -416,6 +416,108 @@ g05_retarget_winner() {
   done
   _G05_LINK_WINNERS="${_rt_out# }"
 }
+# PLATFORM: WINDOWS — MSYS `wait` can stay blocked after the child has
+# already exited. r55 wrote build_asm/selfhost_pabi/av_assign_var_store_slice.o.tmp.o
+# (878 bytes, T glue_emit_assign_var_store_slice_elf_c present) and then
+# g05_relink_env sat with no compiler child. Poll kill -0 and do not call wait.
+# Return 0 when the pid is gone, 124 when it is still alive after LIMIT seconds.
+# POSIX callers keep the foreground command so the exit status stays exact.
+_g05_is_win() {
+  case "$(uname -s 2>/dev/null || echo Unknown)" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*) return 0 ;;
+  esac
+  return 1
+}
+
+_g05_win_child_gone() {
+  _gw_pid=$1
+  _gw_limit=$2
+  _gw_waited=0
+  if [ -z "$_gw_pid" ] || [ -z "$_gw_limit" ]; then
+    return 1
+  fi
+  # Fifth-second ticks: overlay compiles usually finish well under a second,
+  # and a one-second poll would add that second to every thin.
+  while [ "$_gw_waited" -le $((_gw_limit * 5)) ]; do
+    if ! kill -0 "$_gw_pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.2 2>/dev/null || sleep 1
+    _gw_waited=$((_gw_waited + 1))
+  done
+  if kill -0 "$_gw_pid" 2>/dev/null; then
+    return 124
+  fi
+  return 0
+}
+
+# Run one command under a second limit. Windows backgrounds it and polls.
+# A zero return there means the pid disappeared; the caller still checks the
+# output object. Other hosts keep timeout(1) when it exists, else the raw
+# command, and return that exit status. Stdout of the child is discarded so
+# eval "$(bash scripts/g05_relink_env.sh)" does not swallow compiler text.
+# PLATFORM: SHARED.
+_g05_run_bounded() {
+  _gb_limit=$1
+  shift
+  if _g05_is_win; then
+    "$@" >/dev/null 2>&1 &
+    _gb_pid=$!
+    if ! _g05_win_child_gone "$_gb_pid" "$_gb_limit"; then
+      kill -TERM "$_gb_pid" 2>/dev/null || true
+      sleep 1
+      kill -KILL "$_gb_pid" 2>/dev/null || true
+      return 124
+    fi
+    return 0
+  fi
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$_gb_limit" "$@" >/dev/null 2>&1
+  else
+    "$@" >/dev/null 2>&1
+  fi
+}
+
+# Capture nm of one object. Windows backgrounds nm and polls, because a
+# foreground nm pipeline can leave bash in wait after nm has exited.
+# Writes the nm text to NM_OUT. Returns 0 when the capture finished.
+# PLATFORM: SHARED.
+_g05_nm_capture() {
+  _gn_o=$1
+  _gn_out=$2
+  rm -f "$_gn_out"
+  if _g05_is_win; then
+    nm "$_gn_o" >"$_gn_out" 2>/dev/null &
+    _gn_pid=$!
+    if ! _g05_win_child_gone "$_gn_pid" 30; then
+      kill -TERM "$_gn_pid" 2>/dev/null || true
+      rm -f "$_gn_out"
+      return 1
+    fi
+    return 0
+  fi
+  nm "$_gn_o" >"$_gn_out" 2>/dev/null || true
+  return 0
+}
+
+# True when the object defines SYM, or _SYM, as a strong T.
+# PLATFORM: SHARED.
+_g05_nm_has_t() {
+  _gt_o=$1
+  _gt_sym=$2
+  _gt_tmp="${TMPDIR:-/tmp}/g05_nm_$$.txt"
+  if ! _g05_nm_capture "$_gt_o" "$_gt_tmp"; then
+    rm -f "$_gt_tmp"
+    return 1
+  fi
+  if grep -E "T _*${_gt_sym}\$" "$_gt_tmp" >/dev/null 2>&1; then
+    rm -f "$_gt_tmp"
+    return 0
+  fi
+  rm -f "$_gt_tmp"
+  return 1
+}
+
 # 10.46: Win hard thin compiles — prefer product ./xlang.exe over a
 # SEGV-tainted ./xlang_asm (hoist bug). Try product then asm. PLATFORM: WINDOWS.
 _g05_win_asm_c() {
@@ -436,11 +538,8 @@ _g05_win_asm_c() {
       ./xlang_asm.exe ./xlang_asm ./xlang_asm_thinT.exe; do
     [ -x "$_wa_bin" ] || continue
     _wa_rc=0
-    if command -v timeout >/dev/null 2>&1; then
-      timeout 25 env XLANG_PREFER_ASM_O=1 "$_wa_bin" -backend asm -c "$_wa_x" -o "$_wa_o" >/dev/null 2>&1 || _wa_rc=$?
-    else
-      XLANG_PREFER_ASM_O=1 "$_wa_bin" -backend asm -c "$_wa_x" -o "$_wa_o" >/dev/null 2>&1 || _wa_rc=$?
-    fi
+    # PLATFORM: WINDOWS — poll instead of waiting on timeout/xlang.
+    _g05_run_bounded 25 env XLANG_PREFER_ASM_O=1 "$_wa_bin" -backend asm -c "$_wa_x" -o "$_wa_o" || _wa_rc=$?
     if [ "$_wa_rc" -eq 0 ] && [ -s "$_wa_o" ]; then
       return 0
     fi
@@ -556,18 +655,17 @@ _g05_pure_overlay() {
     for _po_try in 1 2 3; do
       _po_rc=0
       # DIG s235: bound tip -c so a spinning PE cannot hang g05 forever.
-      # PLATFORM: SHARED (timeout no-op if missing).
-      if command -v timeout >/dev/null 2>&1; then
-        timeout 25 "$_po_bin" -backend asm -c "$_po_x" -o "$_po_o.tmp.o" >/dev/null 2>&1 || _po_rc=$?
-      else
-        "$_po_bin" -backend asm -c "$_po_x" -o "$_po_o.tmp.o" >/dev/null 2>&1 || _po_rc=$?
-      fi
+      # PLATFORM: WINDOWS polls kill -0; POSIX keeps timeout/wait.
+      _g05_run_bounded 25 "$_po_bin" -backend asm -c "$_po_x" -o "$_po_o.tmp.o" || _po_rc=$?
       if [ "$_po_rc" -eq 124 ] || [ "$_po_rc" -ge 128 ]; then
         printf '%s rc=%s g05_relink_env: %s -backend asm -c %s\n' \
           "$(date +%H:%M:%S)" "$_po_rc" "$_po_bin" "$_po_x" >>build_asm/g05_xasm_crash.log 2>/dev/null || true
       fi
-      if [ "$_po_rc" -eq 0 ] \
-        && nm "$_po_o.tmp.o" 2>/dev/null | grep -E "T _*${_po_sym}\$" >/dev/null; then
+      # Windows poll returns 0 when the compiler pid is gone. POSIX still
+      # requires the compiler exit status. Both require the thin object and
+      # its strong T before accepting that try.
+      if [ "$_po_rc" -eq 0 ] && [ -s "$_po_o.tmp.o" ] \
+        && _g05_nm_has_t "$_po_o.tmp.o" "$_po_sym"; then
         # 10.67 FixC-follow Darwin: Cap tip asm can emit two strong T of the
         # same name in one MH_OBJECT (return_sret _pipeline_w1521_rs_copy_to_dest)
         # → Apple ld AtomSymbolTable "malformed atom files with duplicate names".
@@ -1075,8 +1173,13 @@ if [ "${XLANG_ELF_UNDEF_CAP_OVERLAY:-1}" = "1" ]; then
       _cap_try=1
       while [ "$_cap_try" -le 3 ]; do
         _cap_rc=0
-        $_cap_to "$_cap_bin" -backend asm -c "$_cap_x" -o "$_cap_o.tmp.o" \
-          >/dev/null 2>&1 || _cap_rc=$?
+        # PLATFORM: WINDOWS polls; other hosts keep the 240s timeout/alarm.
+        if _g05_is_win; then
+          _g05_run_bounded 240 "$_cap_bin" -backend asm -c "$_cap_x" -o "$_cap_o.tmp.o" || _cap_rc=$?
+        else
+          $_cap_to "$_cap_bin" -backend asm -c "$_cap_x" -o "$_cap_o.tmp.o" \
+            >/dev/null 2>&1 || _cap_rc=$?
+        fi
         if [ "$_cap_rc" -eq 0 ] && [ -s "$_cap_o.tmp.o" ]; then
           mv -f "$_cap_o.tmp.o" "$_cap_o"
           break 2
@@ -2018,24 +2121,15 @@ case "$UNAME_S" in
             ./xlang_asm_thinT.exe; do
           [ -x "$_cs_bin" ] || continue
           _cs_rc=0
-          if command -v timeout >/dev/null 2>&1; then
-            timeout 120 env XLANG_PREFER_ASM_O=1 "$_cs_bin" -backend asm -c \
-              "$_cs_x" -o "$_cs_o.tmp.o" >/dev/null 2>&1 || _cs_rc=$?
-          else
-            XLANG_PREFER_ASM_O=1 "$_cs_bin" -backend asm -c \
-              "$_cs_x" -o "$_cs_o.tmp.o" >/dev/null 2>&1 || _cs_rc=$?
-          fi
+          # PLATFORM: WINDOWS — poll instead of waiting on timeout/xlang.
+          _g05_run_bounded 120 env XLANG_PREFER_ASM_O=1 "$_cs_bin" -backend asm -c \
+            "$_cs_x" -o "$_cs_o.tmp.o" || _cs_rc=$?
           if [ "$_cs_rc" -eq 0 ] && [ -s "$_cs_o.tmp.o" ] \
-            && nm "$_cs_o.tmp.o" 2>/dev/null \
-               | grep -qE " T glue_asm_last_struct_lit_temp_bytes_c$" \
-            && nm "$_cs_o.tmp.o" 2>/dev/null \
-               | grep -qE " T glue_asm_last_call_max_gp_units_c$" \
-            && nm "$_cs_o.tmp.o" 2>/dev/null \
-               | grep -qE " T glue_asm_last_binop_preserve_homes_c$" \
-            && nm "$_cs_o.tmp.o" 2>/dev/null \
-               | grep -qE " T glue_asm_last_sret_call_temp_bytes_c$" \
-            && nm "$_cs_o.tmp.o" 2>/dev/null \
-               | grep -qE " T glue_asm_sum_block_call_spill_bytes$"; then
+            && _g05_nm_has_t "$_cs_o.tmp.o" glue_asm_last_struct_lit_temp_bytes_c \
+            && _g05_nm_has_t "$_cs_o.tmp.o" glue_asm_last_call_max_gp_units_c \
+            && _g05_nm_has_t "$_cs_o.tmp.o" glue_asm_last_binop_preserve_homes_c \
+            && _g05_nm_has_t "$_cs_o.tmp.o" glue_asm_last_sret_call_temp_bytes_c \
+            && _g05_nm_has_t "$_cs_o.tmp.o" glue_asm_sum_block_call_spill_bytes; then
             mv -f "$_cs_o.tmp.o" "$_cs_o"
             _cs_built=1
             echo "g05_relink_env: call_spill thin via $_cs_bin" >&2
