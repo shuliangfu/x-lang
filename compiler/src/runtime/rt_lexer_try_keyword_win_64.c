@@ -104,16 +104,15 @@ void lexer_try_keyword(Token *out, Fat *data, uint64_t start, uint64_t len,
   K(3, "run", 57);
   K(5, "spawn", 58);
   /*
-   * Soft Cap s240 (PLATFORM: WINDOWS): tipU `parser_parse_into_buf` compares
-   * export with immediate 0x37 (55 = TokenKind.TOKEN_ASYNC slot in product
-   * token.x), NOT product TOKEN_EXPORT=131. Host-cc returning 131 takes the
-   * wrong branch → hang inside parse_into_buf before EXPORT_PATH. DIG: kind@
-   * first lex = 131 → cmp miss; force kind=55 → hit +836 EXPORT_PATH.
-   * Collision with async (also 55) is accepted until tipU enum emission of
-   * TOKEN_EXPORT is fixed to 131 end-to-end; do NOT "fix" tipU cmp in PE
-   * (code-cave unmapped). Authority remains token.x=131 for non-Win/tipU.
+   * PLATFORM: WINDOWS — this leaf is the product T. s238 localizes tipU
+   * lexer_try_keyword, so lexer_next_impl calls this host-cc body.
+   * token.x TOKEN_ASYNC is 55 and TOKEN_EXPORT is 131. Live
+   * parser_parse_into_buf compares 55 first and sets the async flag, then
+   * compares 131 and sets pending_export. Kind 55 makes the spelling
+   * export take the async arm and drop the following extern. tipU
+   * lexer_try_keyword_c already writes 131; do not retarget that symbol.
    */
-  K(6, "export", 55);
+  K(6, "export", 131);
   K(3, "i32", 60);
   K(4, "bool", 61);
   K(2, "u8", 62);

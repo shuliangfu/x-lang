@@ -1,10 +1,11 @@
 /* Win tip-cold: lexer_next_punct_into — dig_min puncts with product Token layout.
  *
- * Soft Cap s241: tipU next_body calls POINTER ABI (rdx=*Lexer, r9=c), not the
- * older by-value peel (rdx=pos, r8=line|col, stack c). Mirror tipU call site.
+ * g05 links the .s twin, not this file. The pure-asm body passes SysV homes
+ * (rdx=pos, r8=line|col, c at 0x28(%rsp)). This C file cannot name those
+ * homes; it stays a DIG mirror of the single-byte store layout only.
+ * Two-byte forms ('==', '+=', '->', ...) live in the .s leaf. A kind of 0
+ * for '+' or '-' drops the function and -c reports CG002.
  * PLATFORM: WINDOWS|X86_64
- *
- * Note: g05 links the .s twin; keep this .c semantically identical for DIG.
  */
 #include <stdint.h>
 #include <string.h>

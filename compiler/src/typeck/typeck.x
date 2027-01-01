@@ -4956,7 +4956,8 @@ expr_ref: i32, ambient_ty: i32, ctx: *PipelineDepCtx): void {
  *  - TYPE_PTR(*Named) or TYPE_NAMED → layout type name.
  *  - User enum variant: stamp enum_variant tag + resolved TYPE_NAMED(enum); return 2
  *    so the orchestrator short-circuits further fallbacks.
- *  - TypeKind.TYPE_* builtin variants: stamp tag + i32 type; skip struct layout.
+ *  - Imported enums: strip one module prefix, then search dep modules for the tag.
+ *  - TypeKind.TYPE_* through TYPE_FN (ord 18): stamp tag + i32; skip struct layout.
  *  - Strip last `mod.` prefix on qualified type names so dep layouts match bare names.
  *  - Layout field offset + field type via get_field_*_from_layout_deps.
  *  - TokenKind.TOKEN_EOF residual special-case when layout miss.
@@ -4999,23 +5000,29 @@ base_ref: i32, ctx: *PipelineDepCtx): i32 {
     let dot_pos: i32 = 0;
     let si: i32 = 0;
     let suffix_len: i32 = 0;
+    let nd_dep: i32 = 0;
+    let di_dep: i32 = 0;
+    let dm_dep: *Module = 0 as *Module;
     /* TypeKind variant spellings */
-    let s_i32: u8[8] = [84, 121, 112, 101, 95, 73, 51, 50];
-    let s_bool: u8[9] = [84, 121, 112, 101, 95, 66, 79, 79, 76];
-    let s_u8: u8[7] = [84, 121, 112, 101, 95, 85, 56];
-    let s_u32: u8[8] = [84, 121, 112, 101, 95, 85, 51, 50];
-    let s_u64: u8[8] = [84, 121, 112, 101, 95, 85, 54, 52];
-    let s_i64: u8[8] = [84, 121, 112, 101, 95, 73, 54, 52];
-    let s_usize: u8[10] = [84, 121, 112, 101, 95, 85, 83, 73, 90, 69];
-    let s_isize: u8[10] = [84, 121, 112, 101, 95, 73, 83, 73, 90, 69];
-    let s_named: u8[10] = [84, 121, 112, 101, 95, 78, 65, 77, 69, 68];
-    let s_ptr: u8[8] = [84, 121, 112, 101, 95, 80, 84, 82];
-    let s_arr: u8[10] = [84, 121, 112, 101, 95, 65, 82, 82, 65, 89];
-    let s_sli: u8[10] = [84, 121, 112, 101, 95, 83, 76, 73, 67, 69];
-    let s_vec: u8[11] = [84, 121, 112, 101, 95, 86, 69, 67, 84, 79, 82];
-    let s_f32: u8[8] = [84, 121, 112, 101, 95, 70, 51, 50];
-    let s_f64: u8[8] = [84, 121, 112, 101, 95, 70, 54, 52];
-    let s_void: u8[9] = [84, 121, 112, 101, 95, 86, 79, 73, 68];
+    let s_i32: u8[8] = [84, 89, 80, 69, 95, 73, 51, 50];
+    let s_bool: u8[9] = [84, 89, 80, 69, 95, 66, 79, 79, 76];
+    let s_u8: u8[7] = [84, 89, 80, 69, 95, 85, 56];
+    let s_u32: u8[8] = [84, 89, 80, 69, 95, 85, 51, 50];
+    let s_u64: u8[8] = [84, 89, 80, 69, 95, 85, 54, 52];
+    let s_i64: u8[8] = [84, 89, 80, 69, 95, 73, 54, 52];
+    let s_usize: u8[10] = [84, 89, 80, 69, 95, 85, 83, 73, 90, 69];
+    let s_isize: u8[10] = [84, 89, 80, 69, 95, 73, 83, 73, 90, 69];
+    let s_named: u8[10] = [84, 89, 80, 69, 95, 78, 65, 77, 69, 68];
+    let s_ptr: u8[8] = [84, 89, 80, 69, 95, 80, 84, 82];
+    let s_arr: u8[10] = [84, 89, 80, 69, 95, 65, 82, 82, 65, 89];
+    let s_sli: u8[10] = [84, 89, 80, 69, 95, 83, 76, 73, 67, 69];
+    let s_linear: u8[11] = [84, 89, 80, 69, 95, 76, 73, 78, 69, 65, 82];
+    let s_vec: u8[11] = [84, 89, 80, 69, 95, 86, 69, 67, 84, 79, 82];
+    let s_f32: u8[8] = [84, 89, 80, 69, 95, 70, 51, 50];
+    let s_f64: u8[8] = [84, 89, 80, 69, 95, 70, 54, 52];
+    let s_void: u8[9] = [84, 89, 80, 69, 95, 86, 79, 73, 68];
+    let s_dyn: u8[8] = [84, 89, 80, 69, 95, 68, 89, 78];
+    let s_fn: u8[7] = [84, 89, 80, 69, 95, 70, 78];
 
     if (arena == 0 as *ASTArena || module == 0 as *Module) {
       return 0;
@@ -5061,8 +5068,40 @@ base_ref: i32, ctx: *PipelineDepCtx): i32 {
       return 0;
     }
     pipeline_expr_field_access_name_into(arena, expr_ref, &fn_buf[0]);
+    /* Strip one module qualifier so ast.TypeKind matches enum TypeKind. */
+    dot_pos = -1;
+    si = 0;
+    while (si < layout_nm_len) {
+      if (layout_nm_buf[si] == 46) {
+        dot_pos = si;
+      }
+      si = si + 1;
+    }
+    if (dot_pos >= 0 && dot_pos + 1 < layout_nm_len) {
+      suffix_len = layout_nm_len - (dot_pos + 1);
+      si = 0;
+      while (si < suffix_len) {
+        layout_nm_buf[si] = layout_nm_buf[dot_pos + 1 + si];
+        si = si + 1;
+      }
+      layout_nm_buf[suffix_len] = 0;
+      layout_nm_len = suffix_len;
+    }
     user_ev_tag = pipeline_module_enum_variant_tag_for_names(module, &layout_nm_buf[0],
     layout_nm_len, &fn_buf[0], fl2);
+    /* Entry module misses imported enums. Dep modules hold TypeKind. */
+    if (user_ev_tag < 0 && ctx != 0 as *PipelineDepCtx) {
+      nd_dep = pipeline_dep_ctx_ndep(ctx);
+      di_dep = 0;
+      while (di_dep < nd_dep && user_ev_tag < 0) {
+        dm_dep = pipeline_dep_ctx_module_at(ctx, di_dep);
+        if (dm_dep != 0 as *Module) {
+          user_ev_tag = pipeline_module_enum_variant_tag_for_names(dm_dep, &layout_nm_buf[0],
+          layout_nm_len, &fn_buf[0], fl2);
+        }
+        di_dep = di_dep + 1;
+      }
+    }
     if (user_ev_tag >= 0) {
       /* User enum variant: resolved TYPE_NAMED(enum); codegen uses tag for discriminant. */
       pipeline_expr_set_field_access_enum_variant(arena, expr_ref, user_ev_tag);
@@ -5108,17 +5147,26 @@ base_ref: i32, ctx: *PipelineDepCtx): i32 {
       if (vv < 0 && fl2 == 10 && name_equal(&fn_buf[0], fl2, &s_sli[0], 10)) {
         vv = 11;
       }
-      if (vv < 0 && fl2 == 11 && name_equal(&fn_buf[0], fl2, &s_vec[0], 11)) {
+      if (vv < 0 && fl2 == 11 && name_equal(&fn_buf[0], fl2, &s_linear[0], 11)) {
         vv = 12;
       }
-      if (vv < 0 && fl2 == 8 && name_equal(&fn_buf[0], fl2, &s_f32[0], 8)) {
+      if (vv < 0 && fl2 == 11 && name_equal(&fn_buf[0], fl2, &s_vec[0], 11)) {
         vv = 13;
       }
-      if (vv < 0 && fl2 == 8 && name_equal(&fn_buf[0], fl2, &s_f64[0], 8)) {
+      if (vv < 0 && fl2 == 8 && name_equal(&fn_buf[0], fl2, &s_f32[0], 8)) {
         vv = 14;
       }
-      if (vv < 0 && fl2 == 9 && name_equal(&fn_buf[0], fl2, &s_void[0], 9)) {
+      if (vv < 0 && fl2 == 8 && name_equal(&fn_buf[0], fl2, &s_f64[0], 8)) {
         vv = 15;
+      }
+      if (vv < 0 && fl2 == 9 && name_equal(&fn_buf[0], fl2, &s_void[0], 9)) {
+        vv = 16;
+      }
+      if (vv < 0 && fl2 == 8 && name_equal(&fn_buf[0], fl2, &s_dyn[0], 8)) {
+        vv = 17;
+      }
+      if (vv < 0 && fl2 == 7 && name_equal(&fn_buf[0], fl2, &s_fn[0], 7)) {
+        vv = 18;
       }
       if (vv >= 0) {
         i32r_tk = ensure_i32_type_ref(arena);
@@ -24923,9 +24971,11 @@ call_expr_ref: i32, ctx: *PipelineDepCtx, expected_ret: i32): i32 {
 #[no_mangle]
 export function pipeline_typeck_method_call_generic_ufcs_c(module: *Module, arena: *ASTArena,
 expr_ref: i32, base_ty: i32, method_nm: *u8, method_nlen: i32, num_args: i32): i32 {
-  // PLATFORM: SHARED — Cap residual face; body = pure method_call_generic_ufcs.
-  return typeck_method_call_generic_ufcs(module, arena, expr_ref, base_ty, method_nm, method_nlen,
-    num_args);
+  // PLATFORM: SHARED — extern callee. The asm -c gate requires unsafe (T001).
+  unsafe {
+    return typeck_method_call_generic_ufcs(module, arena, expr_ref, base_ty, method_nm, method_nlen,
+      num_args);
+  }
 }
 
 /**
@@ -25548,7 +25598,10 @@ decl_ty_ref: i32, decl_kind: i32, init_kind: i32): i32 {
 #[no_mangle]
 export function pipeline_typeck_coerce_init_float_lit_to_decl_c(arena: *ASTArena, init_ref: i32,
 decl_ty_ref: i32, decl_kind: i32, init_kind: i32): i32 {
-  return typeck_coerce_init_float_lit_to_decl(arena, init_ref, decl_ty_ref, decl_kind, init_kind);
+  // PLATFORM: SHARED — extern callee. The asm -c gate requires unsafe (T001).
+  unsafe {
+    return typeck_coerce_init_float_lit_to_decl(arena, init_ref, decl_ty_ref, decl_kind, init_kind);
+  }
 }
 
 /**

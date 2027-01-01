@@ -5057,22 +5057,28 @@ int32_t typeck_field_layout_named(struct ast_Module * module, struct ast_ASTAren
     int32_t dot_pos = 0;
     int32_t si = 0;
     int32_t suffix_len = 0;
-    uint8_t s_i32[8] = {84, 121, 112, 101, 95, 73, 51, 50};
-    uint8_t s_bool[9] = {84, 121, 112, 101, 95, 66, 79, 79, 76};
-    uint8_t s_u8[7] = {84, 121, 112, 101, 95, 85, 56};
-    uint8_t s_u32[8] = {84, 121, 112, 101, 95, 85, 51, 50};
-    uint8_t s_u64[8] = {84, 121, 112, 101, 95, 85, 54, 52};
-    uint8_t s_i64[8] = {84, 121, 112, 101, 95, 73, 54, 52};
-    uint8_t s_usize[10] = {84, 121, 112, 101, 95, 85, 83, 73, 90, 69};
-    uint8_t s_isize[10] = {84, 121, 112, 101, 95, 73, 83, 73, 90, 69};
-    uint8_t s_named[10] = {84, 121, 112, 101, 95, 78, 65, 77, 69, 68};
-    uint8_t s_ptr[8] = {84, 121, 112, 101, 95, 80, 84, 82};
-    uint8_t s_arr[10] = {84, 121, 112, 101, 95, 65, 82, 82, 65, 89};
-    uint8_t s_sli[10] = {84, 121, 112, 101, 95, 83, 76, 73, 67, 69};
-    uint8_t s_vec[11] = {84, 121, 112, 101, 95, 86, 69, 67, 84, 79, 82};
-    uint8_t s_f32[8] = {84, 121, 112, 101, 95, 70, 51, 50};
-    uint8_t s_f64[8] = {84, 121, 112, 101, 95, 70, 54, 52};
-    uint8_t s_void[9] = {84, 121, 112, 101, 95, 86, 79, 73, 68};
+    int32_t nd_dep = 0;
+    int32_t di_dep = 0;
+    struct ast_Module * dm_dep = 0;
+    uint8_t s_i32[8] = {84, 89, 80, 69, 95, 73, 51, 50};
+    uint8_t s_bool[9] = {84, 89, 80, 69, 95, 66, 79, 79, 76};
+    uint8_t s_u8[7] = {84, 89, 80, 69, 95, 85, 56};
+    uint8_t s_u32[8] = {84, 89, 80, 69, 95, 85, 51, 50};
+    uint8_t s_u64[8] = {84, 89, 80, 69, 95, 85, 54, 52};
+    uint8_t s_i64[8] = {84, 89, 80, 69, 95, 73, 54, 52};
+    uint8_t s_usize[10] = {84, 89, 80, 69, 95, 85, 83, 73, 90, 69};
+    uint8_t s_isize[10] = {84, 89, 80, 69, 95, 73, 83, 73, 90, 69};
+    uint8_t s_named[10] = {84, 89, 80, 69, 95, 78, 65, 77, 69, 68};
+    uint8_t s_ptr[8] = {84, 89, 80, 69, 95, 80, 84, 82};
+    uint8_t s_arr[10] = {84, 89, 80, 69, 95, 65, 82, 82, 65, 89};
+    uint8_t s_sli[10] = {84, 89, 80, 69, 95, 83, 76, 73, 67, 69};
+    uint8_t s_linear[11] = {84, 89, 80, 69, 95, 76, 73, 78, 69, 65, 82};
+    uint8_t s_vec[11] = {84, 89, 80, 69, 95, 86, 69, 67, 84, 79, 82};
+    uint8_t s_f32[8] = {84, 89, 80, 69, 95, 70, 51, 50};
+    uint8_t s_f64[8] = {84, 89, 80, 69, 95, 70, 54, 52};
+    uint8_t s_void[9] = {84, 89, 80, 69, 95, 86, 79, 73, 68};
+    uint8_t s_dyn[8] = {84, 89, 80, 69, 95, 68, 89, 78};
+    uint8_t s_fn[7] = {84, 89, 80, 69, 95, 70, 78};
     if (((arena ==0) || (module ==0))) {
       return 0;
     }
@@ -5115,7 +5121,38 @@ int32_t typeck_field_layout_named(struct ast_Module * module, struct ast_ASTAren
       return 0;
     }
     (void)(pipeline_expr_field_access_name_into(arena, expr_ref, &((fn_buf)[0])));
+    /* Strip one module qualifier so ast.TypeKind matches enum TypeKind. */
+    (void)((dot_pos = -1));
+    (void)((si = 0));
+    while ((si < layout_nm_len)) {
+      if (((layout_nm_buf)[si] ==46)) {
+        (void)((dot_pos = si));
+      }
+      (void)((si = (si + 1)));
+    }
+    if (((dot_pos >=0) && ((dot_pos + 1) < layout_nm_len))) {
+      (void)((suffix_len = (layout_nm_len - (dot_pos + 1))));
+      (void)((si = 0));
+      while ((si < suffix_len)) {
+        (void)(((layout_nm_buf)[si] = (layout_nm_buf)[((dot_pos + 1) + si)]));
+        (void)((si = (si + 1)));
+      }
+      (void)(((layout_nm_buf)[suffix_len] = 0));
+      (void)((layout_nm_len = suffix_len));
+    }
     (void)((user_ev_tag = pipeline_module_enum_variant_tag_for_names(module, &((layout_nm_buf)[0]), layout_nm_len, &((fn_buf)[0]), fl2)));
+    /* Entry module misses imported enums. Dep modules hold TypeKind. */
+    if (((user_ev_tag < 0) && (ctx !=0))) {
+      (void)((nd_dep = pipeline_dep_ctx_ndep(ctx)));
+      (void)((di_dep = 0));
+      while (((di_dep < nd_dep) && (user_ev_tag < 0))) {
+        (void)((dm_dep = pipeline_dep_ctx_module_at(ctx, di_dep)));
+        if ((dm_dep !=0)) {
+          (void)((user_ev_tag = pipeline_module_enum_variant_tag_for_names(dm_dep, &((layout_nm_buf)[0]), layout_nm_len, &((fn_buf)[0]), fl2)));
+        }
+        (void)((di_dep = (di_dep + 1)));
+      }
+    }
     if ((user_ev_tag >=0)) {
       (void)(pipeline_expr_set_field_access_enum_variant(arena, expr_ref, user_ev_tag));
       (void)(pipeline_expr_set_resolved_type_ref(arena, expr_ref, layout_named_ref));
@@ -5160,17 +5197,26 @@ int32_t typeck_field_layout_named(struct ast_Module * module, struct ast_ASTAren
       if ((((vv < 0) && (fl2 ==10)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_sli)[0]), 10))) {
         (void)((vv = 11));
       }
-      if ((((vv < 0) && (fl2 ==11)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_vec)[0]), 11))) {
+      if ((((vv < 0) && (fl2 ==11)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_linear)[0]), 11))) {
         (void)((vv = 12));
       }
-      if ((((vv < 0) && (fl2 ==8)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_f32)[0]), 8))) {
+      if ((((vv < 0) && (fl2 ==11)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_vec)[0]), 11))) {
         (void)((vv = 13));
       }
-      if ((((vv < 0) && (fl2 ==8)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_f64)[0]), 8))) {
+      if ((((vv < 0) && (fl2 ==8)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_f32)[0]), 8))) {
         (void)((vv = 14));
       }
-      if ((((vv < 0) && (fl2 ==9)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_void)[0]), 9))) {
+      if ((((vv < 0) && (fl2 ==8)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_f64)[0]), 8))) {
         (void)((vv = 15));
+      }
+      if ((((vv < 0) && (fl2 ==9)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_void)[0]), 9))) {
+        (void)((vv = 16));
+      }
+      if ((((vv < 0) && (fl2 ==8)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_dyn)[0]), 8))) {
+        (void)((vv = 17));
+      }
+      if ((((vv < 0) && (fl2 ==7)) && typeck_name_equal(&((fn_buf)[0]), fl2, &((s_fn)[0]), 7))) {
+        (void)((vv = 18));
       }
       ((vv >=0) ? ({   (void)((i32r_tk = typeck_ensure_i32_type_ref(arena)));
   if ((i32r_tk !=0)) {
@@ -12412,6 +12458,8 @@ int32_t typeck_check_expr_var(struct ast_Module * module, struct ast_ASTArena * 
   {
     int32_t vnlen = 0;
     uint8_t * vbuf = typeck_scratch64_slot(0);
+    uint8_t want_snap[40];
+    int32_t si_snap = 0;
     int32_t vd_tr = 0;
     int32_t block_ref = 0;
     int32_t func_ix = 0;
@@ -12428,6 +12476,16 @@ int32_t typeck_check_expr_var(struct ast_Module * module, struct ast_ASTArena * 
       return -1;
     }
     (void)(pipeline_expr_var_name_into(arena, expr_ref, vbuf));
+    (void)((si_snap = 0));
+    while ((si_snap < 40)) {
+      want_snap[si_snap] = 0;
+      (void)((si_snap = (si_snap + 1)));
+    }
+    (void)((si_snap = 0));
+    while (((si_snap < vnlen) && (si_snap < 40))) {
+      want_snap[si_snap] = (vbuf)[si_snap];
+      (void)((si_snap = (si_snap + 1)));
+    }
     (void)((block_ref = pipeline_dep_ctx_current_block_ref_at(ctx)));
     (void)(driver_diagnostic_typeck_var_resolution(expr_ref, vbuf, vnlen, pipeline_dep_ctx_current_func_index(ctx), block_ref, 99, pipeline_expr_resolved_type_ref(arena, expr_ref)));
     if (((block_ref !=0) && (block_ref <=((arena)->num_blocks)))) {
@@ -12507,6 +12565,94 @@ int32_t typeck_check_expr_var(struct ast_Module * module, struct ast_ASTArena * 
  }) : 0);
     }
     if (ast_ref_is_null(pipeline_expr_resolved_type_ref(arena, expr_ref))) {
+      int32_t bi_u = 0;
+      int32_t mism = -1;
+      int32_t got_b = 0;
+      fprintf(stderr, "SNAP ");
+      while (((bi_u < vnlen) && (bi_u < 40))) {
+        fprintf(stderr, "%d,", want_snap[bi_u]);
+        (void)((bi_u = (bi_u + 1)));
+      }
+      fprintf(stderr, "\nLIVE ");
+      (void)((bi_u = 0));
+      while (((bi_u < vnlen) && (bi_u < 40))) {
+        fprintf(stderr, "%d,", (vbuf)[bi_u]);
+        (void)((bi_u = (bi_u + 1)));
+      }
+      fprintf(stderr, "\nGOT351 ");
+      (void)((bi_u = 0));
+      while ((bi_u < 40)) {
+        got_b = pipeline_module_func_name_byte_at(module, 351, bi_u);
+        fprintf(stderr, "%d,", got_b);
+        if (((mism < 0) && (bi_u < vnlen) && (got_b != want_snap[bi_u]))) {
+          mism = bi_u;
+        }
+        (void)((bi_u = (bi_u + 1)));
+      }
+      fprintf(stderr, "\nMISM %d EQSNAP %d vnlen %d nfuncs %d TL %d NIMP %d KIND0 %d\n", mism, pipeline_module_func_name_equal_at(module, 351, want_snap, vnlen), vnlen, (module)->num_funcs, (module)->num_top_level_lets, typeck_module_num_imports(module), ((typeck_module_num_imports(module) > 0) ? pipeline_module_import_kind_at(module, 0) : -1));
+      if ((typeck_module_num_imports(module) > 0)) {
+        int32_t bi_b = 0;
+        fprintf(stderr, "BIND0 ");
+        while ((bi_b < 8)) {
+          fprintf(stderr, "%d,", pipeline_module_import_binding_name_byte_at(module, 0, bi_b));
+          (void)((bi_b = (bi_b + 1)));
+        }
+        fprintf(stderr, "\n");
+      }
+      {
+        int32_t fi_s = 0;
+        int32_t hits = 0;
+        int32_t pref = 0;
+        while ((fi_s < ((module)->num_funcs))) {
+          int32_t nl_s = pipeline_module_func_name_len_at(module, fi_s);
+          int32_t k_s = 0;
+          int32_t same35 = 0;
+          int32_t same25 = 0;
+          if ((nl_s == vnlen)) {
+            same35 = 1;
+            (void)((k_s = 0));
+            while (((k_s < vnlen) && (same35 != 0))) {
+              if ((pipeline_module_func_name_byte_at(module, fi_s, k_s) != want_snap[k_s])) {
+                same35 = 0;
+              }
+              (void)((k_s = (k_s + 1)));
+            }
+            if ((same35 != 0)) {
+              fprintf(stderr, "HIT35 %d\n", fi_s);
+              (void)((hits = (hits + 1)));
+            }
+          }
+          if ((nl_s >= 25)) {
+            same25 = 1;
+            (void)((k_s = 0));
+            while (((k_s < 25) && (same25 != 0))) {
+              if ((pipeline_module_func_name_byte_at(module, fi_s, k_s) != want_snap[k_s])) {
+                same25 = 0;
+              }
+              (void)((k_s = (k_s + 1)));
+            }
+            if ((same25 != 0)) {
+              fprintf(stderr, "PREF %d nl=%d\n", fi_s, nl_s);
+              (void)((pref = (pref + 1)));
+            }
+          }
+          (void)((fi_s = (fi_s + 1)));
+        }
+        fprintf(stderr, "HITS %d PREFS %d\n", hits, pref);
+        (void)((fi_s = 358));
+        while ((fi_s <= 366)) {
+          int32_t nl_n = pipeline_module_func_name_len_at(module, fi_s);
+          int32_t k_n = 0;
+          fprintf(stderr, "NB %d nl=%d ", fi_s, nl_n);
+          while (((k_n < nl_n) && (k_n < 40))) {
+            fprintf(stderr, "%d,", pipeline_module_func_name_byte_at(module, fi_s, k_n));
+            (void)((k_n = (k_n + 1)));
+          }
+          fprintf(stderr, "\n");
+          (void)((fi_s = (fi_s + 1)));
+        }
+      }
+      fflush(stderr);
       return -1;
     }
     return 0;
@@ -14453,6 +14599,14 @@ int32_t typeck_check_expr(struct ast_Module * module, struct ast_ASTArena * aren
     return 0;
   }
   (void)((rc = typeck_check_expr_impl(module, arena, expr_ref, return_type_ref, ctx)));
+  if ((rc !=0)) {
+    int32_t ek = pipeline_expr_kind_ord_at(arena, expr_ref);
+    fprintf(stderr, "EXPR fail func=%d ref=%d kind=%d line=%d rc=%d\n", (ctx !=0) ? pipeline_dep_ctx_current_func_index(ctx) : -1, expr_ref, ek, pipeline_expr_line_at(arena, expr_ref), rc);
+    if ((ek ==3)) {
+      fprintf(stderr, "VAR len=%d\n", pipeline_expr_var_name_len(arena, expr_ref));
+      fflush(stderr);
+    }
+  }
   if ((rc ==0)) {
     (void)(typeck_fold_expr(arena, expr_ref));
   }

@@ -669,46 +669,38 @@ export function ast_placeholder(): i32 {
  * See implementation.
  */
 export function expr_layout_prime_call_resolved(): void {
-  let _tail: Expr = {
-    kind: ExprKind.EXPR_LIT,
-    resolved_type_ref: 0,
-    line: 0,
-    col: 0,
-    as_operand_ref: 0,
-    as_target_type_ref: 0,
-    call_resolved_func_index: -1,
-    call_resolved_dep_index: -1
-  };
-  _tail.call_num_type_args = 0;
+  // Zero-init: a partial literal drops this function on the product
+  // compiler, so later field stores never typecheck. PLATFORM: SHARED.
+  let _tail: Expr = 0;
+  _tail.kind = ExprKind.EXPR_LIT;
+  _tail.resolved_type_ref = 0;
+  _tail.line = 0;
+  _tail.col = 0;
+  _tail.as_operand_ref = 0;
+  _tail.as_target_type_ref = 0;
   _tail.call_resolved_func_index = -1;
+  _tail.call_resolved_dep_index = -1;
+  _tail.call_num_type_args = 0;
 }
 
-/** Exported function `func_layout_prime_generic_params`.
- * Implements `func_layout_prime_generic_params`.
- * @return void
+/**
+ * Touch Func generic-param fields without copying a u8[256] into name.
+ * The inline name array is already zeroed by the value init.
+ * PLATFORM: SHARED.
  */
 export function func_layout_prime_generic_params(): void {
-  let name0: u8[256] = [];
-  let f0: Func = {
-    name: name0,
-    name_len: 0,
-    param_base: 0,
-    num_params: 0,
-    num_generic_params: 0,
-    return_type_ref: 0,
-    body_ref: 0,
-    body_expr_ref: 0,
-    is_extern: 0,
-    is_async: 0
-  };
+  let f0: Func = 0;
+  f0.name_len = 0;
+  f0.param_base = 0;
+  f0.num_params = 0;
   f0.num_generic_params = 0;
+  f0.return_type_ref = 0;
+  f0.body_ref = 0;
+  f0.body_expr_ref = 0;
+  f0.is_extern = 0;
+  f0.is_async = 0;
 }
 
-/** Exported function `ast_arena_init`.
- * Implements `ast_arena_init`.
- * @param arena *ASTArena
- * @return void
- */
 export function ast_arena_init(arena: *ASTArena): void {
   expr_layout_prime_call_resolved();
   func_layout_prime_generic_params();
