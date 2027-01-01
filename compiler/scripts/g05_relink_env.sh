@@ -17957,6 +17957,32 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
         echo "g05_relink_env: Win emit_c_path_impl fix → G05 (before no_c)" >&2
       fi
     fi
+    # driver_lib_roots_from_key fills the -L table. The phase1 hollow
+    # stub returns 0, so a product that keeps the stub drops every -L
+    # root and import resolve binds ".". PE first-wins: link the real
+    # rt_lib_root.x body before the hollow tail, and strip the stub
+    # from the product tail so a missing body fails the link.
+    # PLATFORM: WINDOWS. Linux keeps the same stub weak.
+    _libroot_o=src/runtime/rt_lib_root.o
+    _libroot_bi=""
+    if [ -x ./xlang_asm ]; then _libroot_bi=./xlang_asm
+    elif [ -x ./xlang_asm.exe ]; then _libroot_bi=./xlang_asm.exe
+    elif [ -n "$_win_bi" ]; then _libroot_bi="$_win_bi"
+    fi
+    if [ ! -s "$_libroot_o" ] \
+      || [ src/runtime/rt_lib_root.x -nt "$_libroot_o" ] \
+      || ! nm "$_libroot_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?driver_lib_roots_from_key$"; then
+      if [ -n "$_libroot_bi" ] && [ -f src/runtime/rt_lib_root.x ]; then
+        XLANG_PREFER_ASM_O=1 "$_libroot_bi" -backend asm -c -o "$_libroot_o" src/runtime/rt_lib_root.x >/dev/null 2>&1 || true
+      fi
+    fi
+    if [ -s "$_libroot_o" ] && nm "$_libroot_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?driver_lib_roots_from_key$"; then
+      _PABI_WIN_DRIVER_LEAVES="$_libroot_o $_PABI_WIN_DRIVER_LEAVES"
+      echo "g05_relink_env: Win lib_roots_from_key → G05 ($_libroot_o)" >&2
+    else
+      echo "g05_relink_env: ERROR Win rt_lib_root.x did not export driver_lib_roots_from_key" >&2
+      exit 1
+    fi
     # emit+util (elf_diag dropped: rt_elf_* UNDEF)
     for _wl in src/runtime/rt_run_x_emit.x src/runtime/rt_util.x; do
       _wo="${_wl%.x}.o"
@@ -17995,12 +18021,14 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
              --strip-symbol=xlang_sys_read \
              --strip-symbol=xlang_sys_write \
              --strip-symbol=xlang_sys_writev \
+             --strip-symbol=driver_lib_roots_from_key \
              "$_hollow_prod" \
-        && ! nm "$_hollow_prod" 2>/dev/null | grep -qE ' [Tt] xlang_sys_read$'; then
+        && ! nm "$_hollow_prod" 2>/dev/null | grep -qE ' [Tt] xlang_sys_read$' \
+        && ! nm "$_hollow_prod" 2>/dev/null | grep -qE ' [Tt] driver_lib_roots_from_key$'; then
         _PABI_WIN_HOLLOW_TAIL="$_hollow_prod"
-        echo "g05_relink_env: Win hollow product tail drops xlang_sys_{read,write,writev}" >&2
+        echo "g05_relink_env: Win hollow product tail drops xlang_sys_{read,write,writev} and driver_lib_roots_from_key" >&2
       else
-        echo "g05_relink_env: WARNING hollow product strip failed; xlang_sys_* return-0 would win" >&2
+        echo "g05_relink_env: WARNING hollow product strip failed; xlang_sys_* or lib_roots return-0 would win" >&2
       fi
       echo "g05_relink_env: Win hollow stubs → G05 TAIL ($_PABI_WIN_HOLLOW_TAIL)" >&2
     fi
