@@ -50,6 +50,43 @@ _winonly="${_workdir}/winonly.x"
 _parts_dir="${_workdir}/parts"
 mkdir -p "$_parts_dir"
 
+# PLATFORM: WINDOWS — MSYS wait can stay blocked after xlang, objcopy, ld,
+# or nm has already exited. r55 wrote the merged trampoline object and then
+# sat in the post-merge nm gate with no child. Poll kill -0 and do not wait.
+# cwd is compiler/. The helper lives in scripts/pure_ld_shared.sh.
+# shellcheck source=pure_ld_shared.sh
+. scripts/pure_ld_shared.sh
+
+# Compile one trampoline part. Success is a non-empty object after the
+# compiler pid disappears. The compiler exit status is not recovered.
+_tramp_compile() {
+  local src="$1" obj="$2" log="$3" pid
+  rm -f "$obj"
+  "$_xl" -backend asm -c "$src" -o "$obj" >"$log" 2>&1 &
+  pid=$!
+  if ! pure_asm_win_child_gone "$pid" 60; then
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL "$pid" 2>/dev/null || true
+    return 1
+  fi
+  [ -s "$obj" ]
+}
+
+# Write nm text for OBJ into NM_OUT. Returns 1 if nm is still alive after 30s.
+_tramp_nm_capture() {
+  local obj="$1" nm_out="$2" pid
+  rm -f "$nm_out"
+  nm "$obj" >"$nm_out" 2>/dev/null &
+  pid=$!
+  if ! pure_asm_win_child_gone "$pid" 30; then
+    kill -TERM "$pid" 2>/dev/null || true
+    rm -f "$nm_out"
+    return 1
+  fi
+  [ -f "$nm_out" ]
+}
+
 # 1) windows-cfg-only view (same filter as g05_p9a_win_bridge_build).
 python3 - "$_winonly" <<'PY'
 import re, sys
@@ -552,9 +589,11 @@ PY
 _unprefix_helpers() {
   local obj="$1" pfx="$2" s
   shift 2
+  local nm_txt="${_workdir}/unprefix.nm"
+  _tramp_nm_capture "$obj" "$nm_txt" || return 0
   for s in "$@"; do
-    if nm "$obj" 2>/dev/null | grep -E " T [_]?${pfx}_${s}\$" >/dev/null; then
-      objcopy --redefine-sym "${pfx}_${s}=${s}" "$obj" 2>/dev/null || true
+    if grep -E " T [_]?${pfx}_${s}\$" "$nm_txt" >/dev/null; then
+      pure_asm_objcopy_run objcopy --redefine-sym "${pfx}_${s}=${s}" "$obj" || true
     fi
   done
 }
@@ -564,18 +603,19 @@ bi_one() {
   echo "g05_primary_tramp_win_build: compile $(basename "$src")" >&2
   rm -f "$obj"
   log="${_workdir}/bi.log"
-  if ! "$_xl" -backend asm -c "$src" -o "$obj" >"$log" 2>&1 || [ ! -s "$obj" ]; then
+  if ! _tramp_compile "$src" "$obj" "$log"; then
     echo "g05_primary_tramp_win_build: bi failed $(basename "$src")" >&2
     tail -n 40 "$log" >&2 || true
     return 1
   fi
   # localize bi per-TU Lxml_* so ld -r can merge
-  local sym
+  local sym nm_txt="${_workdir}/$(basename "$obj").nm"
+  _tramp_nm_capture "$obj" "$nm_txt" || return 1
   while read -r _ _ sym; do
     case "$sym" in
-      Lxml_*) objcopy -L "$sym" "$obj" 2>/dev/null || true ;;
+      Lxml_*) pure_asm_objcopy_run objcopy -L "$sym" "$obj" || true ;;
     esac
-  done < <(nm "$obj" 2>/dev/null | grep ' [Tt] Lxml_' || true)
+  done < <(grep ' [Tt] Lxml_' "$nm_txt" || true)
   return 0
 }
 
@@ -606,8 +646,26 @@ bi_one src/asm/pthin_expr_primary_tramp_win_stubs.x "${_parts_dir}/stubs.o"
 OBJS+=("${_parts_dir}/stubs.o")
 
 rm -f "$out"
-if ! ld -r -o "$out" "${OBJS[@]}" 2>/dev/null || [ ! -s "$out" ]; then
+# PLATFORM: WINDOWS — poll ld instead of wait. Keep the same plain ld -r
+# argument list; do not add multidef flags the previous merge did not use.
+ld -r -o "$out" "${OBJS[@]}" 2>/dev/null &
+_tramp_ld_pid=$!
+if ! pure_asm_win_child_gone "$_tramp_ld_pid" 60; then
+  kill -TERM "$_tramp_ld_pid" 2>/dev/null || true
+  sleep 1
+  kill -KILL "$_tramp_ld_pid" 2>/dev/null || true
   echo "g05_primary_tramp_win_build: ld -r merge failed" >&2
+  rm -f "$out"
+  exit 1
+fi
+if [ ! -s "$out" ]; then
+  echo "g05_primary_tramp_win_build: ld -r merge failed" >&2
+  rm -f "$out"
+  exit 1
+fi
+_merged_nm="${_workdir}/merged.nm"
+if ! _tramp_nm_capture "$out" "$_merged_nm"; then
+  echo "g05_primary_tramp_win_build: nm of merged object failed" >&2
   rm -f "$out"
   exit 1
 fi
@@ -636,7 +694,7 @@ for s in labi_pthin_expr_primary_slice_marker \
   parser_asm_ident_pre_dispatch_ptr_c \
   parser_asm_parse_primary_into_slice_c \
   pthin_expr_primary_tramp_w1539_anchor; do
-  if ! nm "$out" | grep -E " T [_]?${s}\$" >/dev/null; then
+  if ! grep -E " T [_]?${s}\$" "$_merged_nm" >/dev/null; then
     echo "g05_primary_tramp_win_build: missing T $s" >&2
     miss=1
   fi
@@ -671,7 +729,7 @@ for s in parser_asm_empty_ident_braces_prefer_block_ptr_c \
   pthin_primary_face_primary \
   pthin_primary_face_struct \
   pthin_primary_set_finish_zeros; do
-  if nm "$out" | grep -E " U [_]?${s}\$" >/dev/null; then
+  if grep -E " U [_]?${s}\$" "$_merged_nm" >/dev/null; then
     echo "g05_primary_tramp_win_build: U face $s (false-green hole)" >&2
     u=1
   fi
@@ -682,7 +740,7 @@ for s in pthin_primary_call_match pthin_primary_write_back \
   pthin_primary_call_lex_next pthin_primary_call_simd \
   pthin_primary_call_type_ref pthin_primary_call_skip_angle \
   pthin_primary_set_finish_zeros; do
-  if ! nm "$out" | grep -E " T [_]?${s}\$" >/dev/null; then
+  if ! grep -E " T [_]?${s}\$" "$_merged_nm" >/dev/null; then
     echo "g05_primary_tramp_win_build: missing T helper $s" >&2
     miss=1
   fi
