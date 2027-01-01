@@ -641,9 +641,49 @@ pure_asm_emit_with_timeout() {
   ) >/dev/null 2>&1 &
   killer=$!
   rc=0
-  wait "$pid" 2>/dev/null || rc=$?
-  kill -TERM "$killer" 2>/dev/null || true
-  wait "$killer" 2>/dev/null || true
+  # PLATFORM: WINDOWS — MSYS `wait` can stay blocked after the compiler
+  # has already written the stage object and exited. r53 left
+  # pure_asm.QFdX3H.o on disk for about 40 minutes with no compiler
+  # child, and parser_asm_thin_glue.o was never installed. Poll kill -0
+  # instead of wait. A non-empty stage after the pid is gone is success;
+  # the caller still rejects an empty stage. POSIX keeps wait so the
+  # compiler exit status stays exact.
+  _emit_os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$_emit_os" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      _emit_waited=0
+      rc=1
+      while [ "$_emit_waited" -le "$to" ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+          if [ -s "$stage" ]; then
+            rc=0
+          else
+            rc=1
+          fi
+          break
+        fi
+        sleep 1
+        _emit_waited=$((_emit_waited + 1))
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+        sleep 1
+        kill -KILL "$pid" 2>/dev/null || true
+        rc=124
+      fi
+      kill -TERM "$killer" 2>/dev/null || true
+      _kill_wait=0
+      while [ "$_kill_wait" -lt 3 ] && kill -0 "$killer" 2>/dev/null; do
+        sleep 1
+        _kill_wait=$((_kill_wait + 1))
+      done
+      ;;
+    *)
+      wait "$pid" 2>/dev/null || rc=$?
+      kill -TERM "$killer" 2>/dev/null || true
+      wait "$killer" 2>/dev/null || true
+      ;;
+  esac
   # Non-zero (incl. 128+SIGTERM/SIGKILL from hang guard) → reject stage.
   if [ "$rc" -ne 0 ]; then
     rm -f "$stage" 2>/dev/null || true
