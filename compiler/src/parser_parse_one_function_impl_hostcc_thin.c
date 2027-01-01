@@ -146,10 +146,43 @@ static int softcap_tip_is_split_chkstk(const uint8_t *tip) {
          tip[16] == 0xC4;
 }
 
+/*
+ * Resume PC for a tip whose 5-byte entry jmp overwrote
+ * `push rbp; mov rsp,rbp; push rbx`. The next bytes are the page-probe
+ * `mov $imm,%eax; jmp`. Written immediately before the thunk runs.
+ * PLATFORM: WINDOWS Soft Cap.
+ */
+volatile void *softcap_page_resume __attribute__((used));
+
+/**
+ * Replay the three instructions the Soft Cap jmp overwrote, then enter
+ * the page-probe sequence at tip+5. Calling tip+5 directly runs
+ * `mov $0x76e8,%eax` with the caller's rbp, and the body then stores
+ * through -0x10(%rbp).
+ * PLATFORM: WINDOWS Soft Cap.
+ */
+__attribute__((naked, noinline, used)) static void softcap_page_probe_resume_thunk(void) {
+  __asm__ volatile("pushq %rbp\n\t"
+                   "movq %rsp, %rbp\n\t"
+                   "pushq %rbx\n\t"
+                   "jmpq *softcap_page_resume(%rip)\n\t");
+}
+
+/**
+ * True when the planted jmp overwrote `push rbp; mov %rsp,%rbp; push %rbx`
+ * and tip+5 is the page-probe `mov $imm,%eax` followed by `jmp`.
+ * PLATFORM: WINDOWS Soft Cap.
+ */
+static int softcap_tip_is_page_probe(const uint8_t *tip) {
+  return tip[0] == 0xE9 && tip[5] == 0xB8 && tip[10] == 0xEB;
+}
+
 /**
  * Call real tip body after win_patch plants `jmp SoftCap` at tip entry (5 bytes).
  * Soft Cap non-DIG / dig-miss must not call tip symbol (that would recurse).
  * A 5-byte jmp over the chkstk prologue is not an instruction boundary.
+ * A 5-byte jmp over the page-probe prologue must replay push/mov/push
+ * before tip+5; those five bytes are a whole instruction on this tip.
  * PLATFORM: WINDOWS Soft Cap + win_patch s271.
  */
 static void softcap_call_tip_body(void *out, void *arena, Lexer lex, SliceU8 *source) {
@@ -164,6 +197,9 @@ static void softcap_call_tip_body(void *out, void *arena, Lexer lex, SliceU8 *so
     softcap_chkstk_frame = frame;
     softcap_chkstk_resume = tip_entry + 9;
     tip_body = (TipFn)(void *)softcap_chkstk_resume_thunk;
+  } else if (softcap_tip_is_page_probe(tip_entry)) {
+    softcap_page_resume = tip_entry + 5;
+    tip_body = (TipFn)(void *)softcap_page_probe_resume_thunk;
   } else if (tip_entry[0] == 0xE9) {
     tip_body = (TipFn)(void *)(tip_entry + 5);
   } else {
