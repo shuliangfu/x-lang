@@ -38,6 +38,57 @@ _SOC_INC="$(CDPATH= cd "$(dirname "$0")" && pwd)/std_o_compiler_freshness.inc.sh
 # shellcheck source=std_o_compiler_freshness.inc.sh
 . "$_SOC_INC"
 
+# PLATFORM: WINDOWS — MSYS wait can stay blocked after xlang, cc, or ld has
+# already exited. r55 wrote std/time/time.o and then the ensure script sat
+# with no child. Poll kill -0 and do not call wait. POSIX keeps the command
+# exit status. No `local`: this file is also started with sh.
+std_is_win() {
+  case "$(uname -s 2>/dev/null || echo Unknown)" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*) return 0 ;;
+  esac
+  return 1
+}
+
+std_win_child_gone() {
+  _sw_pid=$1
+  _sw_limit=$2
+  _sw_waited=0
+  if [ -z "$_sw_pid" ] || [ -z "$_sw_limit" ]; then
+    return 1
+  fi
+  while [ "$_sw_waited" -le "$_sw_limit" ]; do
+    if ! kill -0 "$_sw_pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+    _sw_waited=$((_sw_waited + 1))
+  done
+  if kill -0 "$_sw_pid" 2>/dev/null; then
+    return 124
+  fi
+  return 0
+}
+
+# Run one command. Windows backgrounds it and polls up to LIMIT seconds.
+# A zero return there means the pid disappeared; the caller checks the output
+# file. Other hosts run the command in the foreground and return its status.
+std_poll_cmd() {
+  _sp_limit=$1
+  shift
+  if std_is_win; then
+    "$@" &
+    _sp_pid=$!
+    if ! std_win_child_gone "$_sp_pid" "$_sp_limit"; then
+      kill -TERM "$_sp_pid" 2>/dev/null || true
+      sleep 1
+      kill -KILL "$_sp_pid" 2>/dev/null || true
+      return 124
+    fi
+    return 0
+  fi
+  "$@"
+}
+
 # PLATFORM: MACOS — match macho.x LC_BUILD_VERSION minos 11.0.0.
 # c_face ensure compiles before the main CFLAGS bag; keep one Darwin extra.
 # Do not -w swallow; do not raise macho.x minos to 26.0.
@@ -5988,10 +6039,12 @@ for x_path in "$@"; do
   # user -o and std compile race-delete each other's KEEP_C temps (mac L4 true-cold).
   # shellcheck: empty -lib-name needs quoted empty string
   if [ "$base_name" != "mod.x" ] && [ "$BARE_IMPL" = "1" ] && [ "$LIB_NAME_SUPPORTED" = "1" ]; then
-    XLANG_KEEP_C=1 "$XLANG_BIN" $BACKEND_ARGS -L .. -lib-name "" -o "$tmp_dir/try_${idx}.o" "$x_path" \
+    # PLATFORM: WINDOWS polls; a non-zero -o is still ignored because KEEP_C
+    # is the product of this step.
+    XLANG_KEEP_C=1 std_poll_cmd 180 "$XLANG_BIN" $BACKEND_ARGS -L .. -lib-name "" -o "$tmp_dir/try_${idx}.o" "$x_path" \
       >"$tmp_dir/xlangc_${idx}.log" 2>&1 || true
   else
-    XLANG_KEEP_C=1 "$XLANG_BIN" $BACKEND_ARGS -L .. -o "$tmp_dir/try_${idx}.o" "$x_path" \
+    XLANG_KEEP_C=1 std_poll_cmd 180 "$XLANG_BIN" $BACKEND_ARGS -L .. -o "$tmp_dir/try_${idx}.o" "$x_path" \
       >"$tmp_dir/xlangc_${idx}.log" 2>&1 || true
   fi
   # 优先：-o 已直接产出可用 .o（无 Arena64 冲突时）。
@@ -6118,16 +6171,20 @@ for x_path in "$@"; do
   if [ "$emit_ok" != "1" ]; then
     # 回退 -E：拒绝明显截断（尾部无 } 或半截 token）
     if [ "$base_name" != "mod.x" ] && [ "$BARE_IMPL" = "1" ] && [ "$LIB_NAME_SUPPORTED" = "1" ]; then
-      if ! "$XLANG_RUN" -backend c -x -E -lib-name "" -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log"; then
-        if ! "$XLANG_RUN" -x -E -lib-name "" -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log"; then
+      if ! std_poll_cmd 180 "$XLANG_RUN" -backend c -x -E -lib-name "" -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log" \
+        || [ ! -s "$gen_c" ]; then
+        if ! std_poll_cmd 180 "$XLANG_RUN" -x -E -lib-name "" -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log" \
+          || [ ! -s "$gen_c" ]; then
           echo "xlang_compile_std_module.sh: -o and -x -E failed for $x_path" >&2
           cat "$tmp_dir/xlangc_${idx}.log" >&2
           exit 1
         fi
       fi
     else
-      if ! "$XLANG_RUN" -backend c -x -E -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log"; then
-        if ! "$XLANG_RUN" -x -E -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log"; then
+      if ! std_poll_cmd 180 "$XLANG_RUN" -backend c -x -E -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log" \
+        || [ ! -s "$gen_c" ]; then
+        if ! std_poll_cmd 180 "$XLANG_RUN" -x -E -L .. "$x_path" >"$gen_c" 2>"$tmp_dir/xlangc_${idx}.log" \
+          || [ ! -s "$gen_c" ]; then
           echo "xlang_compile_std_module.sh: -o and -x -E failed for $x_path" >&2
           cat "$tmp_dir/xlangc_${idx}.log" >&2
           exit 1
@@ -7110,7 +7167,17 @@ PYEOF
     fi
   fi
 
-  if ! cc $CFLAGS -c "$gen_c" -o "$obj" 2>"$tmp_dir/cc_${idx}.log"; then
+  # PLATFORM: WINDOWS polls cc; success is a non-empty object.
+  # POSIX keeps the cc exit status.
+  rm -f "$obj"
+  _cc_ok=0
+  if std_is_win; then
+    std_poll_cmd 180 cc $CFLAGS -c "$gen_c" -o "$obj" 2>"$tmp_dir/cc_${idx}.log" || true
+    [ -s "$obj" ] && _cc_ok=1
+  elif cc $CFLAGS -c "$gen_c" -o "$obj" 2>"$tmp_dir/cc_${idx}.log"; then
+    _cc_ok=1
+  fi
+  if [ "$_cc_ok" != "1" ]; then
     echo "xlang_compile_std_module.sh: cc -c failed for $x_path" >&2
     # 显示首个 error
     grep -m1 'error:' "$tmp_dir/cc_${idx}.log" >&2 || cat "$tmp_dir/cc_${idx}.log" >&2
@@ -7137,7 +7204,17 @@ else
   if ld --help 2>&1 | grep -q 'allow-multiple-definition'; then
     LD_R_FLAGS="-r --allow-multiple-definition"
   fi
-  if ! ld $LD_R_FLAGS -o "$out_o" $obj_files 2>"$tmp_dir/ld.log"; then
+  # PLATFORM: WINDOWS polls ld; success is a non-empty merged object.
+  _ld_ok=0
+  if std_is_win; then
+    rm -f "$out_o"
+    # shellcheck disable=SC2086
+    std_poll_cmd 180 ld $LD_R_FLAGS -o "$out_o" $obj_files 2>"$tmp_dir/ld.log" || true
+    [ -s "$out_o" ] && _ld_ok=1
+  elif ld $LD_R_FLAGS -o "$out_o" $obj_files 2>"$tmp_dir/ld.log"; then
+    _ld_ok=1
+  fi
+  if [ "$_ld_ok" != "1" ]; then
     if command -v libtool >/dev/null 2>&1 \
       && libtool -static -o "$out_o" $obj_files 2>>"$tmp_dir/ld.log"; then
       :
