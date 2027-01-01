@@ -360,6 +360,29 @@ let g_lexer_ident_too_long_line: i32 = 0;
 let g_lexer_ident_too_long_col: i32 = 0;
 let g_lexer_ident_too_long_reported: i32 = 0;
 
+/**
+ * Last counted identifier cursor for one source buffer.
+ *
+ * The by-value Lexer line word inside lexer_next_body_into is a pointer
+ * high half on Windows, so the span cannot read l.line. Counting every
+ * identifier from byte 0 walks the file once per identifier. These words
+ * remember the last cursor this lexer counted. The next identifier counts
+ * only the gap after that cursor. A parser that lexes the same identifier
+ * again asks for its first byte, which is behind the cached end. That
+ * repeat reuses the line and column saved at the start. Any other backward
+ * pos, or a new buffer, counts from byte 0 once.
+ * PLATFORM: SHARED. WINDOWS is where the smashed line word was measured.
+ */
+let g_lexer_span_ptr: usize = 0;
+let g_lexer_span_len: usize = 0;
+let g_lexer_span_pos: usize = 0;
+let g_lexer_span_line: i32 = 1;
+let g_lexer_span_col: i32 = 1;
+let g_lexer_span_start: usize = 0;
+let g_lexer_span_start_line: i32 = 1;
+let g_lexer_span_start_col: i32 = 1;
+let g_lexer_span_start_valid: i32 = 0;
+
 
 /**
  * Clear unclosed block-comment sticky state (call once per parse entry).
@@ -3009,6 +3032,7 @@ export function skip_whitespace_and_comments_buf(out: *Lexer, lex: Lexer, data: 
  */
 // PLATFORM: SHARED — LexerResult is written through out. Link name is unchanged.
 export function lexer_next_slice(out: *LexerResult, lex: Lexer, data: u8[]): void {
+  lexer_span_session_reset_if_origin(lex.pos, data);
   unsafe {
     out.next_lex = lex;
   }
@@ -3678,16 +3702,105 @@ function lexer_walk_to_pos(scan: *Lexer, data: u8[], end_pos: usize): void {
 }
 
 /**
+ * Plant an absolute byte index with an 8-byte store.
+ * @param scan *Lexer — cursor; null returns without writing
+ * @param pos usize — byte index to store at offset 0
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_plant_pos(scan: *Lexer, pos: usize): void {
+  if (scan == 0) { return; }
+  unsafe { memcpy((scan as *u8), &pos as *u8, 8); }
+}
+
+/**
+ * Plant line and column with 4-byte stores.
+ * @param scan *Lexer — cursor; null returns without writing
+ * @param line_n i32 — 1-based line
+ * @param col_n i32 — 1-based column
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_plant_line_col(scan: *Lexer, line_n: i32, col_n: i32): void {
+  if (scan == 0) { return; }
+  unsafe {
+    memcpy((scan as *u8) + 8, &line_n as *u8, 4);
+    memcpy((scan as *u8) + 12, &col_n as *u8, 4);
+  }
+}
+
+/**
+ * Data address of a source slice.
+ *
+ * The Win64 product passes u8[] as a pointer to the fat struct. That
+ * pointer is a fresh stack slot on every lexer_next_buf call, so it
+ * cannot be the cache key. The first word of the fat struct is the
+ * source buffer and stays put for the whole file.
+ * @param data u8[] — source bytes
+ * @return usize — buffer address, or 0
+ * PLATFORM: SHARED. WINDOWS is where the fat slot moved per token.
+ */
+function lexer_span_buf_ptr(data: u8[]): usize {
+  let fat: usize = 0;
+  let p: usize = 0;
+  unsafe { memcpy(&fat as *u8, &data as *u8, 8); }
+  if (fat == 0) { return 0; }
+  unsafe { memcpy(&p as *u8, fat as *u8, 8); }
+  return p;
+}
+
+/**
+ * Forget the span cursor at the start of a lex.
+ *
+ * lexer_next is called once per token. pos is 0 only on the first token
+ * of a buffer. Later tokens keep the cache, so each source byte is counted
+ * on at most one identifier.
+ * @param pos usize — trusted lexer pos at lex entry
+ * @param data u8[] — source bytes about to be lexed
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_span_session_reset_if_origin(pos: usize, data: u8[]): void {
+  if (pos != 0) { return; }
+  g_lexer_span_ptr = lexer_span_buf_ptr(data);
+  g_lexer_span_len = data.length;
+  g_lexer_span_pos = 0;
+  g_lexer_span_line = 1;
+  g_lexer_span_col = 1;
+  g_lexer_span_start = 0;
+  g_lexer_span_start_line = 1;
+  g_lexer_span_start_col = 1;
+  g_lexer_span_start_valid = 0;
+}
+
+/**
+ * Remember the cursor just past the identifier that was counted.
+ * @param scan *Lexer — cursor on the byte after the identifier; null returns
+ * @param data u8[] — source bytes
+ * @return void
+ * PLATFORM: SHARED.
+ */
+function lexer_span_cache_store(scan: *Lexer, data: u8[]): void {
+  if (scan == 0) { return; }
+  g_lexer_span_ptr = lexer_span_buf_ptr(data);
+  g_lexer_span_len = data.length;
+  g_lexer_span_pos = scan.pos;
+  g_lexer_span_line = lexer_load_cursor_i32(scan, 8);
+  g_lexer_span_col = lexer_load_cursor_i32(scan, 12);
+}
+
+/**
  * Lex one identifier or keyword in a small frame.
  *
  * lexer_next_body_into is a huge frame. By the time this call runs, l.line
  * is already a pointer high half (about 0x7FF6, printed as 32759) and l.col
- * is 0. Copying those words just reprints them. l.pos still indexes the
- * source byte, and the ident text is already right. Count the span start
- * from a copied cursor whose pos is zeroed and whose line and column are
- * planted at 1. Walk bytes [0, l.pos) with advance_one. Do not read
- * l.line or l.col. Do not write a Lexer literal in this function:
- * tip-aside reports XP001 at 0:0 for that literal here.
+ * is 0. l.pos still indexes the source byte. Do not read l.line or l.col.
+ * Do not walk [0, l.pos) on every identifier: that recounts the file once
+ * per identifier. Continue from the cached cursor when this is the same
+ * buffer and pos did not move backward. A repeat of the saved start
+ * reuses that line and column. Otherwise count from byte 0 once.
+ * Do not write a Lexer literal in this function: tip-aside reports XP001
+ * at 0:0 for that literal here.
  * @param out *LexerResult — result image; null returns without writing
  * @param l Lexer — cursor on the first identifier byte; only l.pos is trusted
  * @param data u8[] — source bytes for this file
@@ -3699,11 +3812,44 @@ function lexer_lex_ident_or_keyword_span(out: *LexerResult, l: Lexer, data: u8[]
   // Copy, then overwrite. A Lexer literal in this function is XP001 on
   // tip-aside. PLATFORM: SHARED.
   let scan: Lexer = l;
-  lexer_plant_pos0(&scan);
-  lexer_plant_origin(&scan);
-  lexer_walk_to_pos(&scan, data, l.pos);
-  let line_n: i32 = lexer_load_cursor_i32(&scan, 8);
-  let col_n: i32 = lexer_load_cursor_i32(&scan, 12);
+  let ptr: usize = lexer_span_buf_ptr(data);
+  let same: i32 = 0;
+  if (ptr == g_lexer_span_ptr && data.length == g_lexer_span_len) {
+    same = 1;
+  }
+  // The product lexes an identifier, then asks for that same first byte
+  // again. The end cursor is already past it, so a backward check would
+  // recount the file. The saved start is that byte. PLATFORM: SHARED.
+  let reuse: i32 = 0;
+  if (same != 0 && g_lexer_span_start_valid != 0 && l.pos == g_lexer_span_start) {
+    reuse = 1;
+  }
+  let line_n: i32 = 1;
+  let col_n: i32 = 1;
+  if (reuse != 0) {
+    line_n = g_lexer_span_start_line;
+    col_n = g_lexer_span_start_col;
+    lexer_plant_line_col(&scan, line_n, col_n);
+  } else {
+    let follow: i32 = 0;
+    if (same != 0 && l.pos >= g_lexer_span_pos) {
+      follow = 1;
+    }
+    if (follow == 0) {
+      lexer_plant_pos0(&scan);
+      lexer_plant_origin(&scan);
+    } else {
+      lexer_plant_pos(&scan, g_lexer_span_pos);
+      lexer_plant_line_col(&scan, g_lexer_span_line, g_lexer_span_col);
+    }
+    lexer_walk_to_pos(&scan, data, l.pos);
+    line_n = lexer_load_cursor_i32(&scan, 8);
+    col_n = lexer_load_cursor_i32(&scan, 12);
+    g_lexer_span_start = l.pos;
+    g_lexer_span_start_line = line_n;
+    g_lexer_span_start_col = col_n;
+    g_lexer_span_start_valid = 1;
+  }
   lexer_begin_number_span(out, l.pos, line_n, col_n);
   let c0: u8 = 0;
   if (l.pos < data.length) {
@@ -3713,6 +3859,7 @@ function lexer_lex_ident_or_keyword_span(out: *LexerResult, l: Lexer, data: u8[]
   while (scan.pos < data.length && (is_alnum_underscore(data[scan.pos]) != 0)) {
     advance_one(&scan, data[scan.pos]);
   }
+  lexer_span_cache_store(&scan, data);
   let start_parked: usize = lexer_parked_token_start(out);
   let span_len: usize = scan.pos - start_parked;
   write_next_lex_into(out, scan);
@@ -4531,6 +4678,7 @@ export function write_tok_into(out: *LexerResult, t: *Token): void {
  * @return void
  */
 export function lexer_next_impl(out: *LexerResult, lex: Lexer, data: u8[]): void {
+  lexer_span_session_reset_if_origin(lex.pos, data);
   unsafe {
     out.next_lex = lex;
   }

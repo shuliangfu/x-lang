@@ -12,6 +12,9 @@
  * safe winner — its frame smashes the caller — so this leaf stays the symbol.
  *
  * Line/col match advance_one from lexer_init (line 1, col 1) over data[0, pos).
+ * The same buffer keeps the cursor from the previous punct. A later pos
+ * counts only the gap. A new buffer, or a pos that moved backward, counts
+ * from byte 0 once. Walking every punct from byte 0 is quadratic.
  * A byte of 10 bumps line and sets col to 1. Any other byte bumps col.
  * The punct itself is not a newline. pos and col advance by the bytes
  * consumed: 1, or 2/3 when the next source bytes complete the operator.
@@ -56,6 +59,17 @@ lexer_next_punct_into:
 	pushq	%rdi
 	movq	%r10, %r12			/* data */
 	movq	%r11, %rbx			/* c */
+	cmpq	punct_cache_ptr(%rip), %r12
+	jne	.Lscan_reset
+	cmpq	punct_cache_len(%rip), %r9
+	jne	.Lscan_reset
+	cmpq	punct_cache_pos(%rip), %rdx
+	jb	.Lscan_reset
+	movq	punct_cache_pos(%rip), %rax
+	movl	punct_cache_line(%rip), %r10d
+	movl	punct_cache_col(%rip), %r11d
+	jmp	.Lscan_cmp
+.Lscan_reset:
 	xorl	%eax, %eax			/* i */
 	movl	$1, %r10d			/* line */
 	movl	$1, %r11d			/* col */
@@ -76,6 +90,13 @@ lexer_next_punct_into:
 	cmpq	%r9, %rax			/* i < length */
 	jb	.Lscan_byte
 .Lscan_done:
+	/* Remember line/col at this pos. The next punct on this buffer
+	 * counts only the bytes after it. */
+	movq	%r12, punct_cache_ptr(%rip)
+	movq	%r9, punct_cache_len(%rip)
+	movq	%rdx, punct_cache_pos(%rip)
+	movl	%r10d, punct_cache_line(%rip)
+	movl	%r11d, punct_cache_col(%rip)
 	/* r12=data r9=len rdx=pos rbx=c r10d=line r11d=col rcx=out.
 	 * Peek data[pos+1] and data[pos+2] before the pops drop data.
 	 * r14d = next byte or 0. r15d = byte after that or 0.
@@ -370,3 +391,16 @@ lexer_next_punct_into:
 	popq	%rbx
 	popq	%r12
 	ret
+
+	.bss
+	.align	8
+punct_cache_ptr:
+	.zero	8
+punct_cache_len:
+	.zero	8
+punct_cache_pos:
+	.zero	8
+punct_cache_line:
+	.zero	4
+punct_cache_col:
+	.zero	4
