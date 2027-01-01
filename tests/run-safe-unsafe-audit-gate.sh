@@ -22,6 +22,11 @@ API_TSV="${XLANG_SAFE_UNSAFE_API_TSV:-tests/baseline/safe-unsafe-api.tsv}"
 EXT_TSV="${XLANG_SAFE_UNSAFE_EXTERN_TSV:-tests/baseline/safe-unsafe-extern.tsv}"
 AUDIT_TSV="${XLANG_SAFE_UNSAFE_AUDIT_TSV:-tests/baseline/safe-unsafe-audit.tsv}"
 PREFIX="xlang: [XLANG_SAFE_AUDIT]"
+# Git for Windows checks these ledgers out as CRLF. The last column then
+# keeps a CR, so the date regex rejects 2026-06-17 and tier-e names miss.
+strip_cr_file() {
+  tr -d '\r' < "$1"
+}
 RUN_OK=0
 OBS=0
 SKIP=0
@@ -63,9 +68,8 @@ AUDIT_ORPHAN="$(mktemp /tmp/xlang_audit_orphan.XXXXXX)"
 
 audit_lookup() {
   local scope="$1" sym="$2"
-  awk -F'\t' -v s="$scope" -v n="$sym" \
-    '$0 !~ /^#/ && $1==s && $2==n {print; found=1; exit} END{exit !found}' \
-    "$AUDIT_TSV"
+  strip_cr_file "$AUDIT_TSV" | awk -F'\t' -v s="$scope" -v n="$sym" \
+    '$0 !~ /^#/ && $1==s && $2==n {print; found=1; exit} END{exit !found}'
 }
 
 audit_validate_row() {
@@ -90,7 +94,7 @@ while IFS=$'\t' read -r scope sym owner rationale reviewer adate; do
   if ! audit_validate_row "$scope" "$sym" "$owner" "$rationale" "$reviewer" "$adate"; then
     FAILS=$((FAILS + 1))
   fi
-done < "$AUDIT_TSV"
+done < <(strip_cr_file "$AUDIT_TSV")
 AUDIT_N="$(grep -cv '^#' "$AUDIT_TSV" 2>/dev/null || echo 0)"
 echo "safe-unsafe-audit ledger rows: ${AUDIT_N}"
 
@@ -109,7 +113,7 @@ while IFS=$'\t' read -r sym kind mod mode src; do
     continue
   fi
   echo "tier-u:${sym}" >> "$AUDIT_KEYS"
-done < "$API_TSV"
+done < <(strip_cr_file "$API_TSV")
 if [ "$U_MISS" -gt 0 ]; then
   echo "safe-unsafe-audit tier-u missing: ${U_MISS}/${U_N}" >&2
 else
@@ -131,7 +135,7 @@ while IFS=$'\t' read -r src en; do
     continue
   fi
   echo "tier-e:${en}" >> "$AUDIT_KEYS"
-done < "$EXT_TSV"
+done < <(strip_cr_file "$EXT_TSV")
 if [ "$E_MISS" -gt 0 ]; then
   echo "safe-unsafe-audit tier-e missing: ${E_MISS}/${E_N}" >&2
 else
@@ -149,7 +153,7 @@ while IFS=$'\t' read -r scope sym _rest; do
     ORPHAN=$((ORPHAN + 1))
     FAILS=$((FAILS + 1))
   fi
-done < "$AUDIT_TSV"
+done < <(strip_cr_file "$AUDIT_TSV")
 if [ "$ORPHAN" -eq 0 ]; then
   echo "safe-unsafe-audit no orphans OK"
 fi
