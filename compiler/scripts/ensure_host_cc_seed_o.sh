@@ -294,7 +294,7 @@
 #   RUNTIME_DRIVER_CFLAGS / RUNTIME_DRIVER_NO_C_CFLAGS — multi-flag variants
 #   RUNTIME_PIPELINE_ABI_CFLAGS / PARSER_ASM_LINK_ALIAS_CFLAGS — extra-cflags family
 #     (Makefile thin expands make vars; family mode uses env or defaults below)
-#   XLANG_HOST_CC_SEED_FORCE=1 — force recompile (same as --force)
+#   XLANG_HOST_CC_SEED_FORCE=1 or FORCE=1 — force recompile (same as --force)
 #   MAKE — catalog list expansion + wave862 CFLAGS export leaf (default: make)
 #   XLANG_G05_PREFER_X_O — prefer thin .x path when 1 (default per family helper
 #        :-0 or :-1). wave881: Makefile try-heat drops PREFER recipe inject;
@@ -432,7 +432,14 @@ g05_xasm() {
 xlang_strip_tree_prefer_asm_unless_allowed
 
 MAKE="${MAKE:-make}"
-FORCE="${XLANG_HOST_CC_SEED_FORCE:-0}"
+# Callers pass FORCE=1 when the leaf is stale against this compiler.
+# XLANG_HOST_CC_SEED_FORCE=1 is the same request. Either one rebuilds.
+# Do not drop a caller FORCE=1: the formal helpers skip only when FORCE is 0.
+if [ "${FORCE:-0}" = "1" ] || [ "${XLANG_HOST_CC_SEED_FORCE:-0}" = "1" ]; then
+  FORCE=1
+else
+  FORCE=0
+fi
 
 # wave862 · B7B try-heat CFLAGS bulk shell-load (G.7 有则补全 on wave860 export-leaf).
 # Product CFLAGS / PIPELINE_GEN_CFLAGS need make expansion (OPT += -O2; clang
