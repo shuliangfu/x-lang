@@ -978,7 +978,14 @@ case "${1:-}" in
         # Windows keeps formal_surface.c.
         _dbg_os="$(uname -s 2>/dev/null || echo Unknown)"
         _dbg_mach="$(uname -m 2>/dev/null || echo unknown)"
-        if { [ "$_dbg_os" = "Darwin" ] && [ "$_dbg_mach" = "arm64" ]; } || [ "$_dbg_os" = "Linux" ]; then
+        # Windows g05 leaf refresh blocks host cc, so this face uses the
+        # same .x. The helper retry still declines Windows; the eight-try
+        # path emits the object. PLATFORM: WINDOWS joins the .x face.
+        case "$_dbg_os" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*) _dbg_win=1 ;;
+          *) _dbg_win=0 ;;
+        esac
+        if { [ "$_dbg_os" = "Darwin" ] && [ "$_dbg_mach" = "arm64" ]; } || [ "$_dbg_os" = "Linux" ] || [ "$_dbg_win" = "1" ]; then
           _dbg_x="src/asm/std_debug_formal_darwin.x"
           if [ ! -f "$_dbg_x" ]; then
             _dbg_x="../compiler/src/asm/std_debug_formal_darwin.x"
@@ -1008,7 +1015,13 @@ case "${1:-}" in
         # Windows keeps formal_surface.c.
         _io_os="$(uname -s 2>/dev/null || echo Unknown)"
         _io_mach="$(uname -m 2>/dev/null || echo unknown)"
-        if { [ "$_io_os" = "Darwin" ] && [ "$_io_mach" = "arm64" ]; } || [ "$_io_os" = "Linux" ]; then
+        # std_io_formal_darwin.x already documents the Windows product emit.
+        # PLATFORM: WINDOWS joins the .x face.
+        case "$_io_os" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*) _io_win=1 ;;
+          *) _io_win=0 ;;
+        esac
+        if { [ "$_io_os" = "Darwin" ] && [ "$_io_mach" = "arm64" ]; } || [ "$_io_os" = "Linux" ] || [ "$_io_win" = "1" ]; then
           _io_x="src/asm/std_io_formal_darwin.x"
           if [ ! -f "$_io_x" ]; then
             _io_x="../compiler/src/asm/std_io_formal_darwin.x"
@@ -1023,7 +1036,13 @@ case "${1:-}" in
         # Windows keeps driver_formal_surface.c.
         _drv_os="$(uname -s 2>/dev/null || echo Unknown)"
         _drv_mach="$(uname -m 2>/dev/null || echo unknown)"
-        if { [ "$_drv_os" = "Darwin" ] && [ "$_drv_mach" = "arm64" ]; } || [ "$_drv_os" = "Linux" ]; then
+        # A 24-byte Buffer arrives by reference on Windows x64, matching
+        # the *u8 parameter of the .x face. PLATFORM: WINDOWS joins the .x face.
+        case "$_drv_os" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*) _drv_win=1 ;;
+          *) _drv_win=0 ;;
+        esac
+        if { [ "$_drv_os" = "Darwin" ] && [ "$_drv_mach" = "arm64" ]; } || [ "$_drv_os" = "Linux" ] || [ "$_drv_win" = "1" ]; then
           _drv_x="src/asm/std_io_driver_formal_darwin.x"
           if [ ! -f "$_drv_x" ]; then
             _drv_x="../compiler/src/asm/std_io_driver_formal_darwin.x"
@@ -1053,7 +1072,13 @@ case "${1:-}" in
         # Windows keeps formal_surface.c.
         _fm_os="$(uname -s 2>/dev/null || echo Unknown)"
         _fm_mach="$(uname -m 2>/dev/null || echo unknown)"
-        if { [ "$_fm_os" = "Darwin" ] && [ "$_fm_mach" = "arm64" ]; } || [ "$_fm_os" = "Linux" ]; then
+        # std_fmt_formal_darwin.x already documents the Windows product emit.
+        # PLATFORM: WINDOWS joins the .x face.
+        case "$_fm_os" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*) _fm_win=1 ;;
+          *) _fm_win=0 ;;
+        esac
+        if { [ "$_fm_os" = "Darwin" ] && [ "$_fm_mach" = "arm64" ]; } || [ "$_fm_os" = "Linux" ] || [ "$_fm_win" = "1" ]; then
           _fm_x="src/asm/std_fmt_formal_darwin.x"
           if [ ! -f "$_fm_x" ]; then
             _fm_x="../compiler/src/asm/std_fmt_formal_darwin.x"
@@ -1084,7 +1109,12 @@ case "${1:-}" in
         # PLATFORM: MACOS|DARWIN arm64 | LINUX.
         _rt_os="$(uname -s 2>/dev/null || echo Unknown)"
         _rt_mach="$(uname -m 2>/dev/null || echo unknown)"
-        if { [ "$_rt_os" = "Darwin" ] && [ "$_rt_mach" = "arm64" ]; } || [ "$_rt_os" = "Linux" ]; then
+        # The four runtime faces are constant returns. PLATFORM: WINDOWS joins the .x face.
+        case "$_rt_os" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT*) _rt_win=1 ;;
+          *) _rt_win=0 ;;
+        esac
+        if { [ "$_rt_os" = "Darwin" ] && [ "$_rt_mach" = "arm64" ]; } || [ "$_rt_os" = "Linux" ] || [ "$_rt_win" = "1" ]; then
           _rt_x="src/asm/std_runtime_formal_darwin.x"
           if [ ! -f "$_rt_x" ]; then
             _rt_x="../compiler/src/asm/std_runtime_formal_darwin.x"
@@ -1136,7 +1166,7 @@ case "${1:-}" in
         if [ ! -f "$_ensure" ]; then
           _ensure="../compiler/scripts/ensure_host_cc_seed_o.sh"
         fi
-        if ! bash "$_ensure" debug-formal-pure "$out_o"; then
+        if ! FORCE=1 bash "$_ensure" debug-formal-pure "$out_o"; then
           echo "xlang_compile_std_module.sh: debug formal pure-asm failed" >&2
           exit 1
         fi
@@ -1162,7 +1192,7 @@ echo "xlang_compile_std_module.sh: OK (async formal pure-asm -> $out_o)"
         if [ ! -f "$_ensure" ]; then
           _ensure="../compiler/scripts/ensure_host_cc_seed_o.sh"
         fi
-        if ! bash "$_ensure" io-formal-pure "$out_o"; then
+        if ! FORCE=1 bash "$_ensure" io-formal-pure "$out_o"; then
           echo "xlang_compile_std_module.sh: io formal pure-asm failed" >&2
           exit 1
         fi
@@ -1175,7 +1205,7 @@ echo "xlang_compile_std_module.sh: OK (io formal pure-asm -> $out_o)"
         if [ ! -f "$_ensure" ]; then
           _ensure="../compiler/scripts/ensure_host_cc_seed_o.sh"
         fi
-        if ! bash "$_ensure" driver-formal-pure "$out_o"; then
+        if ! FORCE=1 bash "$_ensure" driver-formal-pure "$out_o"; then
           echo "xlang_compile_std_module.sh: driver formal pure-asm failed" >&2
           exit 1
         fi
@@ -1188,7 +1218,7 @@ echo "xlang_compile_std_module.sh: OK (driver formal pure-asm -> $out_o)"
         if [ ! -f "$_ensure" ]; then
           _ensure="../compiler/scripts/ensure_host_cc_seed_o.sh"
         fi
-        if ! bash "$_ensure" fmt-formal-pure "$out_o"; then
+        if ! FORCE=1 bash "$_ensure" fmt-formal-pure "$out_o"; then
           echo "xlang_compile_std_module.sh: fmt formal pure-asm failed" >&2
           exit 1
         fi
@@ -5389,15 +5419,16 @@ for x_path in "$@"; do
       esac
       ;;
     ../std/csv/mod.x|std/csv/mod.x)
-      # PLATFORM: MACOS|DARWIN|LINUX — std.csv mod is one asm leaf.
+      # PLATFORM: MACOS|DARWIN|LINUX|WINDOWS — std.csv mod is one asm leaf.
       # The C emit below is what execs cc. This TU already comes out of
       # -backend asm with std_csv_parse_row, std_csv_write_row, and
       # std_csv_next_field defined. No -lib-name "".
-      # A miss stops here. Windows keeps the C path.
+      # A miss stops here. Windows uses this same asm leaf: the generic
+      # path rejects the object because csv.x also exports std_csv_csv_*.
       # Do not fall through to cc for this file.
       _scsv_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_scsv_os" in
-        Darwin|Linux)
+        Darwin|Linux|MINGW*|MSYS*|CYGWIN*|Windows_NT*)
           if "$XLANG_RUN" -backend asm -c -L .. -o "$obj" "$x_path" \
               >"$tmp_dir/std_csv_mod_asm_${idx}.log" 2>&1 \
             && [ -s "$obj" ] \
@@ -5420,14 +5451,14 @@ for x_path in "$@"; do
       esac
       ;;
     ../std/csv/csv.x|std/csv/csv.x)
-      # PLATFORM: MACOS|DARWIN|LINUX — std.csv face is one asm leaf.
+      # PLATFORM: MACOS|DARWIN|LINUX|WINDOWS — std.csv face is one asm leaf.
       # -lib-name "" keeps csv_parse_row_c, csv_write_row_c, and
       # csv_next_field_c. A miss stops here.
-      # Windows keeps the C path.
+      # Windows uses this same asm leaf.
       # Do not fall through to cc for this file.
       _scsvx_os="$(uname -s 2>/dev/null || echo Unknown)"
       case "$_scsvx_os" in
-        Darwin|Linux)
+        Darwin|Linux|MINGW*|MSYS*|CYGWIN*|Windows_NT*)
           if "$XLANG_RUN" -backend asm -c -L .. -lib-name "" -o "$obj" "$x_path" \
               >"$tmp_dir/std_csv_x_asm_${idx}.log" 2>&1 \
             && [ -s "$obj" ] \
