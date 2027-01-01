@@ -16871,7 +16871,31 @@ r3_prefer_ld_r_flags() {
 r3_prefer_nm_has_sym() {
   # $1=out.o $2=symbol (unadorned). Accepts Darwin leading underscore.
   local o="$1" sym="$2"
+  local _nm_os="" _nm_tmp="" _nm_pid="" _nm_rc=1
   [ -z "$sym" ] || [ "$sym" = "-" ] && return 0
+  # PLATFORM: WINDOWS — a foreground `nm | awk` can leave bash blocked in
+  # wait after nm has exited. Capture nm to a temp file, poll the pid, then
+  # scan that file. Other hosts keep the pipe and the exact pipeline status.
+  _nm_os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$_nm_os" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      _nm_tmp="$(mktemp "${TMPDIR:-/tmp}/nm_gate.XXXXXX")" || return 1
+      nm -gU "$o" >"$_nm_tmp" 2>/dev/null &
+      _nm_pid=$!
+      if ! pure_asm_win_child_gone "$_nm_pid" 30; then
+        kill -TERM "$_nm_pid" 2>/dev/null || true
+        rm -f "$_nm_tmp"
+        return 1
+      fi
+      awk -v s="$sym" '
+        $0 ~ (" " s "$") || $0 ~ (" _" s "$") { found=1 }
+        END { exit !found }
+      ' "$_nm_tmp"
+      _nm_rc=$?
+      rm -f "$_nm_tmp"
+      return "$_nm_rc"
+      ;;
+  esac
   nm -gU "$o" 2>/dev/null | awk -v s="$sym" '
     $0 ~ (" " s "$") || $0 ~ (" _" s "$") { found=1 }
     END { exit !found }
