@@ -7970,9 +7970,10 @@ PY
         echo "g05_relink_env: WARNING s258 block_final_expr host-cc twin did not build" >&2
       fi
       # DIG s259: Soft Cap return_sret first-wins but tip-compiled body is
-      # 0x7168 probe frame → SEGV after Soft Cap final_expr (kind 41).
-      # Host-cc EXIT twin (return_elf_impl_thin.x shape) first-wins ahead
-      # of return_sret + win_patch fold. PLATFORM: WINDOWS host-cc.
+      # a huge probe frame and faults after Soft Cap final_expr (kind 41).
+      # Host-cc twin first-wins ahead of return_sret + win_patch fold.
+      # The twin emits the operand and, on Windows, copies a >=16-byte
+      # result into the hidden dest. PLATFORM: WINDOWS host-cc.
       _G05_W259_RETURN=""
       _g05_er_c=src/runtime_pipeline_abi_return_elf_impl_thin.c
       _g05_er_o=build_asm/selfhost_pabi/return_elf_impl_hostcc.o
