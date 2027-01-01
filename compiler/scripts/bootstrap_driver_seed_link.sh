@@ -885,7 +885,27 @@ run_cc_residual() {
   note "${MODE} link (CC residual) → $SEED_LINK_OUT  ($n_objs objs via Makefile export)"
   # Word-split CFLAGS and OBJS intentionally (space-separated make expansions).
   # shellcheck disable=SC2086
-  "$SEED_LINK_CC" $SEED_LINK_CFLAGS -o "$SEED_LINK_OUT" $SEED_LINK_OBJS
+  # PLATFORM: WINDOWS — MSYS wait can stay blocked after gcc has already
+  # written the linked image. r55 printed nothing after phase1 prepends while
+  # the link script had no child; the image was already on disk. Poll the
+  # compiler pid and require a non-empty output. POSIX keeps the gcc status.
+  case "$(uname -s 2>/dev/null || echo Unknown)" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      rm -f "$SEED_LINK_OUT"
+      "$SEED_LINK_CC" $SEED_LINK_CFLAGS -o "$SEED_LINK_OUT" $SEED_LINK_OBJS &
+      _cc_pid=$!
+      if ! pure_asm_win_child_gone "$_cc_pid" 900; then
+        kill -TERM "$_cc_pid" 2>/dev/null || true
+        sleep 1
+        kill -KILL "$_cc_pid" 2>/dev/null || true
+        fail "CC residual timed out → $SEED_LINK_OUT"
+      fi
+      [ -s "$SEED_LINK_OUT" ] || fail "CC residual produced no $SEED_LINK_OUT"
+      ;;
+    *)
+      "$SEED_LINK_CC" $SEED_LINK_CFLAGS -o "$SEED_LINK_OUT" $SEED_LINK_OBJS
+      ;;
+  esac
   note "OK CC residual $SEED_LINK_OUT"
 }
 
