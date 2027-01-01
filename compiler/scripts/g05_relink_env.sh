@@ -13797,7 +13797,13 @@ if [ "$UNAME_S" = "Darwin" ] && [ -n "${_PABI_NAMED_ALIGN:-}" ]; then
 fi
 # PLATFORM: WINDOWS | MSYS | MINGW.
 # elem_const.o is the folder. The egg global is U, and a local _cold
-# remains. The tip thin divides integers, so it is not a g05 input.
+# remains. win_phase1_hollow_fill supplies a strong return-0 stub for
+# that U so phase1 can link. The product link is first-wins, and the
+# stub sits on the tail, so the product kept the stub whenever this
+# object was missing. The stub makes pipe_modlet_scalar_init_common_imm
+# reject every integer module let, and the compiler then emits those
+# lets as zero. Rebuild the thin on every Windows relink and prepend
+# it. A missing object or a return-0 body stops the relink.
 # The cold lea is rebuilt below.
 # Return 3 stores the high half the egg baker reads from out_hi.
 # Return 4 is the f32 word, including an f32 ADD, SUB, MUL, or DIV.
@@ -13806,6 +13812,27 @@ fi
 # not sign-fill a negative low word. 1.0 is 000000000000f03f.
 case "$UNAME_S" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+    _g05_pure_overlay src/runtime_pipeline_abi_modlet_elem_const_thin.x \
+      build_asm/selfhost_pabi/elem_const.o \
+      pipe_modlet_array_lit_elem_const_val
+    if [ ! -s build_asm/selfhost_pabi/elem_const.o ] \
+      || ! nm build_asm/selfhost_pabi/elem_const.o 2>/dev/null | tr -d '\r' \
+           | grep -qE " T [_]?pipe_modlet_array_lit_elem_const_val$"; then
+      echo "g05_relink_env: ERROR Windows elem_const .x did not build" >&2
+      exit 1
+    fi
+    # A hollow stub is xor eax,eax; ret. The real folder opens with
+    # push rbp and saves the Windows argument registers.
+    _ec_head=$(objdump -d --disassemble=pipe_modlet_array_lit_elem_const_val \
+         build_asm/selfhost_pabi/elem_const.o 2>/dev/null | tr -d '\r' \
+         | awk '/<pipe_modlet_array_lit_elem_const_val>:/{p=1; next} p && NF {print; n++} n>=2 {exit}')
+    case "$_ec_head" in
+      *'xor'*'%eax,%eax'*)
+        echo "g05_relink_env: ERROR Windows elem_const.o is still the return-0 stub" >&2
+        exit 1
+        ;;
+    esac
+    unset _ec_head
     if [ -s build_asm/selfhost_pabi/elem_const.o ]; then
       _PABI_SELFHOST="build_asm/selfhost_pabi/elem_const.o $_PABI_SELFHOST"
     fi
