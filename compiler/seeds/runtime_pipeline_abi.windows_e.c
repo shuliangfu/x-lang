@@ -30363,6 +30363,18 @@ int32_t glue_emit_vector_shuffle_lane_scalar_elf_c(uint8_t * arena, uint8_t * el
   }
   return 0;
 }
+/* Peel a shuffle mask to ARRAY_LIT (kind 46).
+ * Direct array literals return mask_ref. A VAR (`let m = […]`) walks the
+ * current scope block and its parents. Top-level function emit often leaves
+ * scope_block_ref at 0 while unscoped local_find still resolves VAR offsets
+ * (simd.shuffle smoke with a named mask). In that case fall back to the
+ * current function body, matching compiler/src/runtime_pipeline_abi.x.
+ * PLATFORM: WINDOWS leftover-PE seed twin of that .x authority.
+ * @param arena AST arena; null returns 0
+ * @param ctx AsmFuncCtx; required for a VAR mask
+ * @param mask_ref mask expression; <=0 returns 0
+ * @return array-lit expr ref, or 0 when the mask is not a comptime literal
+ */
 int32_t glue_peel_comptime_array_lit_mask_c(uint8_t * arena, uint8_t * ctx, int32_t mask_ref) {
   int32_t ko = 0;
   int32_t br = 0;
@@ -30374,6 +30386,8 @@ int32_t glue_peel_comptime_array_lit_mask_c(uint8_t * arena, uint8_t * ctx, int3
   int32_t is_match = 0;
   int32_t init_ref = 0;
   int32_t depth = 0;
+  int32_t fi_peel = 0;
+  uint8_t * mod_peel = 0;
   uint8_t vbuf[256] = {};
   uint8_t lb[256] = {};
   if (((arena ==0) || (mask_ref <=0))) {
@@ -30387,6 +30401,14 @@ int32_t glue_peel_comptime_array_lit_mask_c(uint8_t * arena, uint8_t * ctx, int3
     return 0;
   }
   (void)((br = asm_ctx_scope_block_ref_at(ctx)));
+  /* Top-level emit often has scope 0. Same fallback as runtime_pipeline_abi.x. */
+  if ((br <=0)) {
+    (void)((fi_peel = pipeline_asm_emit_func_index_c()));
+    (void)((mod_peel = pipe_load_ptr_slot(ctx, 2)));
+    if (((mod_peel != 0) && (fi_peel >= 0))) {
+      (void)((br = pipeline_module_func_body_ref_at(mod_peel, fi_peel)));
+    }
+  }
   if ((br <=0)) {
     return 0;
   }
