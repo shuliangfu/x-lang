@@ -625,6 +625,205 @@ def _patch_lexer_take_byte(
     return n
 
 
+def _patch_lex_token_start(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """Read LexerResult.token_start at byte 64, not at tok (byte 16).
+
+    The Win asm body of peek_token_start does `lea -0x68(%rbp); add $0x10`
+    and loads kind mixed with a smashed line. The filled buffer's qword
+    at +64 is the source offset (hello.x `fmt` is 0x97). ident_ptr uses
+    the same shape when the raw slot is also -0x68(%rbp). A body that
+    already adds $0x40 does not match. PLATFORM: WINDOWS.
+    """
+    old = bytes.fromhex("488d459848894590488b4590480510000000488b00")
+    new = bytes.fromhex("488d459848894590488b4590480540000000488b00")
+    n = 0
+    vas = _all_vas(syms)
+    for name in (
+        "parser_asm_lex_peek_token_start_c",
+        "parser_asm_lex_peek_ident_ptr_c",
+    ):
+        for va in _entries(syms, name):
+            span = _body_off(data, secs, va, vas, 0x800)
+            if span is None:
+                continue
+            k = _replace_body(data, span[0], span[1], old, new)
+            if k:
+                n += k
+                print(f"win_patch_body_sync_jmp: {name} token_start @64 x{k} @{va:#x}")
+    return n
+
+
+# 6-byte nop. Replaces one `mov %al, disp32(%rbx)` (88 83 xx xx xx xx).
+# PLATFORM: WINDOWS.
+_NOP6 = bytes.fromhex("660f1f440000")
+
+
+def _nop_rbx_upward_zero(
+    data: bytearray, off0: int, off1: int, opcode: bytes, step: int
+) -> int:
+    """Nop `mov %al/%eax, disp(%rbx)` once disp reaches saved rbp.
+
+    opcode is `88 83` (byte, step 1) or `89 83` (dword, step 4). Each
+    instruction is 6 bytes with a disp32. The base is `lea -0x18(%rbp)`,
+    so disp >= 0x18 writes saved rbp and then the return address.
+    Stores below that stay. A run already replaced with nops does not
+    match. PLATFORM: WINDOWS.
+    """
+    n = 0
+    i = off0
+    while i + 6 <= off1:
+        if data[i : i + 2] != opcode:
+            i += 1
+            continue
+        disp = struct.unpack_from("<i", data, i + 2)[0]
+        if disp != 0:
+            i += 1
+            continue
+        j = i
+        expect = 0
+        while j + 6 <= off1 and data[j : j + 2] == opcode:
+            d = struct.unpack_from("<i", data, j + 2)[0]
+            if d != expect:
+                break
+            if d >= 0x18:
+                data[j : j + 6] = _NOP6
+                n += 1
+            expect += step
+            j += 6
+        i = j if j > i else i + 1
+    return n
+
+
+def _patch_optional_exponent_calls(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """Point baked exponent calls at the registers the callee homes.
+
+    The PE body of lexer_apply_optional_exponent reads fval from xmm0,
+    out_l from r9, and out_f from [rbp+0x30]. Call sites in the same
+    image pass fval in xmm3 and both pointers on the stack, so the
+    out_l store uses r9 (0) and f32 lex SIGSEGVs. Rewrite each site:
+    movq xmm0, mov r9, and one stack word for out_f. A site already
+    rewritten no longer matches. PLATFORM: WINDOWS.
+    """
+    targets = {va for va, _bind in syms.get("lexer_apply_optional_exponent", [])}
+    if not targets:
+        return 0
+    prefix = bytes.fromhex("66480f6ed8")
+    mov_rbp = bytes.fromhex("488b85")
+    st20 = bytes.fromhex("4889442420")
+    st28 = bytes.fromhex("4889442428")
+    n = 0
+    for vma, foff, size, _name in secs:
+        end = min(foff + size, len(data))
+        i = foff
+        while i + 34 <= end:
+            if data[i : i + 5] != prefix or data[i + 5 : i + 8] != mov_rbp:
+                i += 1
+                continue
+            if data[i + 12 : i + 17] != st20 or data[i + 17 : i + 20] != mov_rbp:
+                i += 1
+                continue
+            if data[i + 24 : i + 29] != st28 or data[i + 29] != 0xE8:
+                i += 1
+                continue
+            va = vma + (i - foff)
+            rel = struct.unpack_from("<i", data, i + 30)[0]
+            dest = (va + 34 + rel) & 0xFFFFFFFFFFFFFFFF
+            if dest not in targets:
+                i += 1
+                continue
+            data[i + 4] = 0xC0
+            data[i + 12 : i + 17] = bytes.fromhex("4989c19090")
+            data[i + 28] = 0x20
+            n += 1
+            print(
+                f"win_patch_body_sync_jmp: exponent call "
+                f"@{va + 29:#x} -> {dest:#x}"
+            )
+            i += 34
+    return n
+
+
+def _patch_call_args_pad_zero(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """Keep the call-args frame pad from zeroing the return address.
+
+    The Win body of pipeline_asm_emit_expr_elf_for_call_args allocates
+    the 16384-byte pad (chkstk 0xb318) but addresses it with
+    `lea -0x18(%rbp)`. It unrolls a 256-byte `mov %al, disp(%rbx)` and
+    a 128-dword `mov %eax, disp(%rbx)` from that slot. disp >= 0x18
+    stores through saved rbp, the epilogue rets to a null PC, and
+    println(1) / f32 SIGSEGV. The .x only stores pad[0].
+    PLATFORM: WINDOWS.
+    """
+    name = "pipeline_asm_emit_expr_elf_for_call_args"
+    n = 0
+    vas = _all_vas(syms)
+    for va in _entries(syms, name):
+        span = _body_off(data, secs, va, vas, 0x8000)
+        if span is None:
+            continue
+        off0, off1 = span
+        b = _nop_rbx_upward_zero(data, off0, off1, bytes.fromhex("8883"), 1)
+        d = _nop_rbx_upward_zero(data, off0, off1, bytes.fromhex("8983"), 4)
+        if b or d:
+            n += b + d
+            print(
+                f"win_patch_body_sync_jmp: {name} pad zero nop "
+                f"byte x{b} dword x{d} @{va:#x}"
+            )
+    return n
+
+
+def _patch_f64_as_classifier(
+    data: bytearray,
+    secs: list[tuple[int, int, int, str]],
+    syms: dict[str, list[tuple[int, str]]],
+) -> int:
+    """Redirect leftover f64-operand classifiers onto the EXPR_AS arm.
+
+    glue_emit_binop_add_rax_rbx_elf_c calls
+    glue_binop_operand_is_scalar_f64_elf_c with a relative e8 inside
+    src/runtime_pipeline_abi.o. That call has no relocation, and g05
+    does not rebuild the mega object, so a new T of the same name
+    never runs. The cast `((dig - 48) as f64)` is EXPR_AS (kind 54).
+    The leftover classifier has no EXPR_AS arm, so the add stays a
+    32-bit integer add of the IEEE bits. Jump every T and local t
+    entry to glue_binop_operand_is_scalar_f64_as_c before the old
+    prologue. Args stay in rcx/rdx/r8. The new body must not call
+    the old symbol. PLATFORM: WINDOWS.
+    """
+    dsts = [
+        a
+        for a, k in syms.get("glue_binop_operand_is_scalar_f64_as_c", [])
+        if k == "T"
+    ]
+    srcs = _entries(syms, "glue_binop_operand_is_scalar_f64_elf_c")
+    if not dsts or not srcs:
+        print(
+            "win_patch_body_sync_jmp: skip f64 as-class "
+            f"(src={len(srcs)} dst={len(dsts)})"
+        )
+        return 0
+    dst = min(dsts)
+    n = 0
+    for src in srcs:
+        n += _patch_jmp(
+            data, secs, "glue_binop_operand_is_scalar_f64_elf_c", src, dst
+        )
+    return n
+
+
 def _patch_win_lex_coff_product(
     data: bytearray,
     secs: list[tuple[int, int, int, str]],
@@ -765,6 +964,10 @@ def _patch_win_lex_coff_product(
                 patched += n
                 print(f"win_patch_body_sync_jmp: {name} coff-out x{n} @{va:#x}")
     patched += _patch_lexer_take_byte(data, secs, syms)
+    patched += _patch_lex_token_start(data, secs, syms)
+    patched += _patch_call_args_pad_zero(data, secs, syms)
+    patched += _patch_optional_exponent_calls(data, secs, syms)
+    patched += _patch_f64_as_classifier(data, secs, syms)
     return patched
 
 

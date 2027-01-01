@@ -75,6 +75,51 @@ fi
 CC="${G05_CC:-cc}"
 CFLAGS="${G05_CFLAGS:-}"
 
+# PLATFORM: WINDOWS — the win stub parser_asm_string_lit_append_byte_ptr_c
+# returns -1, so any non-empty string literal fails decode and the
+# enclosing function is soft-dropped. The host-cc twin is the writer.
+# Weaken the stub and link the twin as the strong definition.
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+    _ab_c="src/runtime_pipeline_abi_string_lit_append_byte_thin.c"
+    _ab_o="build_asm/selfhost_pabi/string_lit_append_byte_hostcc.o"
+    _ab_sym="parser_asm_string_lit_append_byte_ptr_c"
+    if [ -f "$_ab_c" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      "$CC" -c -O2 -o "$_ab_o" "$_ab_c" \
+        || { echo "g05_relink_xlang: append_byte hostcc compile failed" >&2; exit 1; }
+      if ! nm "$_ab_o" | grep -E " T [_]?${_ab_sym}\$" >/dev/null; then
+        echo "g05_relink_xlang: append_byte hostcc missing T $_ab_sym" >&2
+        exit 1
+      fi
+      _ab_glue=""
+      for _p in $G05_OBJS; do
+        case "$_p" in
+          *parser_asm_thin_glue.o) _ab_glue="$_p" ;;
+        esac
+      done
+      if [ -z "$_ab_glue" ] || [ ! -f "$_ab_glue" ]; then
+        echo "g05_relink_xlang: append_byte glue object missing" >&2
+        exit 1
+      fi
+      if nm "$_ab_glue" | grep -E " T [_]?${_ab_sym}\$" >/dev/null; then
+        if [ ! -f "${_ab_glue}.pre_strappend" ]; then
+          cp -f "$_ab_glue" "${_ab_glue}.pre_strappend"
+        fi
+        objcopy --weaken-symbol="$_ab_sym" "$_ab_glue" \
+          || { echo "g05_relink_xlang: weaken $_ab_sym failed" >&2; exit 1; }
+        echo "g05_relink_xlang: weakened $_ab_sym in $_ab_glue" >&2
+      fi
+      case " $G05_OBJS " in
+        *" $_ab_o "*) ;;
+        *) G05_OBJS="$G05_OBJS $_ab_o"
+           echo "g05_relink_xlang: link $_ab_o" >&2
+           ;;
+      esac
+    fi
+    ;;
+esac
+
 # PLATFORM: WINDOWS — lexer_parse_float_span's `(10 as f64)` is not
 # cvtsi2sd, so integer digits of a float literal are dropped
 # (`1.5` → 0.5). Weaken the lexer object and link the host-cc twin
@@ -1720,6 +1765,21 @@ case "$(uname -s 2>/dev/null)" in
     if [ -f scripts/win_patch_lex_peek_float_slot.py ] && [ -f "$OUT" ]; then
       python3 scripts/win_patch_lex_peek_float_slot.py "$OUT" \
         || { echo "g05_relink_xlang: win_patch_lex_peek_float_slot failed" >&2; exit 1; }
+    fi
+    # STRING ident_len is stored at token+0x30, past the 48-byte memcpy,
+    # so import("...") sees length 0. Move that one movl to +0x28.
+    # PLATFORM: WINDOWS. Pattern-absent is success.
+    if [ -f scripts/win_patch_lexer_emit_string_ident_len.py ] && [ -f "$OUT" ]; then
+      python3 scripts/win_patch_lexer_emit_string_ident_len.py "$OUT" \
+        || { echo "g05_relink_xlang: win_patch_lexer_emit_string_ident_len failed" >&2; exit 1; }
+    fi
+    # Tip driver_run_asm_backend loads the 7th arg (argv) from 0x10(%rbp),
+    # the rcx home, instead of the stack slot at 0x40(%rbp). -c then calls
+    # strcmp on path bytes and segfaults. Patch before the product copies.
+    # PLATFORM: WINDOWS.
+    if [ -f scripts/win_pe_argv7_patch.py ] && [ -f "$OUT" ]; then
+      python3 scripts/win_pe_argv7_patch.py "$OUT" \
+        || echo "g05_relink_xlang: WARN argv7 patch skipped" >&2
     fi
     ;;
 esac
