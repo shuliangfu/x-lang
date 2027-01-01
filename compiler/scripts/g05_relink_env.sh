@@ -13822,17 +13822,15 @@ case "$UNAME_S" in
       exit 1
     fi
     # A hollow stub is xor eax,eax; ret. The real folder opens with
-    # push rbp and saves the Windows argument registers.
-    _ec_head=$(objdump -d --disassemble=pipe_modlet_array_lit_elem_const_val \
+    # push rbp. Windows awk rejects the range form used here, so the
+    # first instructions are taken with grep.
+    if objdump -d --disassemble=pipe_modlet_array_lit_elem_const_val \
          build_asm/selfhost_pabi/elem_const.o 2>/dev/null | tr -d '\r' \
-         | awk '/<pipe_modlet_array_lit_elem_const_val>:/{p=1; next} p && NF {print; n++} n>=2 {exit}')
-    case "$_ec_head" in
-      *'xor'*'%eax,%eax'*)
-        echo "g05_relink_env: ERROR Windows elem_const.o is still the return-0 stub" >&2
-        exit 1
-        ;;
-    esac
-    unset _ec_head
+         | grep -A3 'pipe_modlet_array_lit_elem_const_val>:' \
+         | grep -q 'xor.*%eax,%eax'; then
+      echo "g05_relink_env: ERROR Windows elem_const.o is still the return-0 stub" >&2
+      exit 1
+    fi
     if [ -s build_asm/selfhost_pabi/elem_const.o ]; then
       _PABI_SELFHOST="build_asm/selfhost_pabi/elem_const.o $_PABI_SELFHOST"
     fi
