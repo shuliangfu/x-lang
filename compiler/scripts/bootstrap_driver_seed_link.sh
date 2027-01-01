@@ -872,6 +872,158 @@ case " $SEED_LINK_OBJS " in
     ;;
 esac
 
+# PLATFORM: WINDOWS — PE --allow-multiple-definition is first-wins.
+# win_phase1_hollow_fill prepends strong return-0 stubs so phase1 can link
+# after the L4 wipe. Those stubs also define driver_run_x_emit_c and
+# xlang_sys_read. A seed that keeps them returns 0 from -E with empty
+# stdout, or opens the source and then reads 0 bytes. g05 already links
+# the real faces for the product, but seed smoke runs before g05, and the
+# wipe deletes the twin objects. Rebuild and prepend those same faces
+# here. Do not add rt_run_exec.o to catalog RT_SEED_SLICE_OBJS.
+# Later prepends in this script move to the front, so this block stays
+# last. PLATFORM: WINDOWS.
+case "$(uname -s 2>/dev/null || echo Unknown)" in
+  Windows_NT*|MINGW*|MSYS*|CYGWIN*)
+    _win_seed_bi=""
+    if [ -n "${XLANG_L4_TIP_ASIDE:-}" ] && [ -x "${XLANG_L4_TIP_ASIDE}/xlang.exe" ]; then
+      _win_seed_bi="${XLANG_L4_TIP_ASIDE}/xlang.exe"
+    elif [ -x ./xlang_asm.exe ]; then
+      _win_seed_bi=./xlang_asm.exe
+    elif [ -x ./xlang.exe ]; then
+      _win_seed_bi=./xlang.exe
+    fi
+    _win_seed_oc=""
+    if command -v objcopy >/dev/null 2>&1; then _win_seed_oc=objcopy
+    elif command -v llvm-objcopy >/dev/null 2>&1; then _win_seed_oc=llvm-objcopy
+    fi
+    mkdir -p build_asm/selfhost_pabi
+
+    # Host-cc twins: pure-asm file-view stores index the local pointer slot.
+    # Same sources g05 links as s234 winners. PLATFORM: WINDOWS.
+    _win_fv_c=src/runtime_pipeline_abi_runtime_file_view_impl_thin.c
+    _win_fv_o=build_asm/selfhost_pabi/runtime_file_view_impl_hostcc.o
+    _win_fvm_c=src/runtime_pipeline_abi_file_view_read_malloc_impl_thin.c
+    _win_fvm_o=build_asm/selfhost_pabi/file_view_read_malloc_impl_hostcc.o
+    if [ -f "$_win_fv_c" ]; then
+      if [ ! -s "$_win_fv_o" ] || [ "$_win_fv_c" -nt "$_win_fv_o" ]; then
+        ${CC:-gcc} -c -O2 -o "$_win_fv_o" "$_win_fv_c" \
+          || fail "Win seed file-view host-cc failed"
+      fi
+    fi
+    if [ -f "$_win_fvm_c" ]; then
+      if [ ! -s "$_win_fvm_o" ] || [ "$_win_fvm_c" -nt "$_win_fvm_o" ]; then
+        ${CC:-gcc} -c -O2 -o "$_win_fvm_o" "$_win_fvm_c" \
+          || fail "Win seed file-view malloc host-cc failed"
+      fi
+    fi
+
+    # Rebuild a permanent .x leaf when wipe removed it or the symbol is gone.
+    # The tip aside is the compiler that can still emit asm during cold seed.
+    # $1 object, $2 source, $3 required T symbol. PLATFORM: WINDOWS.
+    _win_seed_ensure_x() {
+      _ws_o=$1
+      _ws_x=$2
+      _ws_sym=$3
+      if [ -s "$_ws_o" ] \
+        && nm "$_ws_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?${_ws_sym}$"; then
+        return 0
+      fi
+      if [ -z "$_win_seed_bi" ] || [ ! -f "$_ws_x" ]; then
+        return 1
+      fi
+      mkdir -p "$(dirname "$_ws_o")"
+      XLANG_PREFER_ASM_O=1 "$_win_seed_bi" -backend asm -c -o "$_ws_o" "$_ws_x" \
+        >/dev/null 2>&1 || true
+      if [ -s "$_ws_o" ] \
+        && nm "$_ws_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?${_ws_sym}$"; then
+        return 0
+      fi
+      return 1
+    }
+
+    _win_seed_leaves=""
+    if _win_seed_ensure_x src/runtime/rt_run_x_emit.o src/runtime/rt_run_x_emit.x driver_run_x_emit_c; then
+      _win_seed_leaves="$_win_seed_leaves src/runtime/rt_run_x_emit.o"
+    elif [ "$MODE" = "final" ]; then
+      fail "Win seed final missing T driver_run_x_emit_c"
+    fi
+    if _win_seed_ensure_x src/runtime/rt_run_exec.o src/runtime/rt_run_exec.x driver_run_test; then
+      _win_seed_leaves="$_win_seed_leaves src/runtime/rt_run_exec.o"
+    elif [ "$MODE" = "final" ]; then
+      fail "Win seed final missing T driver_run_test"
+    fi
+    if _win_seed_ensure_x src/runtime/rt_util.o src/runtime/rt_util.x driver_unlink_failed_output; then
+      _win_seed_leaves="$_win_seed_leaves src/runtime/rt_util.o"
+    fi
+    if _win_seed_ensure_x src/runtime/rt_lib_root.o src/runtime/rt_lib_root.x driver_lib_roots_from_key; then
+      _win_seed_leaves="$_win_seed_leaves src/runtime/rt_lib_root.o"
+    fi
+    _win_fv_fix_x=src/runtime/file_view_read_malloc_impl_fix.x
+    _win_fv_fix_o=build_asm/selfhost_pabi/file_view_read_malloc_impl_fix.o
+    if _win_seed_ensure_x "$_win_fv_fix_o" "$_win_fv_fix_x" runtime_read_file_malloc; then
+      _win_seed_leaves="$_win_fv_fix_o $_win_seed_leaves"
+    elif [ "$MODE" = "final" ]; then
+      fail "Win seed final missing file-view read trampoline"
+    fi
+    if [ -s "$_win_fvm_o" ] \
+      && nm "$_win_fvm_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?xlang_runtime_file_view_read_malloc_impl$"; then
+      _win_seed_leaves="$_win_fvm_o $_win_seed_leaves"
+    elif [ "$MODE" = "final" ]; then
+      fail "Win seed final missing file-view malloc twin"
+    fi
+    if [ -s "$_win_fv_o" ] \
+      && nm "$_win_fv_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?runtime_read_file_view_impl$"; then
+      _win_seed_leaves="$_win_fv_o $_win_seed_leaves"
+    elif [ "$MODE" = "final" ]; then
+      fail "Win seed final missing file-view impl twin"
+    fi
+
+    # Same-object wrapper in runtime_io_abi.o ignores first-wins. Weaken the
+    # bad T on a link copy so the trampoline and host-cc impl stay live.
+    # PLATFORM: WINDOWS.
+    if [ -n "$_win_seed_oc" ] && [ -s src/runtime_io_abi.o ]; then
+      _win_io_w=build_asm/selfhost_pabi/runtime_io_abi_w1046.o
+      cp -f src/runtime_io_abi.o "$_win_io_w"
+      "$_win_seed_oc" --weaken-symbol=xlang_runtime_file_view_read_malloc_impl "$_win_io_w" 2>/dev/null || true
+      "$_win_seed_oc" --weaken-symbol=runtime_read_file_malloc_impl "$_win_io_w" 2>/dev/null || true
+      "$_win_seed_oc" --weaken-symbol=runtime_read_file_malloc "$_win_io_w" 2>/dev/null || true
+      if nm "$_win_io_w" 2>/dev/null | tr -d '\r' | grep -qE " [Ww] runtime_read_file_malloc$"; then
+        SEED_LINK_OBJS=$(printf '%s\n' "$SEED_LINK_OBJS" | sed 's|src/runtime_io_abi\.o|build_asm/selfhost_pabi/runtime_io_abi_w1046.o|g')
+        note "Win seed weakened runtime_io_abi.o so the file-view fix wins"
+      fi
+    fi
+
+    # Hollow xlang_sys_read returns 0. Keep it only when the real IO object
+    # is absent. Product g05 strips the same three faces from the hollow tail.
+    # PLATFORM: WINDOWS.
+    if [ -n "$_win_seed_oc" ] \
+      && [ -s runtime_asm_io_stubs.o ] \
+      && nm runtime_asm_io_stubs.o 2>/dev/null | tr -d '\r' | grep -qE " T [_]?xlang_sys_read$"; then
+      _win_hollow_src=build_asm/selfhost_pabi/win_phase1_hollow_stubs.o
+      _win_hollow_seed=build_asm/selfhost_pabi/win_phase1_hollow_stubs_seed.o
+      if [ -s "$_win_hollow_src" ] \
+        && cp -f "$_win_hollow_src" "$_win_hollow_seed" \
+        && "$_win_seed_oc" \
+             --strip-symbol=xlang_sys_read \
+             --strip-symbol=xlang_sys_write \
+             --strip-symbol=xlang_sys_writev \
+             --strip-symbol=driver_lib_roots_from_key \
+             "$_win_hollow_seed" \
+        && ! nm "$_win_hollow_seed" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?xlang_sys_read$"; then
+        SEED_LINK_OBJS=$(printf '%s\n' "$SEED_LINK_OBJS" | sed 's|build_asm/selfhost_pabi/win_phase1_hollow_stubs\.o|build_asm/selfhost_pabi/win_phase1_hollow_stubs_seed.o|g')
+        note "Win seed hollow drops xlang_sys_{read,write,writev} and driver_lib_roots_from_key"
+      elif [ "$MODE" = "final" ]; then
+        fail "Win seed final could not strip hollow IO stubs"
+      fi
+    fi
+
+    if [ -n "$_win_seed_leaves" ]; then
+      SEED_LINK_OBJS="$_win_seed_leaves $SEED_LINK_OBJS"
+      note "Win seed prepended real -E and file-read faces"
+    fi
+    ;;
+esac
+
 n_objs=$(printf '%s\n' "$SEED_LINK_OBJS" | wc -w | tr -d ' ')
 
 # ---------------------------------------------------------------------------
