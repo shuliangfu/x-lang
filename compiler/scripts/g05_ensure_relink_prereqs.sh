@@ -2101,6 +2101,12 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
     if [ ! -f "$_uab_o" ] || [ "$_uab_x" -nt "$_uab_o" ] \
       || ! nm "$_uab_o" 2>/dev/null | tr -d '\r' | grep -q " T _*uasb_rd32\$"; then
       _uab_need=1
+    elif ! nm "$_uab_o" 2>/dev/null | tr -d '\r' | grep -q " U _*xlang_driver_x_emit_lib_name_into\$"; then
+      # A kept object can predate the -lib-name read even when the .x is older.
+      # Without this undef, asm -c ignores -lib-name and std bare exports stay prefixed.
+      # PLATFORM: SHARED — Darwin nm may prefix the undef with _.
+      _uab_need=1
+      echo "g05_ensure: $_uab_o does not read -lib-name; rebuild"
     elif ! bash scripts/ensure_host_cc_seed_o.sh uasb-ln-inc-ok "$_uab_o"; then
       _uab_need=1
       echo "g05_ensure: $_uab_o fails codegen_elf_o ln++ authority; rebuild (tip_l4)"
