@@ -26,7 +26,8 @@
 // duplicate that walk. By-value lexer_result returns stay as C
 // trampolines in seeds/pthin_body_tl.from_x.c.
 // 7.2.1 P18c B-minus (2026-09-13): 有则补全 this file — cfg_skip_pending
-// (peek CONST/LET/STRUCT/FUNCTION|EXTERN|ASYNC then the matching skip)
+// (peek CONST/LET/STRUCT/FUNCTION|EXTERN|ASYNC, and step a leading EXPORT
+// before that peek, then the matching skip)
 // and diag_first_ident_len (FUNCTION then IDENT ident_len). Language
 // has no lexer_init / struct-by-value; the C trampoline inits the
 // lexer then calls diag_first_ident_into. Do not duplicate
@@ -112,6 +113,7 @@ const TOKEN_SEMICOLON: i32 = 95;
 const TOKEN_STAR: i32 = 98;
 const TOKEN_ASSIGN: i32 = 117;
 const TOKEN_STRING: i32 = 130;
+const TOKEN_EXPORT: i32 = 131;
 
 /**
  * True when `kind` is a function-signature scalar type token (i32/i64/
@@ -326,10 +328,14 @@ export function parser_asm_skip_one_top_level_const_into_c(lex_inout: *u8, sourc
 
 /**
  * Skip the next top-level item after an unmatched `#[cfg]`.
- * Entry is the start of that item. Peek CONST/LET/STRUCT then the
- * matching skip (same-file top-level let/const, P12b struct, P10b
- * function_full for FUNCTION/EXTERN/ASYNC). Any other kind, or
- * cursor at EOF, just clears pending. Always writes pending[0]=0.
+ * Entry is the start of that item. A leading `export` is consumed
+ * first: import collection stops at `export`, so leaving that keyword
+ * in place makes the collector drop the cfg and the next parse keeps
+ * an inactive `export const` / `export function`. After that optional
+ * step, peek CONST/LET/STRUCT then the matching skip (same-file
+ * top-level let/const, P12b struct, P10b function_full for
+ * FUNCTION/EXTERN/ASYNC). Any other kind, or cursor at EOF, just
+ * clears pending. Always writes pending[0]=0.
  * @param lex_inout *u8 — opaque lexer (advanced past the skipped
  *   item, or unmoved when the peek is not a skippable head)
  * @param source *u8 — opaque slice
@@ -358,6 +364,12 @@ export function parser_asm_cfg_skip_pending_top_level_into_c(lex_inout: *u8, sou
       return 1;
     }
     kind = parser_asm_lex_peek_kind_c(lex_inout, source);
+    // collect_imports treats EXPORT as the end of the import prefix.
+    // Step it so the arms below see the exported item itself.
+    if (kind == TOKEN_EXPORT) {
+      parser_asm_lex_step_kind_c(lex_inout, source);
+      kind = parser_asm_lex_peek_kind_c(lex_inout, source);
+    }
     if (kind == TOKEN_CONST) {
       parser_asm_skip_one_top_level_const_into_c(lex_inout, source);
       pending[0] = 0;

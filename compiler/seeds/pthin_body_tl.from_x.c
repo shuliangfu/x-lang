@@ -52,6 +52,7 @@ _Static_assert((int)TOKEN_SEMICOLON == 95, "body_tl.x TOKEN_SEMICOLON pin");
 _Static_assert((int)TOKEN_STAR == 98, "body_tl.x TOKEN_STAR pin");
 _Static_assert((int)TOKEN_ASSIGN == 117, "body_tl.x TOKEN_ASSIGN pin");
 _Static_assert((int)TOKEN_STRING == 130, "body_tl.x TOKEN_STRING pin");
+_Static_assert((int)TOKEN_EXPORT == 131, "body_tl.x TOKEN_EXPORT pin");
 
 struct parser_asm_token {
   int32_t kind;
