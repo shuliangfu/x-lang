@@ -35,8 +35,8 @@ int32_t arch_x86_64_enc_enc_mov_arg_reg_to_rax(uint8_t *elf_ctx, int32_t k) {
   if (idx_a2r_win < 0) {
     idx_a2r_win = 0;
   }
-  if (idx_a2r_win > 63) {
-    idx_a2r_win = 63;
+  if (idx_a2r_win > 95) {
+    idx_a2r_win = 95;
   }
   if (idx_a2r_win == 0) {
     b0[0] = 72;

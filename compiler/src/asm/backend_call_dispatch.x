@@ -798,11 +798,12 @@ export function call_dispatch_load_ptr_le(p: *u8, off: i32): *u8 {
 #[cfg(target_os = "windows")]
 #[no_mangle]
 export function glue_asm_call_reg_max(ta: i32): i32 {
-  /* w1497: 64 virtual slots. With 16, args k>=16 took the push path and the
-   * callee read them at [rbp+16..], on top of the Win64 home area and the
-   * [rbp+0x30+8*(k-4)] slots. Every arg now follows the Win64 stack layout. */
+  /* w1497: 96 virtual slots, the same ceiling as GLUE_ASM_MAX_CALL_ARGS.
+   * 64 left arg k=64 on the push path. The callee homes only while
+   * ph_gp < reg_max, so p64 stayed 0 (many_call_args exit 0). The encoder
+   * accepts k=0..95. Every arg follows the Win64 stack layout. */
   if (ta == 0) {
-    return 64;
+    return 96;
   }
   return 8;
 }
@@ -1930,7 +1931,7 @@ export function w1547_win_place_float(gp_inout: *i32, out_use_xmm: *i32, out_slo
  * @param out_stack_k *i32 — stack word index when kind is 2
  * PLATFORM: LINUX+MACOS x86_64 SysV — 9–16B INTEGER aggregates consume 2 GP slots.
  * PLATFORM: WINDOWS x86_64 — float slot rule above; integer dual-GP is unchanged.
- * w1045: GP file from glue_asm_call_reg_max (SysV=6; Win=64 virtual via enc k>=4).
+ * w1045: GP file from glue_asm_call_reg_max (SysV=6; Win=96 virtual via enc k>=4).
  */
 #[no_mangle]
 export function glue_sysv_x86_call_arg_slot_c(
@@ -9584,7 +9585,7 @@ export function glue_asm_import_binding_name_equal(mod: *u8, ix: i32, nm: *u8, n
  * @return i32 — stack word count (System V pushes; 0 for Win64 float homes)
  * PLATFORM: LINUX+MACOS x86_64 SysV.
  * PLATFORM: WINDOWS x86_64 — floats advance the positional cursor only.
- * w1045: GP file from glue_asm_call_reg_max (SysV=6; Win=64 virtual).
+ * w1045: GP file from glue_asm_call_reg_max (SysV=6; Win=96 virtual).
  */
 #[no_mangle]
 export function glue_sysv_x86_call_n_stack_c(arena: *u8, call: i32, nargs: i32): i32 {

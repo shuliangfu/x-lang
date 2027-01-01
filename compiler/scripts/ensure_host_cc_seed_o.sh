@@ -17829,7 +17829,7 @@ r3_full_x_pure_xl_candidates() {
 # reg_max pair in the middle deletes every later anchor. The committed
 # pair stays there: the gold compiler keeps one SysV body (return 6).
 # This copy puts a comment-free Win64 body at byte 0 and deletes that
-# pair, so the tip keeps return 64 and the anchors. Linux and macOS
+# pair, so the tip keeps return 96 and the anchors. Linux and macOS
 # compile the committed file unchanged. PLATFORM: WINDOWS.
 call_dispatch_win_tip_src() {
   local src="$1" dir dst
@@ -17874,7 +17874,7 @@ my $prefix = <<'EOF';
 #[cfg(target_os = "windows")]
 #[no_mangle]
 export function glue_asm_call_reg_max(ta: i32): i32 {
-  if (ta == 0) { return 64; }
+  if (ta == 0) { return 96; }
   return 8;
 }
 EOF
