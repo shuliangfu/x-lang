@@ -314,7 +314,7 @@ pure_ld_try_link() {
 pure_ld_partial_merge() {
   local out="$1"; shift
   local objs="$*"
-  local ld_bin multidef os cc_md
+  local ld_bin multidef os cc_md _merge_pid=""
   if [ -z "$out" ] || [ -z "$objs" ]; then
     echo "pure_ld_shared: pure_ld_partial_merge needs OUT and OBJS" >&2
     return 1
@@ -335,6 +335,26 @@ pure_ld_partial_merge() {
     }
     multidef="$(pure_ld_multidef_flags)"
     # shellcheck disable=SC2086
+    # PLATFORM: WINDOWS — MSYS wait can stay blocked after ld has already
+    # written the merged object. r55 left rtemit_merged on disk and never
+    # installed src/runtime/rt_emit_state.o. Poll the ld pid and require a
+    # non-empty output. Other hosts keep the ld exit status.
+    case "$os" in
+      MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+        "$ld_bin" -r $multidef -o "$out" $objs &
+        _merge_pid=$!
+        if ! pure_asm_win_child_gone "$_merge_pid" 60; then
+          kill -TERM "$_merge_pid" 2>/dev/null || true
+          sleep 1
+          kill -KILL "$_merge_pid" 2>/dev/null || true
+          return 1
+        fi
+        if [ -s "$out" ]; then
+          return 0
+        fi
+        return 1
+        ;;
+    esac
     if "$ld_bin" -r $multidef -o "$out" $objs; then
       return 0
     fi
@@ -437,10 +457,10 @@ pure_asm_find_objcopy() {
 # ---------------------------------------------------------------------------
 # pure_asm_win_child_gone PID LIMIT
 # PLATFORM: WINDOWS — MSYS `wait` can stay blocked after the child has already
-# exited. r54 left objcopy as a zombie under lsp_diag_pipeline_ctx polish:
-# the stage object was written, lsp_diag_references_at stayed T, and the thin
-# object was never installed. Poll kill -0 and do not call wait. Return 0 when
-# the pid is gone, 124 when it is still alive after LIMIT seconds.
+# exited. r54 left objcopy as a zombie under lsp_diag_pipeline_ctx polish.
+# r55 left the rt_emit_state merge object on disk and never installed the
+# leaf. Poll kill -0 and do not call wait. Return 0 when the pid is gone,
+# 124 when it is still alive after LIMIT seconds.
 # POSIX callers keep foreground wait so the child exit status stays exact.
 # ---------------------------------------------------------------------------
 pure_asm_win_child_gone() {
