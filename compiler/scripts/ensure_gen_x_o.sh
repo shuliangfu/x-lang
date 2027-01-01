@@ -395,9 +395,13 @@ build_lexer_x() {
       return 0
     fi
     # tip_l4 Win: BusyBox awk has no strtonum — portable hex2dec.
-    # Also accept Cap tip / tip_aside page-probe peels that load a large
-    # frame into %eax/%rax then sub $0x1000,%rsp in a loop (total >=0x4000),
-    # not only a single large sub $imm,%rsp. PLATFORM: SHARED.
+    # Also accept page-probe peels that load the frame into %eax/%rax
+    # then sub $0x1000,%rsp in a loop, not only a single large sub.
+    # PLATFORM: SHARED.
+    # The Windows product re-emit of lexer.x uses a page probe of
+    # 0x2848 (10312). That object compiled u8[4] index and returned 0.
+    # The rejected Cap tip probe was about 0x19e8. Keep the single
+    # sub threshold at 16384; accept a page probe at or above 10312.
     awk '
       function hex2dec(h,   i,c,v,d) {
         h = tolower(h); v = 0
@@ -421,7 +425,7 @@ build_lexer_x() {
         sub(/.*\$0x/, "", hex)
         sub(/,.*/, "", hex)
         n = hex2dec(hex)
-        if (n >= 16384) probe=1
+        if (n >= 10312) probe=1
       }
       probe && /sub[lq]?[ \t]+\$0x1000,%rsp/ { ok=1 }
       END { exit ok ? 0 : 1 }

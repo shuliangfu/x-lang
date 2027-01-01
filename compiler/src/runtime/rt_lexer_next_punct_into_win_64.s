@@ -1,15 +1,15 @@
 /* Win tip-cold: lexer_next_punct_into dig_min puncts, natural Token layout.
  *
- * Pure-asm lexer_next_body_into (PLATFORM: WINDOWS|X86_64) calls by value:
+ * Pure-asm lexer_next_body_into (PLATFORM: WINDOWS|X86_64) now calls with
+ * the w1545 by-reference form:
  *   rcx = *LexerResult
- *   rdx = lex.pos
- *   r8  = stale line|col (do not use; hello recorded col 32759)
- *   r9  = *SliceU8 {data, length}
- *   0x28(%rsp) = c
- * The s242 jmp lands here without a new frame, so that slot is the caller's
- * 5th argument. Dereferencing rdx faults: pos is a small integer (0x5b at
- * '(' in tests/return-value/main.x). The pure-asm body itself is not a
- * safe winner — its frame smashes the caller — so this leaf stays the symbol.
+ *   rdx = *Lexer
+ *   r8  = *SliceU8 {data, length}
+ *   r9  = c
+ * The older SysV by-value call left pos in rdx and the slice pointer in
+ * r9. This leaf still owns the symbol because the pure-asm punct body
+ * was not a safe winner. Load pos, data, length, and c from the pointer
+ * form before the scan. Dereferencing the old by-value rdx would fault.
  *
  * Line/col match advance_one from lexer_init (line 1, col 1) over data[0, pos).
  * The same buffer keeps the cursor from the previous punct. A later pos
@@ -45,12 +45,14 @@
 
 	.p2align 4
 lexer_next_punct_into:
-	/* Read c before the pushes move 0x28(%rsp).
+	/* Read c, the slice, and pos before the pushes.
 	 * Win64 nonvolatile: rbx/r12 plus rdi/rsi/r14/r15 (kind, count, peeks).
+	 * rdx stays the scan cursor: the commit path stores the next pos from it.
 	 */
-	movzbl	0x28(%rsp), %r11d		/* c */
-	movq	(%r9), %r10			/* data */
-	movq	8(%r9), %r9			/* length */
+	movzbl	%r9b, %r11d			/* c */
+	movq	(%r8), %r10			/* data */
+	movq	8(%r8), %r9			/* length */
+	movq	(%rdx), %rdx			/* pos */
 	pushq	%r12
 	pushq	%rbx
 	pushq	%r14
