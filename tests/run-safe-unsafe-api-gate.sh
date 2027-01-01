@@ -18,6 +18,12 @@ cd "$(dirname "$0")/.."
 API_TSV="${XLANG_SAFE_UNSAFE_API_TSV:-tests/baseline/safe-unsafe-api.tsv}"
 EXT_TSV="${XLANG_SAFE_UNSAFE_EXTERN_TSV:-tests/baseline/safe-unsafe-extern.tsv}"
 PREFIX="xlang: [XLANG_SAFE_API]"
+# Same CRLF last-column bug as the SAFE-003 ledger. A CR on the source
+# path makes every Tier-U file look missing, and a CR on the extern name
+# makes every Tier-E row look drifted.
+strip_cr_file() {
+  tr -d '\r' < "$1"
+}
 RUN_OK=0
 OBS=0
 SKIP=0
@@ -108,7 +114,7 @@ while IFS=$'\t' read -r sym kind mod mode src; do
       MISS=$((MISS + 1))
       ;;
   esac
-done < "$API_TSV"
+done < <(strip_cr_file "$API_TSV")
 
 if [ "$MISS" -gt 0 ]; then
   die "${MISS}/${N} Tier-U symbols missing (refuse leftover accept top-level / leftover SKIP→OK)"
@@ -128,7 +134,7 @@ while IFS= read -r src_file || [ -n "$src_file" ]; do
     continue
   fi
   # baseline 中该文件期望的 extern 集合
-  expected="$(awk -F'\t' -v f="$src_file" '$1==f && $0 !~ /^#/ {print $2}' "$EXT_TSV" | sort -u)"
+  expected="$(strip_cr_file "$EXT_TSV" | awk -F'\t' -v f="$src_file" '$1==f && $0 !~ /^#/ {print $2}' | sort -u)"
   # 源码实际 extern 集合
   actual="$(grep -oE 'extern function [a-zA-Z0-9_]+' "$src_file" \
     | sed 's/extern function //' | sort -u)"
@@ -151,7 +157,7 @@ while IFS= read -r src_file || [ -n "$src_file" ]; do
     fi
   done <<< "$expected"
   echo "safe-unsafe-api extern OK $src_file (${act_n} extern)"
-done < <(awk -F'\t' '$0 !~ /^#/ && NF>=1 {print $1}' "$EXT_TSV" | sort -u)
+done < <(strip_cr_file "$EXT_TSV" | awk -F'\t' '$0 !~ /^#/ && NF>=1 {print $1}' | sort -u)
 
 if [ "$drift_fail" -ne 0 ]; then
   die "Tier-E extern drift (refuse leftover accept top-level / leftover SKIP→OK)"
