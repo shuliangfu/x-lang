@@ -15,7 +15,7 @@ export extern "C" function backend_enc_append_u8_c(elf_ctx: *u8, byte: i32): i32
  * k=0..3 is rcx, rdx, r8, r9. k>=4 is mov rax, disp(%rbp)
  * with disp = 0x30 + 8*(k-4).
  * @param elf_ctx *u8 — emit context; null returns -1
- * @param k i32 — argument index, clamped to 0..63
+ * @param k i32 — argument index, clamped to 0..95
  * @return i32 — 0 on success, -1 on failure
  * PLATFORM: WINDOWS x86_64.
  */
@@ -26,7 +26,7 @@ export function arch_x86_64_enc_enc_mov_arg_reg_to_rax(elf_ctx: *u8, k: i32): i3
   let off: i32 = 0;
   if (elf_ctx == 0) { return 0 - 1; }
   if (idx < 0) { idx = 0; }
-  if (idx > 63) { idx = 63; }
+  if (idx > 95) { idx = 95; }
   if (idx == 0) {
     // mov rax, rcx — 48 89 c8
     unsafe {
@@ -87,7 +87,7 @@ export function arch_x86_64_enc_enc_mov_arg_reg_to_rax(elf_ctx: *u8, k: i32): i3
  * k=0..3 is rcx, rdx, r8, r9. k>=4 is mov disp(%rsp), rax
  * with disp = 0x20 + 8*(k-4).
  * @param elf_ctx *u8 — emit context; null returns -1
- * @param k i32 — argument index, clamped to 0..63
+ * @param k i32 — argument index, clamped to 0..95
  * @return i32 — 0 on success, -1 on failure
  * PLATFORM: WINDOWS x86_64.
  */
@@ -98,7 +98,7 @@ export function arch_x86_64_enc_enc_mov_rax_to_arg_reg(elf_ctx: *u8, k: i32): i3
   let off: i32 = 0;
   if (elf_ctx == 0) { return 0 - 1; }
   if (idx < 0) { idx = 0; }
-  if (idx > 63) { idx = 63; }
+  if (idx > 95) { idx = 95; }
   if (idx == 0) {
     // mov rcx, rax — 48 89 c1
     unsafe {

@@ -24,11 +24,12 @@ export extern "C" function pipeline_expr_var_name_len_for_string_lit_c(arena: *u
 #[cfg(target_os = "windows")]
 #[no_mangle]
 export function glue_asm_call_reg_max(ta: i32): i32 {
-  /* w1497: 64 virtual slots. With 16, args k>=16 took the push path and the
-   * callee read them at [rbp+16..], on top of the Win64 home area and the
-   * [rbp+0x30+8*(k-4)] slots. Every arg now follows the Win64 stack layout. */
+  /* w1497: 96 virtual slots, the same ceiling as GLUE_ASM_MAX_CALL_ARGS.
+   * 64 left arg k=64 on the push path. The callee homes only while
+   * ph_gp < reg_max, so p64 stayed 0 (many_call_args exit 0). The encoder
+   * accepts k=0..95. Every arg follows the Win64 stack layout. */
   if (ta == 0) {
-    return 64;
+    return 96;
   }
   return 8;
 }

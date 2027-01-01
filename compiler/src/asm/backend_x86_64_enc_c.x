@@ -1803,7 +1803,7 @@ export function arch_x86_64_enc_enc_imul_imm_to_ebx(elf_ctx: *u8, imm: i32): i32
  * Win64 k=0..3 is rcx, rdx, r8, r9. k>=4 is `mov rax, (0x30+8*(k-4))(%rbp)`
  * (stack args after `push %rbp`; w1045 extends past k=5).
  * @param elf_ctx opaque ElfCodegenCtx*; null returns -1
- * @param k argument index, Win clamped to 0..63; SysV to 0..5
+ * @param k argument index, Win clamped to 0..95; SysV to 0..5
  * @return 0 on success, -1 on null
  * w1497: disp8 only while the offset fits (<=127); larger offsets use disp32
  * (`48 8B 85 imm32`). The old disp8-only form wrapped at k=14 to -0x80(%rbp).
@@ -1815,7 +1815,7 @@ export function arch_x86_64_enc_enc_mov_arg_reg_to_rax(elf_ctx: *u8, k: i32): i3
   if (elf_ctx == 0) { return 0 - 1; }
   let idx_a2r_win: i32 = k;
   if (idx_a2r_win < 0) { idx_a2r_win = 0; }
-  if (idx_a2r_win > 63) { idx_a2r_win = 63; }
+  if (idx_a2r_win > 95) { idx_a2r_win = 95; }
   if (idx_a2r_win == 0) {
     let b0: u8[3] = [72, 137, 200];
     return x86_enc_bytes(elf_ctx, b0, 3);
@@ -1885,7 +1885,7 @@ export function arch_x86_64_enc_enc_mov_arg_reg_to_rax(elf_ctx: *u8, k: i32): i3
  * Win64 k>=4 stores `[rsp+0x20+8*(k-4)]` (shadow + stack slots; w1045).
  * which would clobber argument 3. PLATFORM: SHARED; WINDOWS stack for k>=4.
  * @param elf_ctx opaque ElfCodegenCtx*; null returns -1
- * @param k argument index, Win clamped to 0..63; SysV to 0..5
+ * @param k argument index, Win clamped to 0..95; SysV to 0..5
  * @return 0 on success, -1 on null
  * w1497: disp8 only while the offset fits (<=127); larger offsets use disp32
  * (`48 89 84 24 imm32`).
@@ -1896,7 +1896,7 @@ export function arch_x86_64_enc_enc_mov_rax_to_arg_reg(elf_ctx: *u8, k: i32): i3
   if (elf_ctx == 0) { return 0 - 1; }
   let idx_r2a_win: i32 = k;
   if (idx_r2a_win < 0) { idx_r2a_win = 0; }
-  if (idx_r2a_win > 63) { idx_r2a_win = 63; }
+  if (idx_r2a_win > 95) { idx_r2a_win = 95; }
   if (idx_r2a_win == 0) {
     let b0: u8[3] = [72, 137, 193];
     return x86_enc_bytes(elf_ctx, b0, 3);

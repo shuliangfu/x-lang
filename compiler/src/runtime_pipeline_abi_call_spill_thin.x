@@ -135,8 +135,8 @@ function w1500_cs_note_gp(gp: i32): void {
  * args already. PLATFORM: LINUX+WINDOWS x86_64.
  */
 function w1500_cs_call_x86(arena: *u8, call: i32, n: i32): void {
-  let kind: i32[64] = [];
-  let reg: i32[64] = [];
+  let kind: i32[96] = [];
+  let reg: i32[96] = [];
   let i: i32 = 0;
   let j: i32 = 0;
   let u: i32 = 0;
@@ -147,6 +147,9 @@ function w1500_cs_call_x86(arena: *u8, call: i32, n: i32): void {
   let need: i32 = 0;
   let arg_ref: i32 = 0;
   let found: i32 = 0;
+  if (n > 96) {
+    n = 96;
+  }
   i = 0;
   while (i < n) {
     k0 = 2;
