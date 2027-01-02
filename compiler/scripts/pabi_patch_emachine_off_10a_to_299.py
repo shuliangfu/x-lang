@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Patch Darwin pabi_weak mega_body e_machine off 0x10a -> 0x299.
+"""Patch a Darwin pipeline object mega_body e_machine off 0x10a -> 0x299.
 
-knife 254 / 9.2: tip pipe_elf_off_e_machine is 0x2990018. Clean pabi_weak
-still stores at stale 0x10a0018. redefine-sym renames same-TU callers; this
-in-place movk patch keeps the call name. PLATFORM: MACOS tip cold.
+knife 254 / 9.2: tip pipe_elf_off_e_machine is 0x2990018. A seed rebuild
+stores at stale 0x10a0018. The Darwin link may keep either pabi_weak.o or
+src/runtime_pipeline_abi.o. This in-place movk patch keeps the call name.
+PLATFORM: MACOS tip cold.
 """
 import struct
 import sys
@@ -30,7 +31,8 @@ def main():
     if n:
         open(path, "wb").write(data)
         sys.stderr.write(
-            "g05_relink_env: patched pabi_weak mega e_machine off 0x10a->0x299 (%d insn)\n" % n
+            "g05_relink_env: patched %s mega e_machine off 0x10a->0x299 (%d insn)\n"
+            % (path, n)
         )
     return 0
 

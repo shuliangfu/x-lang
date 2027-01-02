@@ -324,6 +324,19 @@ _PABI_WPO_CAP=""
 _PABI_WPO_THIN=""
 _PABI_WPO_ALIAS=""
 if [ -s src/runtime_pipeline_abi_asm_wpo_thin.o ]; then
+  # A Darwin compiler that stamps CPU_TYPE_X86_64 still writes arm64
+  # instructions. ld then ignores the object and the host-cc twins lose
+  # the WPO cells. Refuse that object instead of linking without it.
+  # PLATFORM: MACOS|DARWIN.
+  case "$UNAME_S" in
+    Darwin*)
+      if ! file src/runtime_pipeline_abi_asm_wpo_thin.o | grep -q 'arm64'; then
+        echo "g05_relink_env: ERROR WPO thin is not arm64" >&2
+        file src/runtime_pipeline_abi_asm_wpo_thin.o >&2 || true
+        exit 1
+      fi
+      ;;
+  esac
   _PABI_WPO_THIN="src/runtime_pipeline_abi_asm_wpo_thin.o"
 elif [ -s src/runtime_pipeline_abi_asm_wpo_cap.o ]; then
   _PABI_WPO_CAP="src/runtime_pipeline_abi_asm_wpo_cap.o"
@@ -337,8 +350,53 @@ fi
 # PLATFORM: LINUX.
 case "$UNAME_S" in
   Darwin*)
-    if [ -s src/runtime/asm_wpo_collect_walk_alias.o ]; then
-      _PABI_WPO_ALIAS="src/runtime/asm_wpo_collect_walk_alias.o"
+    # Host-cc twins call pipeline_asm_wpo_*, runtime_io_abi_rio_*, and
+    # backend_call_dispatch_*. Current emit exports the short names.
+    # Assemble the alias object every relink so a true-cold wipe can
+    # recreate it. The older collect_walk-only object is not required.
+    # PLATFORM: MACOS|DARWIN.
+    _dar_al_s=src/runtime/asm_darwin_hostcc_alias.s
+    _dar_al_o=build_asm/selfhost_pabi/asm_darwin_hostcc_alias.o
+    if [ -f "$_dar_al_s" ]; then
+      mkdir -p build_asm/selfhost_pabi
+      # The product WPO thin already exports pipeline_asm_wpo_*.
+      # The alias source also defines those prefixed names for a thin
+      # that exports only the short asm_wpo_* names. llvm-objcopy does
+      # not remove a Mach-O indirect alias, so drop the lines before
+      # assemble. Keep an alias when the thin does not export that name.
+      # PLATFORM: MACOS|DARWIN.
+      _dar_al_use="$_dar_al_s"
+      if [ -s src/runtime_pipeline_abi_asm_wpo_thin.o ]; then
+        _dar_al_use=build_asm/selfhost_pabi/asm_darwin_hostcc_alias.filtered.s
+        _dar_drop=0
+        : > "$_dar_al_use"
+        while IFS= read -r _dar_line || [ -n "$_dar_line" ]; do
+          _dar_sym=""
+          case "$_dar_line" in
+            *".globl _pipeline_asm_wpo_"*)
+              _dar_sym="${_dar_line##*.globl }"
+              ;;
+            "_pipeline_asm_wpo_"*" = "*)
+              _dar_sym="${_dar_line%% = *}"
+              ;;
+          esac
+          if [ -n "$_dar_sym" ] \
+            && nm -gU src/runtime_pipeline_abi_asm_wpo_thin.o 2>/dev/null \
+              | awk '{print $NF}' | grep -qxF "$_dar_sym"; then
+            _dar_drop=$((_dar_drop + 1))
+            continue
+          fi
+          printf '%s\n' "$_dar_line" >> "$_dar_al_use"
+        done < "$_dar_al_s"
+        if [ "$_dar_drop" -gt 0 ]; then
+          echo "g05_relink_env: Darwin alias omitted $_dar_drop WPO lines the thin already exports" >&2
+        fi
+      fi
+      if clang -c -arch arm64 -o "$_dar_al_o" "$_dar_al_use" && [ -s "$_dar_al_o" ]; then
+        _PABI_WPO_ALIAS="$_dar_al_o"
+      else
+        echo "g05_relink_env: ERROR Darwin host-cc alias assemble failed" >&2
+      fi
     fi
     ;;
   Linux*)
@@ -2627,7 +2685,10 @@ _G05_W247_PEEKIND=""
 _G05_PREPROCESS_O="preprocess_x.o"
 _G05_DIAG_O="src/runtime_driver_diagnostic.o"
 _G05_PARSE_DIAG_O="src/runtime/rt_parse_diag.o"
-if [ -x ./xlang_asm ]; then
+# Git Bash may expose only xlang_asm.exe. The unsuffixed test then skips
+# every host-cc winner, including the Windows mkstemp body.
+# PLATFORM: WINDOWS — exe name; SHARED gate otherwise.
+if [ -x ./xlang_asm ] || [ -x ./xlang_asm.exe ]; then
   _g05_pure_overlay src/runtime_pipeline_abi_const_lit_fold_thin.x \
     build_asm/selfhost_pabi/const_lit_fold.o \
     asm_module_top_level_const_lit_i32
@@ -8652,6 +8713,79 @@ PY
         esac
       fi
     fi
+  fi
+fi
+
+# s256 cold: the mkstemp host-cc sits inside the xlang_asm gate. True-cold
+# deletes that binary, and a Windows tree may have only xlang.exe. The
+# product link still needs driver_asm_tmp_path_kept from this thin.
+# Same source and nm gate as the in-gate build. PLATFORM: WINDOWS.
+if [ -z "${_G05_W256_MKSTEMP:-}" ]; then
+  case "$UNAME_S" in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+      _g05_mk_c=src/runtime_driver_abi_mkstemp_path_keep_thin.c
+      _g05_mk_o=build_asm/selfhost_pabi/mkstemp_path_keep_hostcc.o
+      if [ -f "$_g05_mk_c" ]; then
+        mkdir -p build_asm/selfhost_pabi
+        if gcc -c -O2 -o "${_g05_mk_o}.tmp.o" "$_g05_mk_c" 2>"${_g05_mk_o}.err"; then
+          if nm "${_g05_mk_o}.tmp.o" 2>/dev/null \
+               | grep -qE ' T [_]?driver_asm_mkstemp_fdopen$' \
+            && nm "${_g05_mk_o}.tmp.o" 2>/dev/null \
+               | grep -qE ' T [_]?driver_asm_tmp_path_kept$'; then
+            mv -f "${_g05_mk_o}.tmp.o" "$_g05_mk_o"
+            _G05_W256_MKSTEMP="$_g05_mk_o"
+            _G05_LINK_WINNERS="$_G05_LINK_WINNERS driver_asm_mkstemp_fdopen=$_G05_W256_MKSTEMP"
+            _G05_LINK_WINNERS="$_G05_LINK_WINNERS driver_asm_tmp_path_kept=$_G05_W256_MKSTEMP"
+            echo "g05_relink_env: s256 host-cc mkstemp_fdopen (.c; outside xlang_asm gate)" >&2
+          else
+            rm -f "${_g05_mk_o}.tmp.o"
+            echo "g05_relink_env: WARNING s256 cold mkstemp nm gate failed" >&2
+          fi
+        else
+          echo "g05_relink_env: WARNING s256 cold mkstemp gcc failed" >&2
+        fi
+      fi
+      unset _g05_mk_c _g05_mk_o
+      ;;
+  esac
+fi
+
+# call_spill.o references glue_addr_simd_lane_type_c. Linux builds the
+# addr_of_call thin in tip-peel; Darwin builds it in the overlay above.
+# Windows kept the egg body and never compiled the thin, so the product
+# link stopped on that undefined symbol. Compile the same thin and let
+# the existing reinject keep the egg addr_of face. PLATFORM: WINDOWS.
+case "$UNAME_S" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT*)
+    if [ -z "${_PABI_ADDR_OF_CALL:-}" ]; then
+      _g05_pure_overlay src/runtime_pipeline_abi_addr_of_call_thin.x \
+        build_asm/selfhost_pabi/addr_of_call.o \
+        glue_addr_simd_lane_type_c
+      if [ -n "${_G05_PO_OUT:-}" ] && [ -s "$_G05_PO_OUT" ]; then
+        _PABI_ADDR_OF_CALL="$_G05_PO_OUT"
+        echo "g05_relink_env: Windows addr_of_call.o (simd lane for call_spill)" >&2
+      else
+        echo "g05_relink_env: WARNING Windows addr_of_call thin did not build" >&2
+      fi
+    fi
+    ;;
+esac
+
+# Darwin product ast_to_elf resets the data buffer on every module.
+# A dep that already wrote Lxml_ bytes then leaves those symbols with
+# n_sect=2 and no __DATA. The thin resets only when data_len<=0.
+# Official g05 must link that thin; Cap tip reapply is not this path.
+# PLATFORM: MACOS|DARWIN.
+_G05_AST_TO_ELF_THIN=""
+if [ "$UNAME_S" = "Darwin" ] && [ -f src/runtime_pipeline_abi_ast_to_elf_thin.x ]; then
+  _g05_pure_overlay src/runtime_pipeline_abi_ast_to_elf_thin.x \
+    build_asm/selfhost_pabi/ast_to_elf_thin_a64.o \
+    pipeline_backend_asm_codegen_ast_to_elf_c
+  if [ -n "${_G05_PO_OUT:-}" ] && [ -s "$_G05_PO_OUT" ]; then
+    _G05_AST_TO_ELF_THIN="$_G05_PO_OUT"
+    echo "g05_relink_env: Darwin ast_to_elf thin (keep dep module-let data)" >&2
+  else
+    echo "g05_relink_env: WARNING Darwin ast_to_elf thin did not build" >&2
   fi
 fi
 
@@ -16148,16 +16282,22 @@ esac
 # pabi_weak mega_body still stores e_machine at stale 0x10a0018 (same-TU
 # callers under stubdead name after ALE prefer above). Patch movk
 # #0x10a,lsl#16 -> #0x299 in place so same-TU residual stays ARM64.
+# Tip-cold links src/runtime_pipeline_abi.o, not pabi_weak.o. A prefer
+# rebuild of that object from the seed used to restore the 0x10a stores,
+# the writer then read e_machine 0, and Darwin objects were stamped
+# x86_64. Patch the object that the link actually keeps.
 # PLATFORM: MACOS tip cold.
 case "$UNAME_S" in
   Darwin*)
-    if [ -s build_asm/selfhost_pabi/pabi_weak.o ]; then
-      if ! python3 "$_G05_ROOT/scripts/pabi_patch_emachine_off_10a_to_299.py" \
-          build_asm/selfhost_pabi/pabi_weak.o; then
-        echo "g05_relink_env: patch pabi_weak e_machine off failed (Darwin)" >&2
-        exit 1
+    for _em_o in build_asm/selfhost_pabi/pabi_weak.o src/runtime_pipeline_abi.o; do
+      if [ -s "$_em_o" ]; then
+        if ! python3 "$_G05_ROOT/scripts/pabi_patch_emachine_off_10a_to_299.py" \
+            "$_em_o"; then
+          echo "g05_relink_env: patch $_em_o e_machine off failed (Darwin)" >&2
+          exit 1
+        fi
       fi
-    fi
+    done
     ;;
 esac
 
@@ -16320,6 +16460,48 @@ case "$UNAME_S" in
         unset _oc
       fi
       unset _arh_egg_short _arh_egg
+    fi
+    ;;
+  Linux*)
+    # s213 host-cc calls glue_emit_assign_rhs_elf_c_mega. The Linux body
+    # lives in assign.o (assign_thin.x). Current emit spells that body
+    # pipeline_glue_emit_assign_rhs_elf_c. A kept Dec 27 object still
+    # spells it glue_emit_assign_rhs_elf_c. Rename whichever spelling is
+    # present. Do not rename the host-cc twin. Skip when mega already
+    # exists, so a second relink does not look for the old name.
+    # PLATFORM: LINUX.
+    if [ "${XLANG_G05_PRODUCT_LINK:-}" = "1" ] \
+      && [ -n "${_G05_W213_ASSIGN_RHS:-}" ] \
+      && [ -s "${_G05_W213_ASSIGN_RHS}" ] \
+      && nm "${_G05_W213_ASSIGN_RHS}" 2>/dev/null \
+        | grep -qE ' U glue_emit_assign_rhs_elf_c_mega$' \
+      && [ -s build_asm/selfhost_pabi/assign.o ]; then
+      if nm build_asm/selfhost_pabi/assign.o 2>/dev/null \
+          | grep -qE ' [TW] glue_emit_assign_rhs_elf_c_mega$'; then
+        echo "g05_relink_env: s213 Linux assign_rhs already _mega" >&2
+      else
+        _arh_from=""
+        if nm build_asm/selfhost_pabi/assign.o 2>/dev/null \
+            | grep -qE ' [TW] pipeline_glue_emit_assign_rhs_elf_c$'; then
+          _arh_from=pipeline_glue_emit_assign_rhs_elf_c
+        elif nm build_asm/selfhost_pabi/assign.o 2>/dev/null \
+            | grep -qE ' [TW] glue_emit_assign_rhs_elf_c$'; then
+          _arh_from=glue_emit_assign_rhs_elf_c
+        fi
+        if [ -z "$_arh_from" ]; then
+          echo "g05_relink_env: ERROR s213 Linux assign.o has no assign_rhs body" >&2
+          exit 1
+        fi
+        if ! command -v objcopy >/dev/null 2>&1; then
+          echo "g05_relink_env: ERROR s213 Linux assign_rhs rename needs objcopy" >&2
+          exit 1
+        fi
+        objcopy --redefine-sym="${_arh_from}=glue_emit_assign_rhs_elf_c_mega" \
+          build_asm/selfhost_pabi/assign.o \
+          || { echo "g05_relink_env: s213 Linux assign_rhs rename failed" >&2; exit 1; }
+        echo "g05_relink_env: s213 Linux assign_rhs ${_arh_from} renamed to _mega" >&2
+        unset _arh_from
+      fi
     fi
     ;;
 esac
@@ -18075,14 +18257,26 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
     _libroot_bi=""
     if [ -x ./xlang_asm ]; then _libroot_bi=./xlang_asm
     elif [ -x ./xlang_asm.exe ]; then _libroot_bi=./xlang_asm.exe
+    elif [ -x ./xlang.exe ]; then _libroot_bi=./xlang.exe
+    elif [ -x ./xlang ]; then _libroot_bi=./xlang
     elif [ -n "$_win_bi" ]; then _libroot_bi="$_win_bi"
     fi
     if [ ! -s "$_libroot_o" ] \
       || [ src/runtime/rt_lib_root.x -nt "$_libroot_o" ] \
       || ! nm "$_libroot_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?driver_lib_roots_from_key$"; then
-      if [ -n "$_libroot_bi" ] && [ -f src/runtime/rt_lib_root.x ]; then
-        XLANG_PREFER_ASM_O=1 "$_libroot_bi" -backend asm -c -o "$_libroot_o" src/runtime/rt_lib_root.x >/dev/null 2>&1 || true
-      fi
+      # One compiler can reject this TU while another emits the key walk.
+      # A failed emit must not leave a 0-byte object that the next check
+      # treats as present. PLATFORM: WINDOWS.
+      rm -f "$_libroot_o"
+      for _libroot_try in "$_libroot_bi" ./xlang.exe ./xlang ./xlang_asm.exe ./xlang_asm ./xlang.real.exe; do
+        [ -n "$_libroot_try" ] && [ -x "$_libroot_try" ] || continue
+        [ -f src/runtime/rt_lib_root.x ] || break
+        XLANG_PREFER_ASM_O=1 "$_libroot_try" -backend asm -c -o "$_libroot_o" src/runtime/rt_lib_root.x >/dev/null 2>&1 || true
+        if [ -s "$_libroot_o" ] && nm "$_libroot_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?driver_lib_roots_from_key$"; then
+          break
+        fi
+        rm -f "$_libroot_o"
+      done
     fi
     if [ -s "$_libroot_o" ] && nm "$_libroot_o" 2>/dev/null | tr -d '\r' | grep -qE " T [_]?driver_lib_roots_from_key$"; then
       _PABI_WIN_DRIVER_LEAVES="$_libroot_o $_PABI_WIN_DRIVER_LEAVES"
@@ -18170,7 +18364,7 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
 esac
 
 # Win leaves BEFORE DRIVER_SEED so scan_at/emit first-win over no_c / hollow.
-G05_OBJS="$_PABI_TIP_PEEL $_CAP_TIP_FRONT $_PABI_M8_RELOC_STUBS $_PABI_WIN_DRIVER_LEAVES $_DRIVER_SEED_OBJS driver_x.o $_PIPELINE_LINK_O lsp_x.o lsp_diag_x.o lsp_io_x.o ${_G05_PREPROCESS_O:-preprocess_x.o} $_DRIVER_SUBCMD src/lsp/lsp_diag.o src/lsp/lsp_diag_pipeline_sizes_nostub.o src/lsp/lsp_diag_pipeline_ctx.o lsp_io_std_heap_x.o $_USER_ASM_LINK $_GLUE_SUFFIX $_AST_GEN2 $_PABI_ARCHIVE_LEAF $_PABI_WIN_HOLLOW_TAIL"
+G05_OBJS="$_G05_AST_TO_ELF_THIN $_PABI_TIP_PEEL $_CAP_TIP_FRONT $_PABI_M8_RELOC_STUBS $_PABI_WIN_DRIVER_LEAVES $_DRIVER_SEED_OBJS driver_x.o $_PIPELINE_LINK_O lsp_x.o lsp_diag_x.o lsp_io_x.o ${_G05_PREPROCESS_O:-preprocess_x.o} $_DRIVER_SUBCMD src/lsp/lsp_diag.o src/lsp/lsp_diag_pipeline_sizes_nostub.o src/lsp/lsp_diag_pipeline_ctx.o lsp_io_std_heap_x.o $_USER_ASM_LINK $_GLUE_SUFFIX $_AST_GEN2 $_PABI_ARCHIVE_LEAF $_PABI_WIN_HOLLOW_TAIL"
 
 # FixC12k8h: Cap tip Prefer L2 parse — force the in-band lexer into
 # G05_OBJS even when note743y.6.22 shim path skipped (_G05_LEXER_X_O empty

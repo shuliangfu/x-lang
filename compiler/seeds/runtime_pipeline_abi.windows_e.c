@@ -8268,7 +8268,16 @@ int32_t xlang_merge_direct_then_transitive_dep_paths(uint8_t * module, int32_t n
     }
     {
       uint8_t * pfound = pipe_load_ptr_slot(cpaths, found);
-      (void)(xlang_ptr_slot_set(out_paths, mi, pfound));
+      /* Repeated direct import keeps its slot; cleanup frees each path. */
+      if ((pfound != 0 && xlang_merge_deps_path_already_out(pfound, out_paths, mi) != 0)) {
+        uint8_t * pcopy = xlang_collect_strdup(pfound);
+        if ((pcopy == 0)) {
+          return 1;
+        }
+        (void)(xlang_ptr_slot_set(out_paths, mi, pcopy));
+      } else {
+        (void)(xlang_ptr_slot_set(out_paths, mi, pfound));
+      }
     }
     if ((found < 32)) {
       (void)(((used)[found] = 1));
@@ -8363,13 +8372,43 @@ int32_t xlang_merge_direct_then_transitive_deps(uint8_t * module, int32_t n_impo
       if ((clens !=0)) {
         (void)((lfound = xlang_size_slot_get(clens, found)));
       }
-      if ((out_src !=0)) {
-        (void)(xlang_ptr_slot_set(out_src, mi, sfound));
+      /* Repeated import keeps slot alignment, but cleanup frees every slot.
+       * Publish a separate source and path copy instead of aliasing the
+       * closure buffers. PLATFORM: SHARED. */
+      if ((pfound != 0 && xlang_merge_deps_path_already_out(pfound, out_paths, mi) != 0)) {
+        uint8_t * scopy = 0;
+        uint8_t * pcopy = 0;
+        if ((sfound != 0)) {
+          scopy = malloc((size_t)lfound + 1);
+          if ((scopy == 0)) {
+            return 1;
+          }
+          memcpy(scopy, sfound, (size_t)lfound);
+          scopy[lfound] = 0;
+        }
+        pcopy = xlang_collect_strdup(pfound);
+        if ((pcopy == 0)) {
+          free(scopy);
+          return 1;
+        }
+        if ((out_src != 0)) {
+          (void)(xlang_ptr_slot_set(out_src, mi, scopy));
+        } else {
+          free(scopy);
+        }
+        if ((out_lens != 0)) {
+          (void)(xlang_size_slot_set(out_lens, mi, lfound));
+        }
+        (void)(xlang_ptr_slot_set(out_paths, mi, pcopy));
+      } else {
+        if ((out_src !=0)) {
+          (void)(xlang_ptr_slot_set(out_src, mi, sfound));
+        }
+        if ((out_lens !=0)) {
+          (void)(xlang_size_slot_set(out_lens, mi, lfound));
+        }
+        (void)(xlang_ptr_slot_set(out_paths, mi, pfound));
       }
-      if ((out_lens !=0)) {
-        (void)(xlang_size_slot_set(out_lens, mi, lfound));
-      }
-      (void)(xlang_ptr_slot_set(out_paths, mi, pfound));
     }
     if ((found < 32)) {
       (void)(((used)[found] = 1));

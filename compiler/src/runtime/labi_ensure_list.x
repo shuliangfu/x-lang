@@ -9,8 +9,10 @@
 //   wave173 link_abi_ensure_from_catalog pure orch
 //     (catalog tables + pure byte joins + Cap residual resolve/access/cc/one_extra/stat).
 //   wave174 catalog thin ensure wraps pure (26× xlang_ensure_runtime_*_o)
-//     (peer *_o_path + ensure_from_catalog). Two leaves are exceptions and
-//     call scripts/ensure_host_cc_seed_o.sh try-runtime-os-prefer:
+//     (peer *_o_path + ensure_from_catalog). Catalog row 0 is not used:
+//     seeds/runtime_asm_io_stubs.from_x.c is gone, and the object is built
+//     from src/asm/runtime_asm_io_stubs.x. Two other leaves are exceptions
+//     and call scripts/ensure_host_cc_seed_o.sh try-runtime-os-prefer:
 //     thread glue (cold _c wrappers are gone) and queue contention
 //     (the catalog C seed does not define sync_queue_contention_smoke_c).
 //   wave169 xlang_ensure_runtime_panic_o pure orch
@@ -1730,26 +1732,177 @@ export function xlang_ensure_bootstrap_nostdlib_stubs_o(argv0: *u8): i32 {
 
 // wave174: 26 catalog thin ensure wraps pure (peer path + ensure_from_catalog).
 /**
- * Catalog thin ensure wrap: ensure `runtime_asm_io_stubs.o` via pure catalog orch.
- * @param argv0 *u8 — optional product host path for peer path resolve; may be null
- * @return i32 — 0 success / already present; -1 on resolve/source/cc/missing (diag written)
- * Pure thin wrap (wave174): Cap residual path peer `xlang_runtime_asm_io_stubs_o_path` then
- *   pure `link_abi_ensure_from_catalog(argv0, 0, product_path)` (LABI_ENS_ASM_IO_STUBS).
- * Zero business logic beyond path peer + catalog_idx — G.7 single authority is
- *   ensure_from_catalog (wave173) + path peers (wave160/161).
- * Why: hybrid still had always-mega C bodies for 26 catalog ensure thin wraps after
- *   ensure_from_catalog pure (wave173). Soft residual closed: hybrid ensure_* thin = pure.
- * Cap residual: only peer *_o_path (static PATH_MAX buffer / compiler_o_path_copy).
- * PLATFORM: SHARED thin orch — dual-end L2 prove IDENTICAL + product matrix.
- * Track-L: #[no_mangle] keeps surface short name for hybrid ld -r / cold twin.
+ * Ensure `runtime_asm_io_stubs.o` next to the product host.
+ * Keep an object only when it defines `runtime_asm_io_stubs_x_doc_anchor`.
+ * The C seed `seeds/runtime_asm_io_stubs.from_x.c` is gone. A missing or
+ * hollow object is replaced by spawning this product:
+ * argv0 -backend asm -c -L <repo> -o <compiler>/runtime_asm_io_stubs.o
+ * <compiler>/src/asm/runtime_asm_io_stubs.x.
+ * Catalog row 0 still names the deleted C seed and must not compile it.
+ * @param argv0 *u8 — product host path; required to spawn the compiler when
+ *   the object is missing. Null or empty fails that rebuild. An existing
+ *   object with the anchor returns 0 even when argv0 is null.
+ * @return i32 — 0 when the object defines the anchor; -1 on resolve,
+ *   missing source, spawn failure, or an object that still lacks the symbol
+ * Pure orch: peer io-stubs path + byte joins. Cap residual: resolve,
+ *   path_readable, has_defined_sym, unlink, xlang_spawn_sync, diags.
+ * PLATFORM: SHARED. The spawned compiler selects the host cfg of the .x.
+ * Track-L: #[no_mangle] keeps surface short name.
  */
 #[no_mangle]
 export function xlang_ensure_runtime_asm_io_stubs_o(argv0: *u8): i32 {
-  let p: *u8 = 0 as *u8;
+  // Keep the object only when the pure-asm anchor is defined. A file that
+  // merely exists can be a hollow leftover from a failed emit.
+  let existing: *u8 = 0 as *u8;
+  let have: *u8 = 0 as *u8;
   unsafe {
-    p = xlang_runtime_asm_io_stubs_o_path(argv0);
+    existing = xlang_runtime_asm_io_stubs_o_path(argv0);
+    have = asm_link_obj_skip_missing(existing);
   }
-  return link_abi_ensure_from_catalog(argv0, 0, p);
+  if (have != 0 as *u8) {
+    let has_anchor: i32 = 0;
+    unsafe {
+      has_anchor = xlang_link_obj_has_defined_sym(existing, "runtime_asm_io_stubs_x_doc_anchor");
+    }
+    if (has_anchor != 0) {
+      return 0;
+    }
+    unsafe {
+      unlink(existing);
+    }
+  }
+  // Resolve the compiler directory. The user-link hint stays the make target.
+  let comp: u8[512] = [];
+  let rc: i32 = 0;
+  unsafe {
+    rc = xlang_resolve_compiler_dir(argv0, &comp[0], 512);
+  }
+  if (rc != 0) {
+    unsafe {
+      link_diag_runtime_obj_resolve_fail("runtime_asm_io_stubs.o", "try: ./xbuild compiler-make runtime_asm_io_stubs.o");
+    }
+    return -1;
+  }
+  let dn: i32 = 0;
+  while (comp[dn] != 0) {
+    dn = dn + 1;
+  }
+  // out_o = comp + "/runtime_asm_io_stubs.o"
+  let leaf_o: *u8 = "runtime_asm_io_stubs.o";
+  let ln_o: i32 = 0;
+  while (leaf_o[ln_o] != 0) {
+    ln_o = ln_o + 1;
+  }
+  if (dn + 1 + ln_o >= 512) {
+    return -1;
+  }
+  let out_o: u8[512] = [];
+  let i: i32 = 0;
+  while (i < dn) {
+    out_o[i] = comp[i];
+    i = i + 1;
+  }
+  out_o[dn] = 47;
+  let k: i32 = 0;
+  while (k <= ln_o) {
+    out_o[dn + 1 + k] = leaf_o[k];
+    k = k + 1;
+  }
+  // Authority source is the .x. Do not fall back to the deleted C seed.
+  // PLATFORM: SHARED — absolute source path, product asm -c, no host cc.
+  let leaf_x: *u8 = "src/asm/runtime_asm_io_stubs.x";
+  let ln_x: i32 = 0;
+  while (leaf_x[ln_x] != 0) {
+    ln_x = ln_x + 1;
+  }
+  if (dn + 1 + ln_x >= 512) {
+    return -1;
+  }
+  let src_x: u8[512] = [];
+  i = 0;
+  while (i < dn) {
+    src_x[i] = comp[i];
+    i = i + 1;
+  }
+  src_x[dn] = 47;
+  k = 0;
+  while (k <= ln_x) {
+    src_x[dn + 1 + k] = leaf_x[k];
+    k = k + 1;
+  }
+  let readable: i32 = 0;
+  unsafe {
+    readable = link_abi_path_readable(&src_x[0]);
+  }
+  if (readable == 0) {
+    unsafe {
+      link_diag_runtime_source_missing("runtime_asm_io_stubs", &src_x[0]);
+    }
+    return -1;
+  }
+  // Spawn needs the product path. A null argv0 cannot exec this compiler.
+  if (argv0 == 0 as *u8) {
+    return -1;
+  }
+  if (argv0[0] == 0) {
+    return -1;
+  }
+  // Parent of ".../compiler" is the repo root passed to -L.
+  let slash: i32 = dn - 1;
+  while (slash > 0) {
+    if (comp[slash] == 47) {
+      break;
+    }
+    slash = slash - 1;
+  }
+  if (slash <= 0) {
+    return -1;
+  }
+  let lib: u8[256] = [];
+  let p: i32 = 0;
+  while (p < slash) {
+    lib[p] = comp[p];
+    p = p + 1;
+  }
+  lib[p] = 0;
+  let a_backend: *u8 = "-backend";
+  let a_asm: *u8 = "asm";
+  let a_cflag: *u8 = "-c";
+  let a_L: *u8 = "-L";
+  let a_o: *u8 = "-o";
+  let av: *u8[10];
+  av[0] = argv0;
+  av[1] = a_backend;
+  av[2] = a_asm;
+  av[3] = a_cflag;
+  av[4] = a_L;
+  av[5] = &lib[0];
+  av[6] = a_o;
+  av[7] = &out_o[0];
+  av[8] = &src_x[0];
+  av[9] = 0 as *u8;
+  let crc: i32 = 0;
+  unsafe {
+    crc = xlang_spawn_sync(argv0, &av[0]);
+  }
+  if (crc != 0) {
+    unsafe {
+      link_diag_runtime_obj_build_status("runtime_asm_io_stubs.o", crc);
+    }
+    return -1;
+  }
+  // The file can exist and still lack the anchor. Require the symbol.
+  let has_out: i32 = 0;
+  unsafe {
+    has_out = xlang_link_obj_has_defined_sym(&out_o[0], "runtime_asm_io_stubs_x_doc_anchor");
+  }
+  if (has_out == 0) {
+    unsafe {
+      link_diag_runtime_obj_missing("runtime_asm_io_stubs.o", &out_o[0]);
+    }
+    return -1;
+  }
+  return 0;
 }
 
 /**

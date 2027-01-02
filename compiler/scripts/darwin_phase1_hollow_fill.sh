@@ -1415,6 +1415,13 @@ if [ -f "$_pabi" ]; then
       ar -x "$(cd "$OLDPWD" && pwd)/$_pabi" || ar -x "$OLDPWD/$_pabi" || exit 1
       _thin=$(ls pabi_thin.* 2>/dev/null | head -1)
       _rest=$(ls pabi_rest.* 2>/dev/null | head -1)
+      # Current hybrid archives name the rest member pabi_thin_base.*,
+      # not pabi_rest.*. Without that member the flatten stops and
+      # glue_type_size_simple is never renamed to the demoted spelling
+      # the s460 twin calls. PLATFORM: MACOS|DARWIN.
+      if [ -z "$_rest" ]; then
+        _rest=$(ls pabi_thin_base.* 2>/dev/null | head -1)
+      fi
       if [ -n "$_thin" ] && [ -n "$_rest" ]; then
         if [ -n "${_oc:-}" ]; then
           while read -r _sym; do

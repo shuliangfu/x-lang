@@ -189,6 +189,17 @@ mkdir -p build_asm
 : >build_asm/g05_cc_fallback.log
 
 echo "g05_ensure_relink_prereqs: load env (shell, no make)"
+# g05_relink_env objcopy-rewrites parser_asm_thin_glue.o (weaken, globalize,
+# demote). That bumps the glue mtime before the P1–P20 freshness check, so a
+# newer skip_tl .inc is skipped and the product keeps the previous glue.
+# Stamp the pre-rewrite mtime and compare sources against the stamp.
+# PLATFORM: SHARED.
+mkdir -p build_asm
+if [ -f parser_asm_thin_glue.o ]; then
+  touch -r parser_asm_thin_glue.o build_asm/g05_thin_glue.mtime
+else
+  rm -f build_asm/g05_thin_glue.mtime
+fi
 # shellcheck disable=SC2046
 eval "$(bash scripts/g05_relink_env.sh)"
 
@@ -1654,6 +1665,29 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
         fi
       done
     fi
+    # Hybrid no_c can keep the slice markers while the lib-root and
+    # run_x_emit bodies are absent. Darwin host-cc twins then link
+    # driver_lib_root_default and rt_xe_diag as undefined. The sources
+    # are older than the object, so try-rt-prefer does not rebuild.
+    # Force one rebuild and refuse a no_c that still lacks either body.
+    # PLATFORM: SHARED — the same markers are written on Linux and Windows.
+    if [ -f src/runtime_driver_no_c.o ] \
+      && nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?labi_rt_lib_root_slice_marker$" \
+      && nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?labi_rt_run_x_emit_slice_marker$" \
+      && { ! nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?driver_lib_root_default$" \
+        || ! nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?rt_xe_diag$"; }; then
+      echo "g05_ensure: runtime_driver_no_c.o has slice markers but lacks lib_root/run_x_emit bodies; FORCE try-rt-prefer"
+      XLANG_HOST_CC_SEED_FORCE=1 XLANG_G05_PREFER_X_O="${XLANG_G05_PREFER_X_O:-1}" \
+        CC="$CC" CFLAGS="${CFLAGS:--Wall -Wextra -I. -Iinclude -Isrc}" \
+        RUNTIME_DRIVER_NO_C_CFLAGS="$RUNTIME_DRIVER_NO_C_CFLAGS" \
+        bash scripts/ensure_host_cc_seed_o.sh try-rt-prefer src/runtime_driver_no_c.o \
+        || { echo "g05_ensure: try-rt-prefer FORCE for lib_root/run_x_emit failed" >&2; exit 1; }
+      if ! nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?driver_lib_root_default$" \
+        || ! nm src/runtime_driver_no_c.o 2>/dev/null | grep -qE " T _?rt_xe_diag$"; then
+        echo "g05_ensure: runtime_driver_no_c.o still missing lib_root or run_x_emit body after FORCE" >&2
+        exit 1
+      fi
+    fi
     # w2060: driver_run_asm_backend must be the src/runtime/rt_run_asm_backend.x
     # body (fills the driver_asm work slots → entry exports keep the module
     # prefix). A stale or cold-seed leaf stops ensure here. PLATFORM: SHARED.
@@ -1754,6 +1788,16 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
     if ! nm src/asm/backend_call_dispatch.o 2>/dev/null \
       | grep -q "T _*backend_call_dispatch_x_w1524_anchor\$"; then
       echo "g05_ensure: ERROR src/asm/backend_call_dispatch.o lacks the w1524 anchor (full .x build failed; no C fallback)" >&2
+      exit 1
+    fi
+    # Current Darwin emit exports the short glue_* names. The prefixed
+    # spellings the host-cc twins call are aliases assembled at relink.
+    # An object with neither spelling cannot satisfy that alias.
+    # PLATFORM: MACOS|DARWIN.
+    if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
+      && ! nm src/asm/backend_call_dispatch.o 2>/dev/null \
+        | grep -qE "T _?glue_aapcs64_arg_is_byref_c\$|T _backend_call_dispatch_glue_aapcs64_arg_is_byref_c\$"; then
+      echo "g05_ensure: ERROR src/asm/backend_call_dispatch.o lacks glue_aapcs64_arg_is_byref_c" >&2
       exit 1
     fi
     # w1525 (5.9): simd_loop.o / simd_enc.o / runtime_io_abi.o are the full
@@ -2491,81 +2535,81 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # Class AD P20b: foundation .x zeros body
   _pthin_p20b_x=src/asm/pthin_foundation.x
   if [ -f "$_pthin" ]; then
-    if [ ! -f parser_asm_thin_glue.o ] || [ "$_pthin" -nt parser_asm_thin_glue.o ] \
-      || { [ -f "$_pthin_p1_seed" ] && [ "$_pthin_p1_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p1b_x" ] && [ "$_pthin_p1b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p2_seed" ] && [ "$_pthin_p2_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p2b_x" ] && [ "$_pthin_p2b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p3_seed" ] && [ "$_pthin_p3_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p3b_x" ] && [ "$_pthin_p3b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4p_seed" ] && [ "$_pthin_p4p_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4p_tramp_x" ] && [ "$_pthin_p4p_tramp_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4pb_x" ] && [ "$_pthin_p4pb_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4u_seed" ] && [ "$_pthin_p4u_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4ub_x" ] && [ "$_pthin_p4ub_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4u_set_x" ] && [ "$_pthin_p4u_set_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4u_tramp_x" ] && [ "$_pthin_p4u_tramp_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4b_seed" ] && [ "$_pthin_p4b_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4bb_x" ] && [ "$_pthin_p4bb_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4b_set_x" ] && [ "$_pthin_p4b_set_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4b_tramp_x" ] && [ "$_pthin_p4b_tramp_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4as_seed" ] && [ "$_pthin_p4as_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4as_x" ] && [ "$_pthin_p4as_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4as_set_x" ] && [ "$_pthin_p4as_set_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4as_tramp_x" ] && [ "$_pthin_p4as_tramp_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4t_seed" ] && [ "$_pthin_p4t_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4tb_x" ] && [ "$_pthin_p4tb_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p4t_tramp_x" ] && [ "$_pthin_p4t_tramp_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p5_seed" ] && [ "$_pthin_p5_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p5b_x" ] && [ "$_pthin_p5b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p6_seed" ] && [ "$_pthin_p6_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p6b_x" ] && [ "$_pthin_p6b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p7_seed" ] && [ "$_pthin_p7_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p7b_x" ] && [ "$_pthin_p7b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p8_seed" ] && [ "$_pthin_p8_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p9_seed" ] && [ "$_pthin_p9_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p9a_x" ] && [ "$_pthin_p9a_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p9a_bridge" ] && [ "$_pthin_p9a_bridge" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p9a_bridge_x" ] && [ "$_pthin_p9a_bridge_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p9b_x" ] && [ "$_pthin_p9b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p10_seed" ] && [ "$_pthin_p10_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p10b_x" ] && [ "$_pthin_p10b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p11_seed" ] && [ "$_pthin_p11_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p11b_x" ] && [ "$_pthin_p11b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p12_seed" ] && [ "$_pthin_p12_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc ] && [ ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p12b_x" ] && [ "$_pthin_p12b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p13_seed" ] && [ "$_pthin_p13_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p13b_x" ] && [ "$_pthin_p13b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p14_seed" ] && [ "$_pthin_p14_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p14b_x" ] && [ "$_pthin_p14b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p15_seed" ] && [ "$_pthin_p15_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p15b_x" ] && [ "$_pthin_p15b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p16_seed" ] && [ "$_pthin_p16_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p17_seed" ] && [ "$_pthin_p17_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p17b_x" ] && [ "$_pthin_p17b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p18_seed" ] && [ "$_pthin_p18_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p18b_x" ] && [ "$_pthin_p18b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p19_seed" ] && [ "$_pthin_p19_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p19b_x" ] && [ "$_pthin_p19b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p20_seed" ] && [ "$_pthin_p20_seed" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f "$_pthin_p20b_x" ] && [ "$_pthin_p20b_x" -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_glue_tail_slice.inc ] && [ seeds/parser_asm/parser_asm_glue_tail_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_library_wrap_slice.inc ] && [ seeds/parser_asm/parser_asm_library_wrap_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_body_tl_slice.inc ] && [ seeds/parser_asm/parser_asm_body_tl_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_imports_slice.inc ] && [ seeds/parser_asm/parser_asm_imports_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc ] && [ ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_helpers_slice.inc ] && [ seeds/parser_asm/parser_asm_helpers_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_lex_skip_slice.inc ] && [ seeds/parser_asm/parser_asm_lex_skip_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_foundation_slice.inc ] && [ seeds/parser_asm/parser_asm_foundation_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_primary_slice.inc ] && [ seeds/parser_asm/parser_asm_primary_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_finish_struct_lit_slice.inc ] && [ seeds/parser_asm/parser_asm_finish_struct_lit_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_diag_pipeline_slice.inc ] && [ seeds/parser_asm/parser_asm_diag_pipeline_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_diag_late_slice.inc ] && [ seeds/parser_asm/parser_asm_diag_late_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_try_skip_allow_slice.inc ] && [ seeds/parser_asm/parser_asm_try_skip_allow_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_skip_if_slice.inc ] && [ seeds/parser_asm/parser_asm_skip_if_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -f seeds/parser_asm/parser_asm_match_subject_slice.inc ] && [ seeds/parser_asm/parser_asm_match_subject_slice.inc -nt parser_asm_thin_glue.o ]; } \
-      || { [ -n "$(find seeds/parser_asm/ -name '*.inc' -newer parser_asm_thin_glue.o -print -quit 2>/dev/null)" ]; }; then
+    if [ ! -f parser_asm_thin_glue.o ] || [ ! -f build_asm/g05_thin_glue.mtime ] || [ "$_pthin" -nt build_asm/g05_thin_glue.mtime ] \
+      || { [ -f "$_pthin_p1_seed" ] && [ "$_pthin_p1_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p1b_x" ] && [ "$_pthin_p1b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p2_seed" ] && [ "$_pthin_p2_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p2b_x" ] && [ "$_pthin_p2b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p3_seed" ] && [ "$_pthin_p3_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p3b_x" ] && [ "$_pthin_p3b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4p_seed" ] && [ "$_pthin_p4p_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4p_tramp_x" ] && [ "$_pthin_p4p_tramp_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4pb_x" ] && [ "$_pthin_p4pb_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4u_seed" ] && [ "$_pthin_p4u_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4ub_x" ] && [ "$_pthin_p4ub_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4u_set_x" ] && [ "$_pthin_p4u_set_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4u_tramp_x" ] && [ "$_pthin_p4u_tramp_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4b_seed" ] && [ "$_pthin_p4b_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4bb_x" ] && [ "$_pthin_p4bb_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4b_set_x" ] && [ "$_pthin_p4b_set_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4b_tramp_x" ] && [ "$_pthin_p4b_tramp_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4as_seed" ] && [ "$_pthin_p4as_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4as_x" ] && [ "$_pthin_p4as_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4as_set_x" ] && [ "$_pthin_p4as_set_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4as_tramp_x" ] && [ "$_pthin_p4as_tramp_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4t_seed" ] && [ "$_pthin_p4t_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4tb_x" ] && [ "$_pthin_p4tb_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p4t_tramp_x" ] && [ "$_pthin_p4t_tramp_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p5_seed" ] && [ "$_pthin_p5_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p5b_x" ] && [ "$_pthin_p5b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p6_seed" ] && [ "$_pthin_p6_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p6b_x" ] && [ "$_pthin_p6b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p7_seed" ] && [ "$_pthin_p7_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p7b_x" ] && [ "$_pthin_p7b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p8_seed" ] && [ "$_pthin_p8_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p9_seed" ] && [ "$_pthin_p9_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p9a_x" ] && [ "$_pthin_p9a_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p9a_bridge" ] && [ "$_pthin_p9a_bridge" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p9a_bridge_x" ] && [ "$_pthin_p9a_bridge_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p9b_x" ] && [ "$_pthin_p9b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p10_seed" ] && [ "$_pthin_p10_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p10b_x" ] && [ "$_pthin_p10b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p11_seed" ] && [ "$_pthin_p11_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p11b_x" ] && [ "$_pthin_p11b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p12_seed" ] && [ "$_pthin_p12_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc ] && [ ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p12b_x" ] && [ "$_pthin_p12b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p13_seed" ] && [ "$_pthin_p13_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p13b_x" ] && [ "$_pthin_p13b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p14_seed" ] && [ "$_pthin_p14_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p14b_x" ] && [ "$_pthin_p14b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p15_seed" ] && [ "$_pthin_p15_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p15b_x" ] && [ "$_pthin_p15b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p16_seed" ] && [ "$_pthin_p16_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p17_seed" ] && [ "$_pthin_p17_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p17b_x" ] && [ "$_pthin_p17b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p18_seed" ] && [ "$_pthin_p18_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p18b_x" ] && [ "$_pthin_p18b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p19_seed" ] && [ "$_pthin_p19_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p19b_x" ] && [ "$_pthin_p19b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p20_seed" ] && [ "$_pthin_p20_seed" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f "$_pthin_p20b_x" ] && [ "$_pthin_p20b_x" -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_glue_tail_slice.inc ] && [ seeds/parser_asm/parser_asm_glue_tail_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_library_wrap_slice.inc ] && [ seeds/parser_asm/parser_asm_library_wrap_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_body_tl_slice.inc ] && [ seeds/parser_asm/parser_asm_body_tl_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_imports_slice.inc ] && [ seeds/parser_asm/parser_asm_imports_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc ] && [ ../analysis/archive/parser_asm/parser_asm_skip_tl_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_helpers_slice.inc ] && [ seeds/parser_asm/parser_asm_helpers_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_lex_skip_slice.inc ] && [ seeds/parser_asm/parser_asm_lex_skip_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_foundation_slice.inc ] && [ seeds/parser_asm/parser_asm_foundation_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_primary_slice.inc ] && [ seeds/parser_asm/parser_asm_primary_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_finish_struct_lit_slice.inc ] && [ seeds/parser_asm/parser_asm_finish_struct_lit_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_diag_pipeline_slice.inc ] && [ seeds/parser_asm/parser_asm_diag_pipeline_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_diag_late_slice.inc ] && [ seeds/parser_asm/parser_asm_diag_late_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_try_skip_allow_slice.inc ] && [ seeds/parser_asm/parser_asm_try_skip_allow_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_skip_if_slice.inc ] && [ seeds/parser_asm/parser_asm_skip_if_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -f seeds/parser_asm/parser_asm_match_subject_slice.inc ] && [ seeds/parser_asm/parser_asm_match_subject_slice.inc -nt build_asm/g05_thin_glue.mtime ]; } \
+      || { [ -n "$(find seeds/parser_asm/ -name '*.inc' -newer build_asm/g05_thin_glue.mtime -print -quit 2>/dev/null)" ]; }; then
       # PLATFORM: SHARED — monothin #includes the .inc files above; hybrid pthin_*
       # .c mtimes alone miss glue_tail/library_wrap edits (Ubuntu UNDEF after M2 re-pin).
       _pthin_done=0

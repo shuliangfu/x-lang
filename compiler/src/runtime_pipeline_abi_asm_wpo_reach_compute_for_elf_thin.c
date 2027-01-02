@@ -19,10 +19,8 @@
 #include <stdint.h>
 
 /* typool Lxml labels from first-wins asm_wpo_thin.o (reach_clear relocs).
- * Darwin Dec 25 object: COMMON start labels, cookie 6bd41d3b.
- * c22abbc6 is g_aw_valid (pgo_is_hot and the valid=1 store).
- * 87e06f04 is g_aw_pgo_emit_n, not valid. root_id has no Lxml;
- * aw_hostcc_root_id is defined by the reach_clear twin.
+ * Darwin product object: COMMON start labels, cookie edf5c0f6.
+ * c32abd59 is g_aw_valid. eeba97b0 is g_aw_root_id.
  * Linux keeps its own #else map.
  * Windows tip cookie 6532c5be emits the array commons only. The scalar
  * lets are not symbols, so this twin defines them. Nov 5 edf5c0f6
@@ -30,17 +28,17 @@
  * label shape is per-OS typool.
  */
 #if defined(__APPLE__)
-extern int64_t Lxml_47de03266bd41d3b; /* g_aw_nmods */
-extern int64_t Lxml_5f00fba96bd41d3b; /* g_aw_nfuncs */
-extern int64_t Lxml_c22abbc66bd41d3b; /* g_aw_valid */
-extern uint8_t Lxml_97c78f2f6bd41d3b[]; /* g_aw_reachable, 4096 start */
-extern int64_t aw_hostcc_root_id;
+extern int64_t Lxml_47de0326edf5c0f6; /* g_aw_nmods */
+extern int64_t Lxml_5f00fba9edf5c0f6; /* g_aw_nfuncs */
+extern int64_t Lxml_c32abd59edf5c0f6; /* g_aw_valid */
+extern uint8_t Lxml_97c78f2fedf5c0f6[]; /* g_aw_reachable, 4096 start */
+extern int64_t Lxml_eeba97b0edf5c0f6; /* g_aw_root_id */
 
-#define g_aw_nmods (Lxml_47de03266bd41d3b)
-#define g_aw_nfuncs (Lxml_5f00fba96bd41d3b)
-#define g_aw_valid_slot (Lxml_c22abbc66bd41d3b)
-#define g_aw_reachable (Lxml_97c78f2f6bd41d3b)
-#define g_aw_root_id (aw_hostcc_root_id)
+#define g_aw_nmods (Lxml_47de0326edf5c0f6)
+#define g_aw_nfuncs (Lxml_5f00fba9edf5c0f6)
+#define g_aw_valid_slot (Lxml_c32abd59edf5c0f6)
+#define g_aw_reachable (Lxml_97c78f2fedf5c0f6)
+#define g_aw_root_id (Lxml_eeba97b0edf5c0f6)
 #elif defined(_WIN32)
 /* The live asm_wpo_thin.o (cookie 6532c5be) has array commons and no
  * scalar Lxml for nmods, nfuncs, valid, or root_id. Externs to the

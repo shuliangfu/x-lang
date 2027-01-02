@@ -17,10 +17,18 @@ uint8_t *driver_parsed_work_p_get(int32_t i);
 int32_t driver_parsed_work_i_get(int32_t i);
 void driver_parsed_work_i_set(int32_t i, int32_t v);
 size_t driver_parsed_work_z_get(int32_t i);
+/*
+ * PLATFORM: MACOS|DARWIN — the linked callee is the product body, which
+ * reads each stack argument from its own 8-byte slot. Darwin gcc packs
+ * use_lto and ndef as two int32s in one slot and then places defs 8 bytes
+ * early. Declaring those two stack values int64_t makes this caller store
+ * them in the slots the product callee reads. nlib and argc stay int32_t
+ * because they are register arguments.
+ */
 int32_t driver_parsed_try_c_after_pp(uint8_t *path, uint8_t *src, size_t src_len,
                                     uint8_t *lib, int32_t nlib, uint8_t *outp,
                                     int32_t argc, uint8_t *argv, uint8_t *opt,
-                                    int32_t use_lto, int32_t ndef, uint8_t *defs);
+                                    int64_t use_lto, int64_t ndef, uint8_t *defs);
 
 static int32_t pp_path(void) { return 0; }
 static int32_t pp_src(void) { return 1; }
@@ -64,7 +72,7 @@ int32_t rt_cp_step_try_c(void) {
   ndef = driver_parsed_work_i_get(pi_ndef());
   defs = driver_parsed_work_p_get(pp_defs());
   rc = driver_parsed_try_c_after_pp(path, src, src_len, lib, nlib, outp, argc,
-                                   argv, opt, use_lto, ndef, defs);
+                                   argv, opt, (int64_t)use_lto, (int64_t)ndef, defs);
   if (rc == (0 - 2)) {
     return 0;
   }

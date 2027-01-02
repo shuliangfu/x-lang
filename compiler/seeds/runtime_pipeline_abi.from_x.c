@@ -3438,9 +3438,41 @@ int xlang_merge_direct_then_transitive_deps_impl(void *module, int32_t n_imports
             pipeline_diag_merge_dep_missing(path_c);
             return 1;
         }
-        out_src[mi] = cls[found];
-        out_lens[mi] = clens[found];
-        out_paths[mi] = cpaths[found];
+        /* Import slots stay aligned with dep slots, but a repeated import
+         * must not publish the same owned source and path pointer twice.
+         * Cleanup frees every slot, and the second free of an aliased
+         * buffer aborts. PLATFORM: SHARED. */
+        if (cpaths[found] && xlang_merge_deps_path_already_out(cpaths[found], out_paths, mi)) {
+            size_t ncopy = clens ? clens[found] : 0;
+            char *scopy = NULL;
+            char *pcopy = NULL;
+            if (cls && cls[found]) {
+                scopy = (char *)malloc(ncopy + 1);
+                if (!scopy) {
+                    return 1;
+                }
+                memcpy(scopy, cls[found], ncopy);
+                scopy[ncopy] = 0;
+            }
+            pcopy = xlang_collect_strdup(cpaths[found]);
+            if (!pcopy) {
+                free(scopy);
+                return 1;
+            }
+            if (out_src) {
+                out_src[mi] = scopy;
+            } else {
+                free(scopy);
+            }
+            if (out_lens) {
+                out_lens[mi] = ncopy;
+            }
+            out_paths[mi] = pcopy;
+        } else {
+            out_src[mi] = cls[found];
+            out_lens[mi] = clens[found];
+            out_paths[mi] = cpaths[found];
+        }
         used[found] = 1;
         mi++;
     }
@@ -3521,7 +3553,17 @@ int xlang_merge_direct_then_transitive_dep_paths_impl(void *module, int32_t n_im
             pipeline_diag_merge_dep_missing(path_c);
             return 1;
         }
-        out_paths[mi] = cpaths[found];
+        /* A repeated direct import keeps its own slot, so the path pointer
+         * in that slot must be a separate allocation. Cleanup frees each
+         * path slot. PLATFORM: SHARED. */
+        if (cpaths[found] && xlang_merge_deps_path_already_out(cpaths[found], out_paths, mi)) {
+            out_paths[mi] = xlang_collect_strdup(cpaths[found]);
+            if (!out_paths[mi]) {
+                return 1;
+            }
+        } else {
+            out_paths[mi] = cpaths[found];
+        }
         if (found >= 0 && found < XLANG_DRIVER_DEP_SLOT_MAX)
             used[found] = 1;
         mi++;
@@ -35663,7 +35705,8 @@ int32_t pipeline_codegen_emit_expr_try_propagate_c(void *arena, void *out, int32
  *     frame_size@0 next_offset@4 num_locals@8 label_counter@12 module_ref@16
  *     break_len@1240 continue_len@1372 loop_label_depth@1376 dep_pipe@1384
  *     tail_join_label@1392 tail_join_label_len@1520 (sizeof 1528 w/ trailing pad)
- *   Elf e_machine@17432600 (0x10a0018) reloc_type_r_pc32@17432604 — product egg
+ *   Elf e_machine@17432600 (0x10a0018) reloc_type_r_pc32@17432604 — Linux egg
+ *   Darwin and Windows tip getters already return 43581464 (0x2990018).
  *   DepCtx.target_arch via pipeline_dep_ctx_target_arch pure/seed face
  *   TypeKind f32=14 f64=15 (GLUE_TYPE_KIND_*_ORD)
  *
@@ -35688,16 +35731,24 @@ int32_t pipeline_codegen_emit_expr_try_propagate_c(void *arena, void *out, int32
 
 /*
  * LP64 — e_machine / reloc_type immediates written by this mega.
+ * The writer reads pipe_elf_off_e_machine. A store at a different offset
+ * leaves that field 0, and the Mach-O writer then stamps CPU_TYPE_X86_64
+ * on arm64 text.
  * PLATFORM: LINUX — product egg is 0x10a0018 / 0x10a001c
  * (17432600 / 17432604). Tip elf_ctx_thin still lists 43581464
  * (0x2990018); that weak loses to the egg. Writing 0x2990018 from a
- * freshly host-cc'd Linux mega zeroes e_machine (EM:0).
- * PLATFORM: WINDOWS — the live PE mega (pabi 1662096) adds 0x2990018.
+ * freshly host-cc'd Linux mega zeroes e_machine (EM:0). g05 patches the
+ * Linux egg copy to the 64k layout.
+ * PLATFORM: MACOS|DARWIN — tip pipe_elf_off_e_machine returns 0x2990018.
+ * The Darwin link keeps src/runtime_pipeline_abi.o, and the 0x10a patch
+ * previously ran only on pabi_weak.o. A seed rebuild that writes 0x10a0018
+ * therefore leaves e_machine 0. Store the getter offset.
+ * PLATFORM: WINDOWS — the live PE mega adds 0x2990018.
  * coff.x stores e_machine at 0x2790018 and accepts code_len>0 when that
  * field is not 62. Writing the Linux 0x10a0018 into the PE ctx hits a
  * different slot. Keep the live PE immediate.
  */
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__APPLE__)
 enum {
   W290_ELF_E_MACHINE_OFF = 43581464,
   W290_ELF_RELOC_R_PC32_OFF = 43581468

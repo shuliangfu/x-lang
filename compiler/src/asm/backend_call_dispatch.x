@@ -119,6 +119,11 @@ export extern "C" function xlang_host_is_apple_aarch64(): i32;
 export extern "C" function glue_arm64_stack_arg_align_pos(stack_pos: i32, nbytes: i32, apple: i32): i32;
 export extern "C" function glue_arm64_stack_arg_advance_pos(stack_pos: i32, nbytes: i32, apple: i32): i32;
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_call_stk_extra_align(pos: i32, nbytes: i32, ta: i32): i32 {
   if (ta == 1) {
     let apple: i32 = 0;
@@ -130,6 +135,11 @@ function glue_call_stk_extra_align(pos: i32, nbytes: i32, ta: i32): i32 {
   return pos;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_call_stk_extra_advance(pos: i32, nbytes: i32, ta: i32): i32 {
   if (ta == 1) {
     let apple: i32 = 0;
@@ -945,6 +955,11 @@ export function glue_sysv_arg_gp_units_from_size_c(sz: i32): i32 {
 }
 
 /** SysV MEMORY by-value: aggregate size >16 (not a pointer in a GP). */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_sysv_arg_is_memory_by_value_c(sz: i32): i32 {
   // w1521: Windows x86_64 passes >16B by reference (not a stack MEMORY copy).
   if (sz > 16) {
@@ -955,6 +970,11 @@ function glue_sysv_arg_is_memory_by_value_c(sz: i32): i32 {
 }
 
 /** Stack words for one SysV arg: MEMORY → ceil(sz/8); integer stack excess → units. */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_sysv_arg_stack_words_c(sz: i32, gp_units: i32): i32 {
   if (sz > 16) {
     // w1521: Win64 by-reference → one pointer word.
@@ -1031,12 +1051,22 @@ let w1545_pend_off: i32[1] = [];
 let w1545_pend_used: i32[1] = [];
 
 /** @return 1 when expr_ref owns the pending hidden return pointer. */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1545_pend_is(expr_ref: i32): i32 {
   if (expr_ref > 0 && w1545_pend_expr[0] == expr_ref) { return 1; }
   return 0;
 }
 
 /** lea rcx,[rbp-off] for the pending call (48 8D 8D disp32). @return 0 ok / not pending; -1 fail. */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1545_pend_rcx_emit(elf_ctx: *u8, expr_ref: i32): i32 {
   let b: u8[8] = [];
   let d: i32 = 0;
@@ -1251,6 +1281,11 @@ function w1545_win_extern_slice_ret_sz(arena: *u8, expr_ref: i32, ty: i32): i32 
  * the value in rax:rdx already. X-to-X slice returns do not enter here.
  * @return 1 emitted; 0 not this shape; -1 fail. PLATFORM: WINDOWS x86_64.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1545_win_mid_ret_call(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, is_m: i32): i32 {
   let ty: i32 = 0;
   let sz: i32 = 0;
@@ -1446,6 +1481,11 @@ export function glue_sysv_arg_byte_size_c(arena: *u8, ctx: *u8, pty: i32, arg_re
  * outer let sret in x8 must survive inner materialize (≡ store_memory_by_value).
  * G.7: one materialize for import METHOD is_mem=2. @return 0 ok; -1 fail.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_emit_arm64_host_mem_arg_addr_to_rax_c(
     arena: *u8, elf_ctx: *u8, ctx: *u8, arg_ref: i32, sz: i32, ta: i32): i32 {
   // LANG-007: pure-asm typeck keeps allow_legacy_extern off, so the
@@ -1541,6 +1581,11 @@ function glue_emit_arm64_host_mem_arg_addr_to_rax_c(
  * @return i32 — nregs 1..4 if HFA, else 0. Does not allocate.
  * PLATFORM: MACOS|ARM64 AAPCS64.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_aapcs64_hfa_nregs_c(arena: *u8, ctx: *u8, ty: i32): i32 {
   // Tip Win monofile XT001: avoid `let m: *u8` (caller check_block). PLATFORM: SHARED.
   let m: usize = 0;
@@ -1602,6 +1647,11 @@ function glue_aapcs64_hfa_nregs_c(arena: *u8, ctx: *u8, ty: i32): i32 {
  * Call only from ta==1 branches; SysV must not call this.
  * @return 1 byref, 0 otherwise. PLATFORM: MACOS|ARM64 AAPCS64.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_aapcs64_arg_is_byref_c(arena: *u8, ctx: *u8, ty: i32, sz: i32): i32 {
   if (sz <= 16) { return 0; }
   if (glue_aapcs64_hfa_nregs_c(arena, ctx, ty) != 0) { return 0; }
@@ -1641,6 +1691,11 @@ export function glue_aapcs64_call_mem_temp_bytes_c(arena: *u8, call: i32, nargs:
   return tot;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_win_mem_byref_sz(sz: i32): i32 {
   if (sz <= 16) { return 0; }
   unsafe {
@@ -1802,6 +1857,11 @@ export function w1521_win_call_mem_temp_bytes_c(arena: *u8, call: i32, nargs: i3
  * were forced to sub $0x248 largely by the 32B-per-arg cursor.
  * @return i32 — spill offset (low half), or -1
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_sysv_spill_rax_rdx_to_frame_c(elf: *u8, ctx: *u8, ta: i32, gp_units: i32): i32 {
   // LANG-007: pure-asm typeck keeps allow_legacy_extern off, so the
   // body-less extern calls in this function sit in one unsafe block.
@@ -1850,6 +1910,11 @@ function glue_sysv_spill_rax_rdx_to_frame_c(elf: *u8, ctx: *u8, ta: i32, gp_unit
  * PLATFORM: LINUX+MACOS x86_64 SysV (high@spill-8).
  * When gp==0 and dual-GP, load high half first then low (avoid overwriting low in rax).
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_sysv_load_spill_to_arg_regs_elf_c(elf: *u8, ta: i32, spill_off: i32, gp: i32, gp_units: i32): i32 {
   // LANG-007: pure-asm typeck keeps allow_legacy_extern off, so the
   // body-less extern calls in this function sit in one unsafe block.
@@ -2077,6 +2142,11 @@ export function glue_spill_struct16_call_arg_to_lea_elf_c(arena: *u8, elf: *u8, 
  * PLATFORM: LINUX+MACOS x86_64 SysV. Windows 9–16 byte named structs are
  * one pointer (gp_units 1) and do not take the two-push arm.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_sysv_push_int_stack_arg_elf_c(elf: *u8, ta: i32, gp_units: i32): i32 {
   let op: u8[1] = [];
   let rc: i32 = 0;
@@ -3697,6 +3767,11 @@ export function glue_asm_enc_call_redirected(elf_ctx: *u8, name: *u8, name_len: 
  *   failed. On -1 the flag has already been cleared if it was set.
  * PLATFORM: LINUX+WINDOWS x86_64. MACOS|ARM64 returns -2 without emitting.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1546_park_call_sret_arg0(elf_ctx: *u8, ctx: *u8, ta: i32): i32 {
   if (ta != 0) { return 0 - 2; }
   if (elf_ctx == 0 as *u8) { return 0 - 1; }
@@ -3724,6 +3799,11 @@ function w1546_park_call_sret_arg0(elf_ctx: *u8, ctx: *u8, ta: i32): i32 {
  *   when the load or the move into arg0 failed
  * PLATFORM: LINUX+WINDOWS x86_64.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1546_reload_call_sret_arg0(elf_ctx: *u8, park: i32, ta: i32): i32 {
   if (park < 0) { return 0; }
   if (elf_ctx == 0 as *u8) { return 0 - 1; }
@@ -4683,6 +4763,11 @@ export function pipeline_asm_emit_method_call_elf_c(arena: *u8, elf_ctx: *u8, ex
 // from -0x4048; try_emit status stored at -0x1f8, compared from -0x4af8).
 // Compute and guard those values in a small-frame helper so store and compare
 // share a slot. Return -1 fail, 1 early-emitted, 0 continue.
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_emit_method_early(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
   if (elf_ctx == 0) { return 0 - 1; }
@@ -4720,6 +4805,9 @@ function w1521_emit_method_early(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *
 // leftover stack garbage. Compute those scalars in small-frame helpers;
 // typool of `if (helper() != 0)` uses %eax, and each helper stores and
 // passes the same slot.
+// Bare ABI name. Linux host-cc emit_method_body calls this spelling.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_base_ref(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4738,6 +4826,11 @@ function w1521_method_base_nz(arena: *u8, expr_ref: i32): i32 {
   return 0;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_base_gt0(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4818,6 +4911,9 @@ function w1521_glue_emit_one_call_arg_method_base(arena: *u8, elf_ctx: *u8, expr
 // runs and typool still returns 0. Predicate helpers so typool of
 // `if (helper() != 0)` uses %eax. Do not keep `let n = helper(); if (n > 0)`
 // in a large typool frame.
+// Bare ABI name. Linux host-cc emit_method_body calls this spelling.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_dep_is_dyn(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4836,6 +4932,9 @@ function w1521_method_rfn_lt0(arena: *u8, expr_ref: i32): i32 {
   return 0;
 }
 
+// Bare ABI name. Linux host-cc emit_method_body calls this spelling.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_rfn(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4844,6 +4943,11 @@ function w1521_method_rfn(arena: *u8, expr_ref: i32): i32 {
   return 0 - 1;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_mod_ref_nz(ctx: *u8): i32 {
   if (ctx == (0 as *u8)) { return 0; }
   unsafe {
@@ -4854,6 +4958,11 @@ function w1521_method_mod_ref_nz(ctx: *u8): i32 {
   return 0;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_mod_ref(ctx: *u8): *u8 {
   if (ctx == (0 as *u8)) { return 0 as *u8; }
   unsafe {
@@ -4863,6 +4972,11 @@ function w1521_method_mod_ref(ctx: *u8): *u8 {
   return 0 as *u8;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_base_kind_is_var(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4873,6 +4987,11 @@ function w1521_method_base_kind_is_var(arena: *u8, expr_ref: i32): i32 {
   return 0;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_base_len_in_255(arena: *u8, expr_ref: i32): i32 {
   unsafe {
 
@@ -4886,6 +5005,11 @@ function w1521_method_base_len_in_255(arena: *u8, expr_ref: i32): i32 {
   return 0;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_method_import_bind_eq(arena: *u8, expr_ref: i32, mod_ref: *u8, j: i32): i32 {
   if (mod_ref == (0 as *u8)) { return 0; }
   unsafe {
@@ -4906,6 +5030,11 @@ function w1521_method_import_bind_eq(arena: *u8, expr_ref: i32, mod_ref: *u8, j:
 // is_none_i32 entered this arm with r8=246 into emit_lvalue. Keep this
 // helper's frame small: same-slot scalars, return -1 / 1 emitted / 0
 // fall through (including stack-arg Cap, which must keep UFCS).
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_try_emit_method_field_fn(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   unsafe {
 
@@ -5495,6 +5624,11 @@ function w1521_emit_import_method_matched(arena: *u8, elf_ctx: *u8, expr_ref: i3
  * @return i32 — 1 emitted, 0 no match, -1 fail
  * PLATFORM: SHARED scan. The Darwin twin is the linked body.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_try_emit_import_method(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
   if (elf_ctx == 0) { return 0 - 1; }
@@ -5629,6 +5763,11 @@ function w1521_emit_method_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u
   return w1521_emit_method_body_tail(arena, elf_ctx, expr_ref, ctx, ta);
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_emit_method_body_tail(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32): i32 {
   if (arena == 0 as *u8) { return 0 - 1; }
   if (elf_ctx == 0) { return 0 - 1; }
@@ -7958,6 +8097,11 @@ export function pipeline_asm_emit_call_elf_c(arena: *u8, elf_ctx: *u8, expr_ref:
 }
 
 /** Dispatch to the CALL (is_m 0) or METHOD_CALL (is_m 1) body. */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_body(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, is_m: i32): i32 {
   if (is_m != 0) {
     return w1521_emit_method_body(arena, elf_ctx, expr_ref, ctx, ta);
@@ -7996,6 +8140,11 @@ export function w1521_win_note_func_c(mod: *u8, func_index: i32): void {
  * function's sret dest into arg0 (rcx), shift the args by one, then rax = dest.
  * @return 1 emitted; 0 not this shape; -1 fail. PLATFORM: WINDOWS x86_64.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function w1521_win_fwd_ret_call(arena: *u8, elf_ctx: *u8, expr_ref: i32, ctx: *u8, ta: i32, is_m: i32): i32 {
   let act: i32 = 0;
   let home: i32 = 0;
@@ -8520,6 +8669,11 @@ export function glue_call_param_is_f32_c(arena: *u8, tr: i32): i32 {
  * @return i32 — 1 = SSE class, 0 = integer / MEMORY
  * PLATFORM: SHARED classification / LINUX+MACOS x86_64 SysV placement.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_arg_ref_is_sse_float_c(arena: *u8, arg_ref: i32, pty: i32): i32 {
   if (glue_call_param_is_f32_c(arena, pty) != 0) { return 1; }
   if (arena == 0 as *u8) { return 0; }
@@ -8555,6 +8709,11 @@ function glue_arg_ref_is_sse_float_c(arena: *u8, arg_ref: i32, pty: i32): i32 {
  * @return i32 — 1 = 64-bit xmm move, 0 = 32-bit
  * PLATFORM: SHARED kind / LINUX+MACOS x86_64 SysV.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_arg_ref_is_f64_width_c(arena: *u8, ctx: *u8, arg_ref: i32, pty: i32): i32 {
   if (arena != 0 as *u8) {
     if (pty > 0) {
@@ -9655,6 +9814,11 @@ export function glue_sysv_x86_call_n_stack_c(arena: *u8, call: i32, nargs: i32):
  * @return 1 when this arg_index must be stack-class on Apple host
  * PLATFORM: MACOS|ARM64 Apple variadic only.
  */
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_apple_va_force_stack_c(arena: *u8, call: i32, arg_index: i32): i32 {
   if (arena == 0 as *u8) { return 0; }
   if (call <= 0) { return 0; }
@@ -9677,6 +9841,11 @@ function glue_apple_va_force_stack_c(arena: *u8, call: i32, arg_index: i32): i32
   return 0;
 }
 
+// Bare ABI name. Linux and Windows host-cc callers, and the Darwin
+// alias, resolve this spelling. Without #[no_mangle] the link name is
+// backend_call_dispatch_ plus the function name.
+// PLATFORM: SHARED.
+#[no_mangle]
 function glue_aapcs64_call_n_stack_c(arena: *u8, ctx: *u8, call: i32, nargs: i32): i32 {
   // LANG-007: pure-asm typeck keeps allow_legacy_extern off, so the
   // body-less extern calls in this function sit in one unsafe block.

@@ -18,7 +18,10 @@ export function xlang_fs_open_write_flags_impl(): i32 { return 33537; }
  * @param len usize — mapping length; unused
  * @return i32 — 0
  * PLATFORM: SHARED.
+ * #[no_mangle]: the file-view twin and the Darwin alias call the bare
+ * name. Without it the link name is runtime_io_abi_rio_munmap.
  */
+#[no_mangle]
 function rio_munmap(addr: *u8, len: usize): i32 { return 0; }
 /**
  * 64-bit seek used by the file-view size path.
@@ -28,7 +31,10 @@ function rio_munmap(addr: *u8, len: usize): i32 { return 0; }
  * @return i64 — new position, or -1 on error
  * PLATFORM: SHARED body. Windows resolves _lseeki64 from MSVCRT.
  * Linux and macOS define _lseeki64 below as a call to lseek.
+ * #[no_mangle]: the Linux file-view twin calls the bare name. Without it
+ * the link name is runtime_io_abi_rio_lseek64. PLATFORM: SHARED.
  */
+#[no_mangle]
 function rio_lseek64(fd: i32, offset: i64, whence: i32): i64 {
   unsafe { return _lseeki64(fd, offset, whence); }
 }

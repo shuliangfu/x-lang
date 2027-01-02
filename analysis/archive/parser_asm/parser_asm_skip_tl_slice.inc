@@ -1111,6 +1111,11 @@ extern int32_t g_w439_src_len;
 static uint8_t *g_w439_src_data;
 static int32_t g_w439_src_len;
 #endif
+/* Owned copy of the stashed file. Nested import parse frees its prep
+ * buffer immediately after parse, and a later trait check scans the
+ * stash. A bare pointer then reads reused heap and reports false L003.
+ * PLATFORM: SHARED parse. */
+static uint8_t *g_w439_src_owned;
 
 /**
  * TYPE_NAMED spelling "Self" (capital S) — not TOKEN_SELF lowercase binding.
@@ -7103,11 +7108,48 @@ void xlang_generic_func_reg_reset_c(void) {
  * top-level skip_*_into_slice_c entry; idempotent (same file slice each call).
  * PLATFORM: SHARED parse.
  */
-void xlang_generic_bound_stash_source_c(struct parser_asm_slice_u8 *source) {
-  if (source) {
-    g_w439_src_data = source->data;
-    g_w439_src_len = (int32_t)source->length;
+/**
+ * Copy `data[0..len)` into the owned stash. The caller may free `data`
+ * before the later generic-bound scan. A failed alloc clears the stash
+ * so the scan does not read a dangling pointer.
+ * @param data full-file source bytes; may be null
+ * @param len byte length; <= 0 clears the stash
+ * PLATFORM: SHARED parse.
+ */
+static void xlang_generic_bound_stash_copy_c(uint8_t *data, int32_t len) {
+  uint8_t *copy;
+  if (!data || len <= 0) {
+    g_w439_src_data = 0;
+    g_w439_src_len = 0;
+    return;
   }
+  if (data == g_w439_src_owned && g_w439_src_len == len) {
+    return;
+  }
+  copy = (uint8_t *)malloc((size_t)len + 1u);
+  if (!copy) {
+    g_w439_src_data = 0;
+    g_w439_src_len = 0;
+    return;
+  }
+  memcpy(copy, data, (size_t)len);
+  copy[len] = 0;
+  free(g_w439_src_owned);
+  g_w439_src_owned = copy;
+  g_w439_src_data = copy;
+  g_w439_src_len = len;
+}
+
+void xlang_generic_bound_stash_source_c(struct parser_asm_slice_u8 *source) {
+  if (!source) {
+    return;
+  }
+  if (source->length > 2147483647u) {
+    g_w439_src_data = 0;
+    g_w439_src_len = 0;
+    return;
+  }
+  xlang_generic_bound_stash_copy_c(source->data, (int32_t)source->length);
 }
 
 /**
@@ -7118,8 +7160,7 @@ void xlang_generic_bound_stash_source_c(struct parser_asm_slice_u8 *source) {
  * PLATFORM: SHARED parse.
  */
 void xlang_generic_bound_stash_source_buf_c(uint8_t *data, int32_t len) {
-  g_w439_src_data = data;
-  g_w439_src_len = (data && len > 0) ? len : 0;
+  xlang_generic_bound_stash_copy_c(data, len);
 }
 
 /**

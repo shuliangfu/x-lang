@@ -439,8 +439,11 @@ build_lexer_x() {
   # cells. An emit that leaves the new cursor in stack slots still
   # passes the frame gate above. The next identifier then walks the
   # file from byte 0, and a large module takes tens of minutes.
-  # Objects built before that cache have no store symbol and stay
-  # accepted. A missing nm or objdump cannot audit the object, so the
+  # The store reloc alone is not enough. A kept Mac object stored the
+  # cells and still compiled the identifier compare as ptr == 0, so
+  # every identifier walked from byte 0. The identifier function must
+  # relocate the same Lxml_ cells the store writes.
+  # A missing nm or objdump cannot audit the object, so the
   # existing frame gate remains the only check. PLATFORM: SHARED —
   # Windows COFF, Linux ELF, and Darwin Mach-O all name the cells Lxml_.
   _lexer_span_cache_ok() {
@@ -448,7 +451,13 @@ build_lexer_x() {
     if ! command -v nm >/dev/null 2>&1 || ! command -v objdump >/dev/null 2>&1; then
       return 0
     fi
+    # Current lexer.x defines the store. An object with no store symbol
+    # predates that cache, and the next identifier walks the file from
+    # byte 0. Reject it so ensure re-emits. PLATFORM: SHARED.
     if ! nm lexer_x.o 2>/dev/null | grep -q ' [TtWw] _*lexer_span_cache_store$'; then
+      if grep -q 'function lexer_span_cache_store' src/lexer/lexer.x 2>/dev/null; then
+        return 1
+      fi
       return 0
     fi
     local _sc_start _sc_end
@@ -490,6 +499,75 @@ build_lexer_x() {
         if (off >= sd && off < ed && $0 ~ /Lxml_/) hit = 1
       }
       END { exit hit ? 0 : 1 }
+    ' || return 1
+    # The identifier reader has to touch the cells the store writes.
+    # A store-only reloc still leaves the compare compiled against 0.
+    # PLATFORM: SHARED.
+    if ! grep -q 'function lexer_lex_ident_or_keyword_span' src/lexer/lexer.x 2>/dev/null; then
+      return 0
+    fi
+    local _id_start _id_end
+    _id_start="$(nm -n lexer_x.o 2>/dev/null | awk '$2 ~ /^[TtWw]$/ && $3 ~ /^_*lexer_lex_ident_or_keyword_span$/ { print $1; exit }')"
+    [ -n "$_id_start" ] || return 1
+    _id_end="$(nm -n lexer_x.o 2>/dev/null | awk -v s="$_id_start" '
+      function hex2dec(h,   i, c, v, d) {
+        h = tolower(h); v = 0
+        for (i = 1; i <= length(h); i++) {
+          c = substr(h, i, 1)
+          d = index("0123456789abcdef", c) - 1
+          if (d < 0) return -1
+          v = v * 16 + d
+        }
+        return v
+      }
+      BEGIN { sd = hex2dec(s); ed = -1 }
+      $2 ~ /^[TtWw]$/ {
+        v = hex2dec($1)
+        if (v > sd && (ed < 0 || v < ed)) ed = v
+      }
+      END { if (ed < 0) exit 1; printf "%x\n", ed }
+    ')" || return 1
+    objdump -r lexer_x.o 2>/dev/null | awk -v ss="$_sc_start" -v se="$_sc_end" -v is="$_id_start" -v ie="$_id_end" '
+      function hex2dec(h,   i, c, v, d) {
+        h = tolower(h); v = 0
+        for (i = 1; i <= length(h); i++) {
+          c = substr(h, i, 1)
+          d = index("0123456789abcdef", c) - 1
+          if (d < 0) return -1
+          v = v * 16 + d
+        }
+        return v
+      }
+      function lxml_name(line,   s) {
+        if (match(line, /_*Lxml_[0-9a-fA-F]+/)) {
+          s = substr(line, RSTART, RLENGTH)
+          sub(/^_+/, "", s)
+          return s
+        }
+        return ""
+      }
+      BEGIN {
+        ssd = hex2dec(ss); sed = hex2dec(se)
+        isd = hex2dec(is); ied = hex2dec(ie)
+        nstore = 0
+      }
+      NF >= 3 {
+        off = hex2dec($1)
+        name = lxml_name($0)
+        if (name == "") next
+        if (off >= ssd && off < sed && !(name in store)) {
+          store[name] = 1
+          nstore++
+        }
+        if (off >= isd && off < ied) ident[name] = 1
+      }
+      END {
+        if (nstore < 1) exit 1
+        for (name in store) {
+          if (!(name in ident)) exit 1
+        }
+        exit 0
+      }
     '
   }
   # note743k: keep-seed skip when .x not newer and object non-empty.
@@ -503,7 +581,7 @@ build_lexer_x() {
     return 0
   fi
   if [ -s lexer_x.o ] && _lexer_body_into_ok && ! _lexer_span_cache_ok; then
-    log "lexer_x.o reject span-cache store with no module-let reloc (tip_l4; force re-emit)"
+    log "lexer_x.o reject span-cache cells the identifier reader does not reloc (tip_l4; force re-emit)"
   fi
   if [ -s lexer_x.o ] && ! _lexer_body_into_ok; then
     log "lexer_x.o reject Cap tip stack-probe body_into (tip_l4; force re-emit)"
