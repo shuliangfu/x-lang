@@ -518,11 +518,65 @@ _g05_nm_has_t() {
   return 1
 }
 
+# Stamp the product-compiler generation once per prepare. A later link in the
+# same prepare makes xlang newer than the overlays it just consumed; that must
+# not force a third rebuild. A compiler rebuilt before this prepare is newer
+# than the stamp, so the next prepare rebuilds. PLATFORM: SHARED.
+_g05_overlay_stamp_refresh() {
+  _os_stamp="build_asm/g05_overlay_cc.stamp"
+  _os_cc=""
+  mkdir -p build_asm
+  if [ "${XLANG_G05_OVERLAY_STAMP_PIN:-0}" = "1" ] && [ -f "$_os_stamp" ]; then
+    return 0
+  fi
+  if [ ! -f "$_os_stamp" ]; then
+    : >"$_os_stamp"
+    return 0
+  fi
+  for _os_cc in ./xlang.exe ./xlang ./xlang_asm.exe ./xlang_asm; do
+    if [ -x "$_os_cc" ] && [ "$_os_cc" -nt "$_os_stamp" ]; then
+      : >"$_os_stamp"
+      return 0
+    fi
+  done
+  return 0
+}
+_g05_overlay_stamp_refresh
+
+# Reuse a thin object newer than its .x and newer than the compiler stamp.
+# Step 6 sources this file more than once; each source used to recompile every
+# overlay. FORCE=1 and a missing strong T still rebuild.
+# PLATFORM: SHARED.
+_g05_overlay_reuse_ok() {
+  _or_o=$1
+  _or_x=$2
+  _or_sym=$3
+  _or_stamp="build_asm/g05_overlay_cc.stamp"
+  if [ "${FORCE:-0}" = "1" ] || [ "${XLANG_G05_FORCE_OVERLAY:-0}" = "1" ]; then
+    return 1
+  fi
+  if [ ! -s "$_or_o" ] || [ ! -f "$_or_x" ] || [ "$_or_x" -nt "$_or_o" ]; then
+    return 1
+  fi
+  if [ -f "$_or_stamp" ] && [ "$_or_stamp" -nt "$_or_o" ]; then
+    return 1
+  fi
+  if [ -n "$_or_sym" ] && ! _g05_nm_has_t "$_or_o" "$_or_sym"; then
+    return 1
+  fi
+  return 0
+}
+
 # 10.46: Win hard thin compiles — prefer product ./xlang.exe over a
 # SEGV-tainted ./xlang_asm (hoist bug). Try product then asm. PLATFORM: WINDOWS.
 _g05_win_asm_c() {
   _wa_x=$1
   _wa_o=$2
+  # Keep a current object. This helper used to delete $_wa_o on every source.
+  # PLATFORM: WINDOWS.
+  if _g05_overlay_reuse_ok "$_wa_o" "$_wa_x" ""; then
+    return 0
+  fi
   # DIG s235: keep prior under FORCE_CC — hung tip PE otherwise blocks
   # each mega Soft Cap forever. PLATFORM: WINDOWS.
   if [ "${XLANG_G05_FORCE_CC:-0}" = "1" ] && [ -s "$_wa_o" ]; then
@@ -579,6 +633,12 @@ _g05_pure_overlay() {
   _G05_PO_OUT=""
   [ -f "$_po_x" ] || return 0
   mkdir -p build_asm/selfhost_pabi
+  # Same source and same compiler: keep the object from the previous source of
+  # this file. PLATFORM: SHARED.
+  if _g05_overlay_reuse_ok "$_po_o" "$_po_x" "$_po_sym"; then
+    _G05_PO_OUT="$_po_o"
+    return 0
+  fi
   # Keep prior $_po_o on tipU/CG002 miss (记211: wipe left Ubuntu without overlays).
   rm -f "$_po_o.tmp.o"
   # DIG s235: Win tip PE can spin in preprocess; unbounded tip -c here
@@ -1157,6 +1217,19 @@ if [ "${XLANG_ELF_UNDEF_CAP_OVERLAY:-1}" = "1" ]; then
     if [ "$_cap_skip_ok" = "1" ]; then
       _G05_PO_OUT="$_cap_o"
       echo "g05_relink_env: 10.60 SKIP_HOT reuse $_cap_o (accessor T)" >&2
+    fi
+  fi
+  # Reuse the cap overlay when it is current and still exports the four T faces.
+  # PLATFORM: SHARED.
+  if [ -z "$_G05_PO_OUT" ] && _g05_overlay_reuse_ok "$_cap_o" "$_cap_x" "pipe_elf_undef_cap"; then
+    _cap_reuse=1
+    for _csym in pipe_elf_ws_undef_name_row pipe_elf_ws_undef_len_at pipe_elf_ws_undef_len_set; do
+      if ! _g05_nm_has_t "$_cap_o" "$_csym"; then
+        _cap_reuse=0
+      fi
+    done
+    if [ "$_cap_reuse" = "1" ]; then
+      _G05_PO_OUT="$_cap_o"
     fi
   fi
   if [ -z "$_G05_PO_OUT" ] && [ -f "$_cap_x" ] && [ -n "$_cap_bins" ]; then
