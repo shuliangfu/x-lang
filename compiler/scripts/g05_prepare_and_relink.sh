@@ -237,32 +237,28 @@ fi
 if [ -n "$_stage2_xl" ] \
   && nm "$_stage2_xl" 2>/dev/null | grep -q 'pipeline_asm_modlet_lea_rax_' \
   && [ -f scripts/ensure_host_cc_seed_o.sh ]; then
-  _fmt_before=0
+  # FORCE=1 rewrites fmt_check_cmd_driver.o even when the bytes stay the
+  # same. mtime then always changes, stage2 relinks, and every core/std
+  # leaf rebuilds against the new compiler timestamp. Compare content and
+  # relink only when the object bytes changed. PLATFORM: SHARED.
+  _fmt_snap=""
   if [ -f "$_fmt_o" ]; then
-    # GNU stat -f is --file-system. It prints free-block text on stdout and
-    # exits non-zero, so `stat -f %m || stat -c %Y` stores both. Two reads
-    # then differ whenever the volume changes, stage2 relinks, and Linux
-    # links the Darwin assign-rhs twin (U glue_emit_assign_rhs_elf_c_mega).
-    # Darwin stat -f %m is the file mtime. PLATFORM: SHARED.
-    if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ]; then
-      _fmt_before=$(stat -f %m "$_fmt_o" 2>/dev/null || echo 0)
-    else
-      _fmt_before=$(stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
+    _fmt_snap=$(mktemp "${TMPDIR:-/tmp}/stage2_fmt_snap.XXXXXX") || _fmt_snap=""
+    if [ -n "$_fmt_snap" ]; then
+      cp -f "$_fmt_o" "$_fmt_snap"
     fi
   fi
   echo "g05_prepare_and_relink: stage2 FORCE fmt_check_cmd_driver (lea_rax tip)"
   # shellcheck disable=SC2097,SC2098
   if XLANG="$_stage2_xl" FORCE=1 XLANG_G05_PREFER_X_O=1 \
     bash scripts/ensure_host_cc_seed_o.sh try-other-l2-prefer "$_fmt_o"; then
-    _fmt_after=0
-    if [ -f "$_fmt_o" ]; then
-      if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ]; then
-        _fmt_after=$(stat -f %m "$_fmt_o" 2>/dev/null || echo 0)
-      else
-        _fmt_after=$(stat -c %Y "$_fmt_o" 2>/dev/null || echo 0)
-      fi
+    _fmt_changed=1
+    if [ -n "$_fmt_snap" ] && [ -f "$_fmt_o" ] && cmp -s "$_fmt_snap" "$_fmt_o"; then
+      _fmt_changed=0
     fi
-    if [ "$_fmt_after" != "$_fmt_before" ]; then
+    rm -f "$_fmt_snap"
+    unset _fmt_snap
+    if [ "$_fmt_changed" = "1" ]; then
       echo "g05_prepare_and_relink: stage2 fmt rebuilt; relink once"
       # shellcheck disable=SC2046
       eval "$(bash scripts/g05_relink_env.sh)"
@@ -290,6 +286,8 @@ if [ -n "$_stage2_xl" ] \
       echo "g05_prepare_and_relink: stage2 fmt unchanged (already tip)"
     fi
   else
+    rm -f "$_fmt_snap"
+    unset _fmt_snap
     echo "g05_prepare_and_relink: WARN stage2 fmt ensure failed (keep prior .o)" >&2
   fi
 fi

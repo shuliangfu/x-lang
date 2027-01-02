@@ -1,8 +1,9 @@
 # 10.75: stdlib/core cached .o freshness vs compiler product (ABI).
 # Sourced by xlang_compile_std_module.sh / xlang_compile_std_x.sh.
-# A leaf is stale when the active XLANG binary is newer than the .o, or when
-# the sidecar stamp does not match this compiler's id (sha16@mtime).
-# PLATFORM: SHARED. No host-cc.
+# A leaf is stale when the sidecar stamp names a different compiler content
+# hash. A relink can rewrite the same compiler bytes with a new mtime; mtime
+# alone then rebuilds every leaf even though the emitter did not change.
+# Source freshness stays with the caller. PLATFORM: SHARED. No host-cc.
 #
 # Usage:
 #   . "$(dirname "$0")/std_o_compiler_freshness.inc.sh"
@@ -49,10 +50,8 @@ std_o_stale_vs_compiler() {
   _soc_out=$1
   [ -f "$_soc_out" ] || return 0
   _soc_xl=$(std_o_resolve_compiler) || return 1
-  if [ "$_soc_xl" -nt "$_soc_out" ]; then
-    return 0
-  fi
   _soc_id=$(std_o_compiler_id "$_soc_xl") || return 0
+  _soc_sha=${_soc_id%@*}
   _soc_stamp=$(std_o_stamp_path "$_soc_out")
   if [ ! -f "$_soc_stamp" ]; then
     # First ensure after 10.75: adopt current leaf under this compiler id
@@ -61,7 +60,10 @@ std_o_stale_vs_compiler() {
     return 1
   fi
   _soc_prev=$(cat "$_soc_stamp" 2>/dev/null || echo none)
-  if [ "$_soc_prev" != "$_soc_id" ]; then
+  # Stamp text stays sha16@mtime. Only the hash decides compiler identity.
+  # PLATFORM: SHARED.
+  _soc_prev_sha=${_soc_prev%@*}
+  if [ "$_soc_prev_sha" != "$_soc_sha" ]; then
     return 0
   fi
   return 1
