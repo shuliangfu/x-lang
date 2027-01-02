@@ -1974,14 +1974,15 @@ case "$(uname -s 2>/dev/null)" in
           # w2060: the link above runs before this refresh, so the leaf is
           # newer than the product that was just linked; with mtime alone the
           # next stage saw its compiler as older and skipped (g1 rebuilt, g2
-          # skipped, g3 rebuilt). Record which compiler built the leaf
-          # (sha@mtime of this stage's compiler) and rebuild when the record
-          # is missing or names another compiler. PLATFORM: SHARED.
+          # skipped, g3 rebuilt). Record which compiler built the leaf and
+          # rebuild when the record is missing or names another content hash.
+          # A stage2 relink that rewrites the same compiler bytes gets a new
+          # mtime; that mtime must not force the leaf again. PLATFORM: SHARED.
           _ccv_stamp="build_asm/g05_leaf_stamp/$(echo "$_leaf" | sed 's#^\.\./##; s#/#_#g').id"
           _ccv_prev=$(cat "$_ccv_stamp" 2>/dev/null || echo none)
+          _ccv_prev_sha=${_ccv_prev%@*}
           _ccv_force=0
-          [ "$_ccv_x" -nt "$_leaf" ] && _ccv_force=1
-          [ "$_ccv_prev" = "$_ccv_id" ] || _ccv_force=1
+          [ "$_ccv_prev_sha" = "$_ccv_sha" ] || _ccv_force=1
           echo "g05_relink_xlang: cc-vehicle $_leaf compiler=$_ccv_from sha=$_ccv_sha force=$_ccv_force id=$_ccv_id prev=$_ccv_prev host-cc=$_ccv_hostcc"
           cp -fp "$_leaf" "$_leaf.w2055bak"
           _before=$(stat -c %Y "$_leaf" 2>/dev/null || stat -f %m "$_leaf" 2>/dev/null || echo 0)
