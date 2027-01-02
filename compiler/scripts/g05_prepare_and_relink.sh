@@ -153,6 +153,12 @@ echo "g05_prepare_and_relink: ensure prereqs (shell, no make)"
 # only under this flag. Bootstrap phase1 also sources g05_relink_env via
 # pthin prefer and must keep the short names. PLATFORM: SHARED.
 export XLANG_G05_PRODUCT_LINK=1
+# Pin the overlay compiler stamp for this prepare. The first env source
+# rebuilds thins older than this stamp; later sources in the same prepare
+# reuse them even after the link updates xlang. PLATFORM: SHARED.
+mkdir -p build_asm
+: > build_asm/g05_overlay_cc.stamp
+export XLANG_G05_OVERLAY_STAMP_PIN=1
 bash scripts/g05_ensure_relink_prereqs.sh
 
 echo "g05_prepare_and_relink: export link env (shell) + final link"
