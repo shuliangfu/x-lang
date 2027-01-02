@@ -557,7 +557,11 @@ build_parser_x() {
     export XLANG_PREFER_ASM_O=1
     export XLANG_ASM_ENTRY_MODULE_ONLY=1
     export XLANG_ASM_FORCE_FULL_BODIES=1
-    export XLANG_PURE_ASM_TIMEOUT_SEC=900
+    # Windows product parser.x finished in 1686s with the three parse T
+    # symbols. 900s killed that live compile and forced Track L, then the
+    # next g05 paid the same cutoff again. 2100s covers the measured wall.
+    # A faster host still returns as soon as the emit exits. PLATFORM: SHARED.
+    export XLANG_PURE_ASM_TIMEOUT_SEC=2100
     export XLANG_PURE_ASM_ALLOW_U_PANIC=1
     export XLANG_PURE_ASM_LIBROOT="-L asm_libroot -L .. -L src -L src/lexer -L src/ast -L src/parser -L src/typeck -L src/codegen -L src/preprocess -L src/pipeline -L src/lsp -L src/asm"
     unset G05_X_O_WEAK G05_X_O_WEAK_FUNCS G05_X_O_SYM_RENAME

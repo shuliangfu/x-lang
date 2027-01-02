@@ -5486,6 +5486,25 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # w1578: a matching parser_x.pure_asm stamp skips a later gen refresh.
   # A stamp that does not match the object stops ensure (exit 2).
   g05_frontend_x_drop_stale parser_x src/parser src/lexer src/ast
+  # PLATFORM: WINDOWS — cold L4 deletes parser_x.o, then this missing path
+  # used to spend the pure-asm timeout and fall back to Track L anyway.
+  # Measured tip emit is 1686s. Restore Track L immediately, same policy as
+  # the Windows codegen skip below. Darwin and Linux still emit parser.x.
+  if [ ! -f parser_x.o ] && [ "$(uname -s 2>/dev/null || true)" = "Windows_NT" ]; then
+    echo "g05_ensure: Windows parser_x.o missing; Track L (skip tip pure-asm)"
+    export XLANG_MIGRATE_TRACK_L_COLD_SEED=1
+    if ! bash scripts/migrate_x_objs.sh parser_x.o >&2; then
+      echo "g05_ensure: parser_x.o Track L restore failed (windows skip)" >&2
+      exit 1
+    fi
+    if ! nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_into_buf$' \
+      || ! nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_expr_into$' \
+      || ! nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_one_function_impl$'; then
+      echo "g05_ensure: Track L parser_x.o missing parse T symbols" >&2
+      exit 1
+    fi
+    echo "g05_ensure: parser_x.o <- Track L cold seed (windows skip tip pure-asm)"
+  fi
   if [ ! -f parser_x.o ]; then
     echo "g05_ensure: parser_x.o missing; pure-asm src/parser/parser.x (no host-cc)"
     # note742: stamp only when tip exports key T (hollow Ubuntu egg rejects).
@@ -5510,6 +5529,20 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   fi
   _px_rc=0
   g05_parser_x_needs_host_cc || _px_rc=$?
+  # PLATFORM: WINDOWS — a Track L parser_x.o with no pure-asm stamp is the
+  # object this host already linked. Tip parser.x emit measured 1686s, and
+  # the old 900s cutoff deleted this object, failed, and restored it on
+  # every g05. Keep the current object when the parse symbols are present
+  # and no parser source is newer. Darwin still refuses an unstamped Track L
+  # object (P001). Windows cold missing path restores Track L above.
+  if [ "$_px_rc" -eq 2 ] && [ "$(uname -s 2>/dev/null || true)" = "Windows_NT" ] \
+    && [ -f parser_x.o ] && [ ! -f parser_x.pure_asm ] \
+    && nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_into_buf$' \
+    && nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_expr_into$' \
+    && nm parser_x.o 2>/dev/null | grep -q ' T _*parser_parse_one_function_impl$'; then
+    echo "g05_ensure: Windows parser_x.o kept (Track L symbols present; skip tip pure-asm)"
+    _px_rc=1
+  fi
   if [ "$_px_rc" -eq 2 ] || [ "$_px_rc" -eq 0 ]; then
     # knife256 / 10.2: prefer tip pure-asm over Track L. If tip/product cannot
     # emit parser.x (CG002 / egg abort), keep/restore Track L archaeology so
@@ -5556,6 +5589,26 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # object that is already present.
   # PLATFORM: SHARED.
   g05_frontend_x_drop_stale typeck_x src/typeck src/parser src/lexer src/ast
+  # PLATFORM: WINDOWS — tip typeck.x was still compiling at 2883s. Cold L4
+  # must not wait on that emit and then restore Track L. Install the seed
+  # object now. The CTFE gate below still requires typeck_fold_expr.
+  if [ ! -f typeck_x.o ] && [ "$(uname -s 2>/dev/null || true)" = "Windows_NT" ]; then
+    echo "g05_ensure: Windows typeck_x.o missing; Track L (skip tip pure-asm)"
+    export XLANG_MIGRATE_TRACK_L_COLD_SEED=1
+    if ! bash scripts/migrate_x_objs.sh typeck_x.o >&2; then
+      echo "g05_ensure: typeck_x.o Track L restore failed (windows skip)" >&2
+      exit 1
+    fi
+    _tck_win_sz=$(wc -c < typeck_x.o | tr -d ' ')
+    if [ "$_tck_win_sz" -lt 300000 ] \
+      || ! nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_x_ast_check_one_func$' \
+      || ! nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_fold_expr$'; then
+      echo "g05_ensure: Track L typeck_x.o incomplete ($_tck_win_sz bytes)" >&2
+      exit 1
+    fi
+    unset _tck_win_sz
+    echo "g05_ensure: typeck_x.o <- Track L cold seed (windows skip tip pure-asm)"
+  fi
   if [ ! -f typeck_x.o ]; then
     echo "g05_ensure: typeck_x.o missing; pure-asm src/typeck/typeck.x (no host-cc)"
     _tck_ok=0
@@ -5602,6 +5655,21 @@ if [ "${G05_SKIP_HOT_REBUILD:-}" != "1" ]; then
   # PLATFORM: SHARED.
   _tgx_rc=0
   g05_frontend_x_needs_host_cc . typeck_x || _tgx_rc=$?
+  # PLATFORM: WINDOWS — same keep as parser. Tip typeck.x was still running
+  # at 2400s, past the 900s cutoff, so a warm g05 must not delete a current
+  # Track L object and restart that emit. Require the check symbol, the CTFE
+  # paste symbol, and the 300000-byte floor already used below.
+  if [ "$_tgx_rc" -eq 2 ] && [ "$(uname -s 2>/dev/null || true)" = "Windows_NT" ] \
+    && [ -f typeck_x.o ] && [ ! -f typeck_x.pure_asm ]; then
+    _tgx_keep_sz=$(wc -c < typeck_x.o | tr -d ' ')
+    if [ "$_tgx_keep_sz" -ge 300000 ] \
+      && nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_x_ast_check_one_func$' \
+      && nm typeck_x.o 2>/dev/null | grep -q ' T _*typeck_fold_expr$'; then
+      echo "g05_ensure: Windows typeck_x.o kept (Track L symbols present; skip tip pure-asm)"
+      _tgx_rc=1
+    fi
+    unset _tgx_keep_sz
+  fi
   if [ "$_tgx_rc" -eq 2 ]; then
     # knife256 / 10.2: tip pure-asm first; Track L restore if tip cannot emit.
     # PLATFORM: SHARED.
