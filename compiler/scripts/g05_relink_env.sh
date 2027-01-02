@@ -591,13 +591,28 @@ _g05_win_asm_c() {
       ./xlang_bi.exe ./xlang_bi \
       ./xlang_asm.exe ./xlang_asm ./xlang_asm_thinT.exe; do
     [ -x "$_wa_bin" ] || continue
+    # Skip the bare name when it is the same PE as the .exe already tried.
+    # PLATFORM: WINDOWS.
+    case "$_wa_bin" in
+      ./xlang) [ -e ./xlang.exe ] && [ ./xlang -ef ./xlang.exe ] && continue ;;
+      ./xlang_asm) [ -e ./xlang_asm.exe ] && [ ./xlang_asm -ef ./xlang_asm.exe ] && continue ;;
+      ./xlang_live) [ -e ./xlang_live.exe ] && [ ./xlang_live -ef ./xlang_live.exe ] && continue ;;
+      ./xlang_bi) [ -e ./xlang_bi.exe ] && [ ./xlang_bi -ef ./xlang_bi.exe ] && continue ;;
+    esac
     _wa_rc=0
     # PLATFORM: WINDOWS — poll instead of waiting on timeout/xlang.
-    _g05_run_bounded 25 env XLANG_PREFER_ASM_O=1 "$_wa_bin" -backend asm -c "$_wa_x" -o "$_wa_o" || _wa_rc=$?
+    # 25s killed Windows thins that finish in 48–61s (return_sret, assign,
+    # elem_const) and then retried the same timeout. 120s still stops a hung PE.
+    # PLATFORM: WINDOWS.
+    _g05_run_bounded 120 env XLANG_PREFER_ASM_O=1 "$_wa_bin" -backend asm -c "$_wa_x" -o "$_wa_o" || _wa_rc=$?
     if [ "$_wa_rc" -eq 0 ] && [ -s "$_wa_o" ]; then
       return 0
     fi
     rm -f "$_wa_o"
+    # A timeout will not succeed on an immediate retry of the same binary.
+    if [ "$_wa_rc" -eq 124 ]; then
+      continue
+    fi
   done
   return 1
 }
@@ -695,8 +710,14 @@ _g05_pure_overlay() {
   # Prefer live Soft Cap emitter ahead of hollow product for Cap thins.
   [ -x ./xlang_live.exe ] && _po_bins="$_po_bins ./xlang_live.exe"
   [ -x ./xlang_live ] && _po_bins="$_po_bins ./xlang_live"
-  [ -x ./xlang.exe ] && _po_bins="$_po_bins ./xlang.exe"
-  [ -x ./xlang_asm.exe ] && _po_bins="$_po_bins ./xlang_asm.exe"
+  # Git Bash treats ./xlang and ./xlang.exe as the same PE. Trying both
+  # repeats every timeout. PLATFORM: WINDOWS.
+  if [ -x ./xlang.exe ] && { [ ! -e ./xlang ] || ! [ ./xlang.exe -ef ./xlang ]; }; then
+    _po_bins="$_po_bins ./xlang.exe"
+  fi
+  if [ -x ./xlang_asm.exe ] && { [ ! -e ./xlang_asm ] || ! [ ./xlang_asm.exe -ef ./xlang_asm ]; }; then
+    _po_bins="$_po_bins ./xlang_asm.exe"
+  fi
   # knife256/10.2: park-fixed tip may still hollow-emit Cap thins; restored
   # is a known-good Cap emitter until tip call-args path is gold.
   [ -x ./xlang.restored_1952 ] && _po_bins="$_po_bins ./xlang.restored_1952"
@@ -716,10 +737,17 @@ _g05_pure_overlay() {
       _po_rc=0
       # DIG s235: bound tip -c so a spinning PE cannot hang g05 forever.
       # PLATFORM: WINDOWS polls kill -0; POSIX keeps timeout/wait.
-      _g05_run_bounded 25 "$_po_bin" -backend asm -c "$_po_x" -o "$_po_o.tmp.o" || _po_rc=$?
+      # Windows thins that succeed can still exceed 25s. A shorter bound
+      # logged rc=124 and retried the same compile. PLATFORM: SHARED bound.
+      _g05_run_bounded 120 "$_po_bin" -backend asm -c "$_po_x" -o "$_po_o.tmp.o" || _po_rc=$?
       if [ "$_po_rc" -eq 124 ] || [ "$_po_rc" -ge 128 ]; then
         printf '%s rc=%s g05_relink_env: %s -backend asm -c %s\n' \
           "$(date +%H:%M:%S)" "$_po_rc" "$_po_bin" "$_po_x" >>build_asm/g05_xasm_crash.log 2>/dev/null || true
+      fi
+      # Do not spend two more full bounds on the same binary after a timeout.
+      if [ "$_po_rc" -eq 124 ]; then
+        rm -f "$_po_o.tmp.o"
+        break
       fi
       # Windows poll returns 0 when the compiler pid is gone. POSIX still
       # requires the compiler exit status. Both require the thin object and
@@ -14936,6 +14964,12 @@ PY
     _was_o=build_asm/selfhost_pabi/assign_win.o
     if [ -f "$_was_x" ]; then
       mkdir -p build_asm/selfhost_pabi
+      # The compile target is a .tmp.o, so reuse must look at the kept object.
+      # PLATFORM: WINDOWS.
+      if _g05_overlay_reuse_ok "$_was_o" "$_was_x" "pipeline_asm_emit_assign_elf_c"; then
+        _PABI_WIN_ASSIGN="$_was_o"
+        _PABI_SELFHOST="$_was_o $_PABI_SELFHOST"
+      else
       rm -f "$_was_o.tmp.o"
       _was_ok=0
       if _g05_win_asm_c "$_was_x" "$_was_o.tmp.o" \
@@ -14953,6 +14987,7 @@ PY
       fi
       _PABI_WIN_ASSIGN="$_was_o"
       _PABI_SELFHOST="$_was_o $_PABI_SELFHOST"
+      fi
       # s223 pointed the four asg_thin helpers at hostcc or typool assign.o.
       # This assign_win.o is the same thin and is linked first, so it won.
       # Retarget those pairs. Do not weaken the four T symbols.
