@@ -274,7 +274,12 @@ build_parser() {
   # knife256/10.2 note741: Ubuntu tip-cold egg pure-asm parser can be hollow
   # (~134KB, no T parser_parse_into_buf) → phase1 pure-ld UNDEF. Require key T
   # or fall through to Track L cold seed / parser_gen.cc (ban soft SKIP).
-  if [ -f scripts/ensure_gen_x_o.sh ]; then
+  # g05 already ran this pure-asm emit and set TRACK_L after it failed.
+  # Retrying the same parser.x compile here doubled a Windows wall that
+  # measured 1686s when the emit was allowed to finish. PLATFORM: SHARED.
+  if [ "${XLANG_MIGRATE_TRACK_L_COLD_SEED:-0}" = "1" ]; then
+    log "parser_x.o: skip pure-asm retry; caller already requested Track L"
+  elif [ -f scripts/ensure_gen_x_o.sh ]; then
     if bash scripts/ensure_gen_x_o.sh parser_x.o; then
       if obj_has_t_sym parser_x.o parser_parse_into_buf \
         && obj_has_t_sym parser_x.o parser_parse_expr_into \
