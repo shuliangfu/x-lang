@@ -40,10 +40,15 @@ int32_t glue_asm_try_emit_fmt_string_lit_import_call_elf_c(
 int32_t glue_asm_try_emit_fmt_any_import_call_elf_c(
     uint8_t *arena, uint8_t *elf_ctx, int32_t expr_ref, uint8_t *ctx, int32_t ta,
     uint8_t *pre, int32_t pre_len, uint8_t *name, int32_t name_len);
+/*
+ * PLATFORM: MACOS|DARWIN — stack int32s are int64_t so Darwin packing
+ * places is_method and sym_flat in the same 8-byte slots the product
+ * mangler callers use. The host-cc twin reads those slots as int64_t.
+ */
 int32_t glue_asm_mangle_import_binding_call_sym_c(
     uint8_t *arena, uint8_t *ctx, int32_t expr_ref, uint8_t *mod_ref, int32_t imp_j,
-    uint8_t *pre_buf, int32_t pre_len, uint8_t *field_name, int32_t field_len,
-    int32_t is_method, uint8_t *sym_flat);
+    uint8_t *pre_buf, int32_t pre_len, uint8_t *field_name, int64_t field_len,
+    int64_t is_method, uint8_t *sym_flat);
 int32_t pipeline_codegen_call_num_args_override(
     uint8_t *pre, int32_t plen, uint8_t *field, int32_t flen, int32_t nargs);
 int32_t glue_asm_call_reg_max(int32_t ta);
@@ -140,7 +145,8 @@ static int32_t emit_import_method_matched_general(
     k = k + 1;
   }
   sym_len = glue_asm_mangle_import_binding_call_sym_c(
-      arena, ctx, expr_ref, mod_ref, j, pre, pre_len, name, name_len, 1, sym_flat);
+      arena, ctx, expr_ref, mod_ref, j, pre, pre_len, name, (int64_t)name_len,
+      (int64_t)1, sym_flat);
   if (sym_len <= 0) {
     return -1;
   }

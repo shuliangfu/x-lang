@@ -14642,7 +14642,18 @@ export function xlang_merge_direct_then_transitive_dep_paths(module: *u8, n_impo
     }
     unsafe {
       let pfound: *u8 = pipe_load_ptr_slot(cpaths, found);
-      xlang_ptr_slot_set(out_paths, mi, pfound);
+      // A repeated direct import keeps its slot, and cleanup frees every
+      // path slot, so the repeated slot needs its own path copy.
+      // PLATFORM: SHARED.
+      if (pfound != 0 as *u8 && xlang_merge_deps_path_already_out(pfound, out_paths, mi) != 0) {
+        let pcopy: *u8 = xlang_collect_strdup(pfound);
+        if (pcopy == 0 as *u8) {
+          return 1;
+        }
+        xlang_ptr_slot_set(out_paths, mi, pcopy);
+      } else {
+        xlang_ptr_slot_set(out_paths, mi, pfound);
+      }
     }
     if (found < 32) {
       used[found] = 1;
@@ -14759,13 +14770,43 @@ export function xlang_merge_direct_then_transitive_deps(module: *u8, n_imports: 
       if (clens != 0 as *u8) {
         lfound = xlang_size_slot_get(clens, found);
       }
-      if (out_src != 0 as *u8) {
-        xlang_ptr_slot_set(out_src, mi, sfound);
+      // Import slots stay aligned with dep slots. A repeated import must
+      // own a separate source and path copy: cleanup frees every slot,
+      // and freeing one aliased buffer twice aborts. PLATFORM: SHARED.
+      if (pfound != 0 as *u8 && xlang_merge_deps_path_already_out(pfound, out_paths, mi) != 0) {
+        let scopy: *u8 = 0 as *u8;
+        let pcopy: *u8 = 0 as *u8;
+        if (sfound != 0 as *u8) {
+          scopy = malloc((lfound as usize) + 1);
+          if (scopy == 0 as *u8) {
+            return 1;
+          }
+          memcpy(scopy, sfound, lfound as usize);
+          scopy[lfound] = 0;
+        }
+        pcopy = xlang_collect_strdup(pfound);
+        if (pcopy == 0 as *u8) {
+          free(scopy);
+          return 1;
+        }
+        if (out_src != 0 as *u8) {
+          xlang_ptr_slot_set(out_src, mi, scopy);
+        } else {
+          free(scopy);
+        }
+        if (out_lens != 0 as *u8) {
+          xlang_size_slot_set(out_lens, mi, lfound);
+        }
+        xlang_ptr_slot_set(out_paths, mi, pcopy);
+      } else {
+        if (out_src != 0 as *u8) {
+          xlang_ptr_slot_set(out_src, mi, sfound);
+        }
+        if (out_lens != 0 as *u8) {
+          xlang_size_slot_set(out_lens, mi, lfound);
+        }
+        xlang_ptr_slot_set(out_paths, mi, pfound);
       }
-      if (out_lens != 0 as *u8) {
-        xlang_size_slot_set(out_lens, mi, lfound);
-      }
-      xlang_ptr_slot_set(out_paths, mi, pfound);
     }
     if (found < 32) {
       used[found] = 1;
@@ -22792,7 +22833,8 @@ function cg_dep_path_eq(a: *u8, b: *u8, n: i32): i32 {
  * wave111 pure: G.7 single product authority (was static has_earlier_same_import_path_c).
  * PLATFORM: SHARED.
  */
-function pipeline_dep_ctx_has_earlier_same_import_path_c(ctx: *u8, dep_j: i32): i32 {
+#[no_mangle]
+export function pipeline_dep_ctx_has_earlier_same_import_path_c(ctx: *u8, dep_j: i32): i32 {
   if (ctx == 0 as *u8) {
     return 0;
   }

@@ -48,11 +48,22 @@ int32_t pipeline_expr_call_arg_ref(uint8_t *arena, int32_t expr_ref, int32_t pi)
 int32_t pipeline_expr_resolved_type_ref(uint8_t *arena, int32_t arg_ref);
 int32_t glue_asm_type_ref_to_suffix_c(uint8_t *arena, int32_t arg_ty, uint8_t *suf, int32_t cap);
 
+/*
+ * PLATFORM: MACOS|DARWIN — this twin is host-cc linked only on Darwin.
+ * The product compiler stores every stack argument in its own 8-byte slot.
+ * Darwin AAPCS packs a stack int32 into 4 bytes, so a following int32 and
+ * the sym_flat pointer land 4 and 8 bytes earlier than the product caller
+ * wrote them. field_len and is_method are therefore int64_t here: each
+ * occupies one 8-byte slot, matching the product caller. The body uses the
+ * low 32 bits. Register arguments stay int32_t; those travel in x registers.
+ */
 int32_t glue_asm_mangle_import_binding_call_sym_c(
     uint8_t *arena, uint8_t *ctx, int32_t expr_ref, uint8_t *mod_ref, int32_t imp_j,
-    uint8_t *pre_buf, int32_t pre_len, uint8_t *field_name, int32_t field_len,
-    int32_t is_method, uint8_t *sym_flat
+    uint8_t *pre_buf, int32_t pre_len, uint8_t *field_name, int64_t field_len_abi,
+    int64_t is_method_abi, uint8_t *sym_flat
 ) {
+  int32_t field_len;
+  int32_t is_method;
   uint8_t *_ctx_keep;
   int32_t r_func;
   int32_t r_dep;
@@ -92,6 +103,10 @@ int32_t glue_asm_mangle_import_binding_call_sym_c(
   int32_t fpre;
   int32_t pos;
   int32_t fpre2;
+
+  /* Low 32 bits are the product i32 values. High bits are sign extension. */
+  field_len = (int32_t)field_len_abi;
+  is_method = (int32_t)is_method_abi;
 
   if (arena == 0) { return 0 - 1; }
   if (mod_ref == 0) { return 0 - 1; }

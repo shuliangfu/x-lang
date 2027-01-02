@@ -8050,15 +8050,61 @@ pipeline_abi_modlet_rename_bss() {
   return "$rc"
 }
 
+# Return 0 when OBJ already defines NAME, including a non-external BSS
+# twin. `nm -gU` hides that twin, and a later redefine onto the same
+# spelling leaves two atoms in one Mach-O. Darwin ld then asserts
+# "malformed atom files with duplicate names". PLATFORM: SHARED.
+# $1 object path. $2 symbol spelling to look up, with or without the
+# Darwin leading underscore. Prints nothing.
+pipeline_abi_sym_defined() {
+  local o="$1" sym="$2" bare
+  [ -s "$o" ] && [ -n "$sym" ] || return 1
+  bare="${sym#_}"
+  nm "$o" 2>/dev/null | awk -v a="$sym" -v b="$bare" -v c="_${bare}" '
+    $NF == a || $NF == b || $NF == c { found=1 }
+    END { exit !found }
+  '
+}
+
+# Print a dead name for SYM that OBJ does not already define.
+# Starts at SYM_pabi_superseded, then SYM_pabi_superseded2 and upward.
+# The spelling of SYM is preserved, including a Darwin leading underscore.
+# PLATFORM: SHARED.
+# $1 object path. $2 symbol to retire. Prints one dead name.
+pipeline_abi_unique_dead_sym() {
+  local o="$1" sym="$2" dead n=1
+  dead="${sym}_pabi_superseded"
+  while pipeline_abi_sym_defined "$o" "$dead"; do
+    n=$((n + 1))
+    dead="${sym}_pabi_superseded${n}"
+  done
+  printf '%s\n' "$dead"
+}
+
 # 10.38: leftover pabi keeps strong BSS g_pipeline_asm_modlet; objcopy
 # --weaken-symbol is a no-op on that BSS (stays b). Redefine away so thin
-# COMMON is the only live table after PREFER merge. PLATFORM: SHARED.
+# COMMON is the only live table after PREFER merge.
+# A prior overlay may already own *_pabi_superseded, including as local BSS.
+# Renaming onto that existing spelling duplicates the atom and Darwin ld
+# asserts. Pick the unique dead name from pipeline_abi_unique_dead_sym.
+# Skip a live name that is already absent. PLATFORM: SHARED.
+# $1 object whose leftover modlet BSS should be retired. Returns 0 even
+# when objcopy is a no-op, matching the previous retire contract. Returns
+# 1 only when the object or objcopy is missing.
 pipeline_abi_modlet_retire_leftover_bss() {
-  local o="$1" oc
+  local o="$1" oc sym dead bare
   [ -s "$o" ] || return 1
   oc="$(pure_asm_find_objcopy)" || return 1
   set +o pipefail 2>/dev/null || true
-  "$oc"     --redefine-sym "g_pipeline_asm_modlet=g_pipeline_asm_modlet_pabi_superseded"     --redefine-sym "g_pipe_modlet_strpool_seq=g_pipe_modlet_strpool_seq_pabi_superseded"     --redefine-sym "_g_pipeline_asm_modlet=_g_pipeline_asm_modlet_pabi_superseded"     --redefine-sym "_g_pipe_modlet_strpool_seq=_g_pipe_modlet_strpool_seq_pabi_superseded"     "$o" 2>/dev/null || true
+  for sym in g_pipeline_asm_modlet g_pipe_modlet_strpool_seq; do
+    if ! pipeline_abi_sym_defined "$o" "$sym"; then
+      continue
+    fi
+    dead="$(pipeline_abi_unique_dead_sym "$o" "$sym")"
+    bare="${dead#_}"
+    "$oc" --redefine-sym "${sym}=${bare}" "$o" 2>/dev/null || true
+    "$oc" --redefine-sym "_${sym}=_${bare}" "$o" 2>/dev/null || true
+  done
   set -o pipefail 2>/dev/null || true
   return 0
 }
@@ -18006,6 +18052,27 @@ PL
   printf '%s\n' "$dst"
 }
 
+# Darwin host-cc twins call backend_call_dispatch_glue_*. Current emit
+# exports the short glue_* names, and g05 links aliases from the
+# prefixed spellings onto those names. A kept object must define one
+# of the two spellings. Requiring only the prefix rejects the current
+# emit and keeps a stale prefixed object whose Lxml_ hashes no longer
+# match the live module. Linux and Windows are unchanged.
+# PLATFORM: MACOS|DARWIN.
+# $1 object path. Returns 0 when the object is acceptable on this host.
+call_dispatch_darwin_prefix_ok() {
+  local o="$1" os
+  os="$(uname -s 2>/dev/null || echo Unknown)"
+  case "$os" in
+    Darwin) ;;
+    *) return 0 ;;
+  esac
+  if r3_prefer_nm_has_sym "$o" "glue_aapcs64_arg_is_byref_c"; then
+    return 0
+  fi
+  r3_prefer_nm_has_sym "$o" "backend_call_dispatch_glue_aapcs64_arg_is_byref_c"
+}
+
 ensure_call_dispatch_full_x() {
   local o="src/asm/backend_call_dispatch.o"
   local x_src="src/asm/backend_call_dispatch.x"
@@ -18020,7 +18087,8 @@ ensure_call_dispatch_full_x() {
   if [ "$FORCE" != "1" ] && [ -f "$o" ] && [ ! "$x_src" -nt "$o" ] \
     && r3_prefer_nm_has_sym "$o" "backend_call_dispatch_x_w1524_anchor" \
     && r3_prefer_nm_has_sym "$o" "glue_try_std_heap_redirect_sym_local_impl" \
-    && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c"; then
+    && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c" \
+    && call_dispatch_darwin_prefix_ok "$o"; then
     log "skip up-to-date $o (call dispatch full .x w1524; note743j keep seed)"
     return 0
   fi
@@ -18045,7 +18113,8 @@ ensure_call_dispatch_full_x() {
       && r3_prefer_nm_has_sym "$tmp_o" "glue_try_std_heap_redirect_sym_local_impl" \
       && r3_prefer_nm_has_sym "$tmp_o" "glue_try_std_heap_redirect_sym_local" \
       && r3_prefer_nm_has_sym "$tmp_o" "glue_sysv_arg_byte_size_c" \
-      && r3_prefer_nm_has_sym "$tmp_o" "backend_call_dispatch_x_doc_anchor"; then
+      && r3_prefer_nm_has_sym "$tmp_o" "backend_call_dispatch_x_doc_anchor" \
+      && call_dispatch_darwin_prefix_ok "$tmp_o"; then
       mv -f "$tmp_o" "$o"
       log "call dispatch $o <- $x_src (w1524 full .x via $_xl; note743j)"
       if [ -n "${_cd_tip}" ]; then rm -rf "$(dirname "${_cd_tip}")" || true; fi
@@ -18059,7 +18128,8 @@ ensure_call_dispatch_full_x() {
   if [ -f "$o" ] \
     && r3_prefer_nm_has_sym "$o" "backend_call_dispatch_x_w1524_anchor" \
     && r3_prefer_nm_has_sym "$o" "glue_try_std_heap_redirect_sym_local_impl" \
-    && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c"; then
+    && r3_prefer_nm_has_sym "$o" "glue_sysv_arg_byte_size_c" \
+    && call_dispatch_darwin_prefix_ok "$o"; then
     log "call dispatch keep seed $o (note743j; tip re-emit failed)"
     if [ -n "${_cd_tip}" ]; then rm -rf "$(dirname "${_cd_tip}")" || true; fi
     return 0
@@ -22412,10 +22482,10 @@ EOF
   # only ever run on genuinely strong leftovers, never on already-weak text.
   # PLATFORM: LINUX — weaken usually works; redefine only if still T.
   # Unique dead names: tip often already has *_pabi_superseded from a prior
-  # Cap overlay. Redefining onto an existing name creates duplicate atoms in
-  # one MH_OBJECT → Darwin ld asserts "malformed atom files with duplicate
-  # names" and pure_ld_partial_merge falls back to libtool archive (g05 red).
-  # Pick *_pabi_superseded / *_pabi_superseded2 / … until free (wave329).
+  # Cap overlay, including as non-external BSS that `nm -gU` does not list.
+  # Redefining onto an existing name creates duplicate atoms in one MH_OBJECT.
+  # Darwin ld then asserts "malformed atom files with duplicate names".
+  # pipeline_abi_unique_dead_sym is the one picker (wave329).
   still_t=0
   base_strong="$(pipeline_abi_strong_text_syms "$base")"
   while IFS= read -r sym; do
@@ -22427,15 +22497,7 @@ $base_strong
 $sym
 "*)
         still_t=1
-        dead="${sym}_pabi_superseded"
-        n=1
-        while nm -gU "$base" 2>/dev/null | awk -v s="$dead" '
-          $NF == s { found=1 }
-          END { exit !found }
-        '; do
-          n=$((n + 1))
-          dead="${sym}_pabi_superseded${n}"
-        done
+        dead="$(pipeline_abi_unique_dead_sym "$base" "$sym")"
         "$oc" --redefine-sym="${sym}=${dead}" "$base" 2>/dev/null || true
         case "$sym" in
           _*)
@@ -24236,16 +24298,32 @@ pipeline_abi_inject_modlet_thin() {
     if [ "$strong_ok" = "1" ] && [ -s "$strong_o" ]; then
       local merged_o
       merged_o="$(mktemp "${TMPDIR:-/tmp}/pabi_strong_merge.XXXXXX")"
-      if cc -r -nostdlib -o "$merged_o" "$o" "$strong_o" 2>/dev/null; then
+      # Darwin ld -r of this leaf falls back to a libtool archive. A plain
+      # cc -r pulls only members that resolve a referenced symbol, so the
+      # modlet thin member and its two commons are dropped. Force-load the
+      # archive. A Mach-O input keeps the plain merge. PLATFORM: MACOS|DARWIN
+      # for the archive arm; the object arm is SHARED.
+      _strong_merge_ok=0
+      if pipeline_abi_o_is_libtool_archive "$o"; then
+        if cc -r -nostdlib -Wl,-force_load,"$o" -o "$merged_o" "$strong_o" 2>/dev/null; then
+          _strong_merge_ok=1
+        fi
+      elif cc -r -nostdlib -o "$merged_o" "$o" "$strong_o" 2>/dev/null; then
+        _strong_merge_ok=1
+      fi
+      if [ "$_strong_merge_ok" = "1" ] \
+        && nm "$merged_o" 2>/dev/null | grep -qE " [CB] _?g_pipeline_asm_modlet$" \
+        && nm "$merged_o" 2>/dev/null | grep -qE " [CB] _?g_pipe_modlet_strpool_seq$"; then
         mv -f "$merged_o" "$o"
         touch "$stamp"
         touch "$stamp_prefer"
         log "pipeline_abi w631-modlet: PREFER_ASM replace + strong writer from .x"
       else
         rm -f "$merged_o" 2>/dev/null || true
-        log "pipeline_abi w631-modlet: strong writer cc -r failed"
+        log "pipeline_abi w631-modlet: strong writer cc -r failed or dropped the modlet table"
         rc=1
       fi
+      unset _strong_merge_ok
     fi
   fi
   return "$rc"

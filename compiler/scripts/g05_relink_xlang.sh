@@ -260,6 +260,39 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
       done
       unset _fr_o
     fi
+    # s460 links a twin that calls glue_type_size_simple__demoted.
+    # named_size.o stays the winner for the short name. Rename one
+    # pipeline copy to the demoted spelling. A second copy is weakened
+    # so Apple ld does not see two demoted definitions. pabi_weak is
+    # preferred when the sidecar built it. PLATFORM: MACOS|DARWIN.
+    if [ -s build_asm/selfhost_pabi/field_over16_size_darwin_hostcc.o ] \
+      && [ -s build_asm/selfhost_pabi/named_size.o ] \
+      && nm -gU build_asm/selfhost_pabi/named_size.o 2>/dev/null \
+        | grep -q ' T _glue_type_size_simple$'; then
+      _s460_demoted=0
+      for _sz_o in build_asm/selfhost_pabi/pabi_weak.o src/runtime_pipeline_abi.o; do
+        [ -s "$_sz_o" ] || continue
+        if nm "$_sz_o" 2>/dev/null | grep -q ' T _glue_type_size_simple__demoted$'; then
+          _s460_demoted=1
+          continue
+        fi
+        if nm "$_sz_o" 2>/dev/null | grep -q ' T _glue_type_size_simple$'; then
+          if [ "$_s460_demoted" = "0" ]; then
+            if "$_g05_oc" --redefine-sym=_glue_type_size_simple=_glue_type_size_simple__demoted \
+              "$_sz_o" 2>/dev/null; then
+              _s460_demoted=1
+              echo "g05_relink_xlang: s460 demoted $_sz_o glue_type_size_simple" >&2
+            else
+              echo "g05_relink_xlang: WARNING s460 type-size demote failed on $_sz_o" >&2
+            fi
+          else
+            "$_g05_oc" --weaken-symbol=_glue_type_size_simple \
+              "$_sz_o" 2>/dev/null || true
+          fi
+        fi
+      done
+      unset _sz_o _s460_demoted
+    fi
     # s402: host-cc append moves a struct lit's fields when a nested lit
     # claimed the next slots. Egg T in the mega (and any s295 copy still
     # on the link) must be weak or Apple ld reports a duplicate.
@@ -712,6 +745,19 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
     # 10.22: when ast_to_elf_thin is in OBJS, demote archive_leaf face only
     # (keep mega_body on leaf). Thin skips reset_data when data_len>0 (cims).
     # PLATFORM: MACOS Cap tip.
+    # pabi still exports the unconditional reset. Demote that face whenever
+    # the thin is linked, including a g05 that never extracted archive_leaf.
+    # Do not demote mega_body: the thin calls it. PLATFORM: MACOS|DARWIN.
+    if [ "$(uname -s 2>/dev/null)" = "Darwin" ] \
+      && printf "%s" " $OBJS " | grep -Eq "(^|[[:space:]/])ast_to_elf_thin_a64\.o([[:space:]]|$)" \
+      && [ -s src/runtime_pipeline_abi.o ] \
+      && nm -gU src/runtime_pipeline_abi.o 2>/dev/null \
+           | grep -q " T _pipeline_backend_asm_codegen_ast_to_elf_c$"; then
+      "$_g05_oc" --redefine-sym=_pipeline_backend_asm_codegen_ast_to_elf_c=_pipeline_backend_asm_codegen_ast_to_elf_c__demoted \
+        src/runtime_pipeline_abi.o 2>/dev/null \
+        && echo "g05_relink_xlang: demote pabi ast_to_elf_c (thin keeps dep data)" >&2 \
+        || true
+    fi
     if printf "%s" " $OBJS " | grep -Eq "(^|[[:space:]/])ast_to_elf_thin_a64\.o([[:space:]]|$)" \
       && [ -s build_asm/selfhost_pabi/archive_leaf_extract.o ]; then
       if nm -gU build_asm/selfhost_pabi/archive_leaf_extract.o 2>/dev/null \

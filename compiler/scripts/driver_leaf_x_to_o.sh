@@ -506,8 +506,8 @@ driver_leaf_windows_leftover_pe_cannot_e() {
 # PLATFORM: SHARED — on Windows leftover-PE, returns 1 to force cold seed fallback.
 # PLATFORM: WINDOWS — driver_fmt_x.o, driver_check_x.o, driver_test_x.o,
 # driver_build_x.o, driver_run_x.o, driver_compile_x.o, driver_emit_x.o,
-# lsp_io_std_heap_x.o, and preprocess_x.o use xlang-c.exe, not an
-# unsuffixed ./xlang-c.
+# lsp_io_std_heap_x.o, and preprocess_x.o prefer xlang-c.exe. When that
+# PE is absent, the product ./xlang.exe is the -E compiler.
 pick_xlang() {
   if driver_leaf_windows_leftover_pe_cannot_e; then
     return 1
@@ -525,6 +525,23 @@ pick_xlang() {
           fi
           if [ -x ./xlang-c.exe ]; then
             printf '%s\n' ./xlang-c.exe
+            return 0
+          fi
+          # The leaf -E does not require the C seed compiler. A tree with
+          # no xlang-c.exe still has the product PE, and that PE can emit
+          # the same dump. Returning 1 here left every Windows driver leaf
+          # missing and stopped g05 before the link.
+          # PLATFORM: WINDOWS.
+          if [ -x ./xlang.exe ]; then
+            printf '%s\n' ./xlang.exe
+            return 0
+          fi
+          if [ -x ./xlang ]; then
+            printf '%s\n' ./xlang
+            return 0
+          fi
+          if [ -x ./xlang-c ]; then
+            printf '%s\n' ./xlang-c
             return 0
           fi
           return 1

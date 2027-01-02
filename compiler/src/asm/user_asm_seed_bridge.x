@@ -39,6 +39,7 @@ export extern "C" function pipeline_dep_ctx_ndep(ctx: *u8): i32;
 export extern "C" function pipeline_dep_ctx_module_at(ctx: *u8, idx: i32): *u8;
 export extern "C" function pipeline_dep_ctx_arena_at(ctx: *u8, idx: i32): *u8;
 export extern "C" function pipeline_dep_ctx_import_path_copy64(ctx: *u8, idx: i32, dst: *u8): void;
+export extern "C" function pipeline_dep_ctx_has_earlier_same_import_path_c(ctx: *u8, dep_j: i32): i32;
 export extern "C" function pipeline_module_num_funcs(m: *u8): i32;
 export extern "C" function pipeline_elf_label_mod_scope_reset(): void;
 export extern "C" function pipeline_elf_ctx_reloc_sidecar_reset(ctx: *u8): void;
@@ -975,6 +976,13 @@ function uasb_emit_deps(module: *u8, elf_ctx: *u8, pctx: *u8): i32 {
           }
           k = k + 1;
         }
+      }
+      // A repeated import keeps a separate module and source copy.
+      // Module-pointer dedup misses that pair. The path authority is
+      // pipeline_dep_ctx_has_earlier_same_import_path_c. Skip the later
+      // slot so the imported export is emitted once. PLATFORM: SHARED.
+      if (skip == 0 && pipeline_dep_ctx_has_earlier_same_import_path_c(pctx, j) != 0) {
+        skip = 1;
       }
       if (skip == 0) {
         uasb_zero(pb, 256);

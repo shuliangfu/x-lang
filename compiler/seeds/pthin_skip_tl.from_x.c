@@ -52,6 +52,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 /* Class AF: Cap IO debug face removed from skip_tl_slice. */
 

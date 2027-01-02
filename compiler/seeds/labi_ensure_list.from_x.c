@@ -993,11 +993,91 @@ int xlang_ensure_bootstrap_nostdlib_stubs_o(const char *argv0) {
   return 0;
 }
 
-/* wave174: 26 catalog thin ensure wraps pure (cold twin ≡ labi_ensure_list.x). */
-/* wave174: catalog thin ensure wrap pure (cold twin ≡ labi_ensure_list.x). */
+/* Twin of src/runtime/labi_ensure_list.x xlang_ensure_runtime_asm_io_stubs_o.
+ * seeds/runtime_asm_io_stubs.from_x.c is gone. Spawn this product on
+ * src/asm/runtime_asm_io_stubs.x. Keep the object only when
+ * runtime_asm_io_stubs_x_doc_anchor is defined. PLATFORM: SHARED. */
 int xlang_ensure_runtime_asm_io_stubs_o(const char *argv0) {
-  const char *p = xlang_runtime_asm_io_stubs_o_path(argv0);
-  return link_abi_ensure_from_catalog(argv0, 0, p);
+  char comp[1024];
+  char out_o[1024];
+  char src_x[1024];
+  char lib[1024];
+  const char *existing;
+  const char *have;
+  const char *leaf_o = "runtime_asm_io_stubs.o";
+  const char *leaf_x = "src/asm/runtime_asm_io_stubs.x";
+  const char *av[10];
+  int dn, ln_o, ln_x, i, k, rc, crc, slash, p;
+  existing = xlang_runtime_asm_io_stubs_o_path(argv0);
+  have = asm_link_obj_skip_missing(existing);
+  if (have != NULL) {
+    if (xlang_link_obj_has_defined_sym(existing, "runtime_asm_io_stubs_x_doc_anchor") != 0)
+      return 0;
+    (void)unlink(existing);
+  }
+  rc = xlang_resolve_compiler_dir(argv0, comp, sizeof comp);
+  if (rc != 0) {
+    link_diag_runtime_obj_resolve_fail("runtime_asm_io_stubs.o",
+                                      "try: ./xbuild compiler-make runtime_asm_io_stubs.o");
+    return -1;
+  }
+  dn = 0;
+  while (comp[dn] != 0)
+    dn++;
+  ln_o = 0;
+  while (leaf_o[ln_o] != 0)
+    ln_o++;
+  if (dn + 1 + ln_o >= 1024)
+    return -1;
+  for (i = 0; i < dn; i++)
+    out_o[i] = comp[i];
+  out_o[dn] = '/';
+  for (k = 0; k <= ln_o; k++)
+    out_o[dn + 1 + k] = leaf_o[k];
+  ln_x = 0;
+  while (leaf_x[ln_x] != 0)
+    ln_x++;
+  if (dn + 1 + ln_x >= 1024)
+    return -1;
+  for (i = 0; i < dn; i++)
+    src_x[i] = comp[i];
+  src_x[dn] = '/';
+  for (k = 0; k <= ln_x; k++)
+    src_x[dn + 1 + k] = leaf_x[k];
+  if (link_abi_path_readable(src_x) == 0) {
+    link_diag_runtime_source_missing("runtime_asm_io_stubs", src_x);
+    return -1;
+  }
+  if (argv0 == NULL || argv0[0] == 0)
+    return -1;
+  slash = dn - 1;
+  while (slash > 0 && comp[slash] != '/')
+    slash--;
+  if (slash <= 0)
+    return -1;
+  for (p = 0; p < slash; p++)
+    lib[p] = comp[p];
+  lib[p] = 0;
+  av[0] = argv0;
+  av[1] = "-backend";
+  av[2] = "asm";
+  av[3] = "-c";
+  av[4] = "-L";
+  av[5] = lib;
+  av[6] = "-o";
+  av[7] = out_o;
+  av[8] = src_x;
+  av[9] = NULL;
+  crc = xlang_spawn_sync(argv0, av);
+  if (crc != 0) {
+    link_diag_runtime_obj_build_status("runtime_asm_io_stubs.o", crc);
+    return -1;
+  }
+  if (xlang_link_obj_has_defined_sym(out_o, "runtime_asm_io_stubs_x_doc_anchor") == 0) {
+    link_diag_runtime_obj_missing("runtime_asm_io_stubs.o", out_o);
+    return -1;
+  }
+  return 0;
 }
 
 /* wave174: catalog thin ensure wrap pure (cold twin ≡ labi_ensure_list.x). */

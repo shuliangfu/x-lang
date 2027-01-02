@@ -93,8 +93,11 @@ extern int32_t backend_enc_rem_mod_arch(void *elf_ctx, int32_t ta);
  * so the FIELD dest uses that emitter unless either operand is CALL.
  * field_cap returns -99 when the base is not a VAR. An INDEX base
  * (`out[0].size = st[0].st_size`, `out.a = st[0].a`) is already a load
- * in emit_expr; mega returns -1 and the assign is CG002. CALL and
- * METHOD bases stay on mega.
+ * in emit_expr; mega returns -1 and the assign is CG002. A nested
+ * FIELD base (`out_lex.pos = res.next_lex.pos`) is the same -99.
+ * On Darwin the mega body calls the s295 loser emit_expr, which
+ * returns -1, so parser.x CG002s in lexer_copy_from_parse_expr_result_into.
+ * emit_expr loads the nested field. CALL and METHOD bases stay on mega.
  * @return 0 ok; -1 failure
  * PLATFORM: SHARED host-cc. Darwin relink renames the egg to _mega.
  */
@@ -126,8 +129,11 @@ int32_t glue_emit_assign_rhs_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
       if (vr != -99) {
         return vr;
       }
-      /* EXPR_INDEX = 47. VAR-only field_cap returns -99. emit_expr
-       * loads p[0].field (the let-init path). PLATFORM: SHARED. */
+      /* EXPR_INDEX = 47. FIELD_ACCESS = 44. VAR-only field_cap
+       * returns -99 for both. emit_expr loads p[0].field and the
+       * nested base in out.pos = res.next_lex.pos. Mega's Darwin
+       * body calls the s295 loser emit_expr and returns -1.
+       * PLATFORM: SHARED. */
       {
         int32_t base_ref;
         int32_t bk;
@@ -136,7 +142,7 @@ int32_t glue_emit_assign_rhs_elf_c(void *arena, void *elf_ctx, int32_t left_ref,
         if (base_ref > 0) {
           bk = pipeline_expr_kind_ord_at(arena, base_ref);
         }
-        if (bk == 47) {
+        if (bk == 47 || bk == 44) {
           return pipeline_asm_emit_expr_elf_c(arena, elf_ctx, right_ref, ctx,
                                              ta);
         }

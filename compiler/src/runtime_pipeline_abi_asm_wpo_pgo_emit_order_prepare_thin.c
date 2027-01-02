@@ -6,21 +6,21 @@
  * -backend asm -c hangs in pgo_emit_order_prepare after the s302
  * reach_clear keeper. Official source and Nov 7 keep the increments.
  * This twin leas the same live Darwin Lxml slots as the s249
- * compute_for_elf / s302 reach_clear twins. Dec 25 asm_wpo_thin.o
- * uses cookie 6bd41d3b at the common start (c22abbc6 = valid,
- * 87e06f04 = emit_n, 4d9e25b9 = emit_order). Do not rebuild the
+ * compute_for_elf / s302 reach_clear twins. Product asm_wpo_thin.o
+ * uses cookie edf5c0f6 at the common start (c32abd59 = valid,
+ * 8ae073bd = emit_n, 4c9e2426 = emit_order). Do not rebuild the
  * whole thin via pin-egg. Do not unwind s285.
  * PLATFORM: Darwin official first-wins / LINK_WINNERS. */
 #include <stdint.h>
 
 #if defined(__APPLE__)
-extern int64_t Lxml_c22abbc66bd41d3b;  /* g_aw_valid */
-extern int64_t Lxml_87e06f046bd41d3b;  /* g_aw_pgo_emit_n */
-extern uint8_t Lxml_4d9e25b96bd41d3b[]; /* g_aw_pgo_emit_order, 16384 start */
+extern int64_t Lxml_c32abd59edf5c0f6;  /* g_aw_valid */
+extern int64_t Lxml_8ae073bdedf5c0f6;  /* g_aw_pgo_emit_n */
+extern uint8_t Lxml_4c9e2426edf5c0f6[]; /* g_aw_pgo_emit_order, 16384 start */
 
-#define g_aw_valid (Lxml_c22abbc66bd41d3b)
-#define g_aw_pgo_emit_n (Lxml_87e06f046bd41d3b)
-#define g_aw_pgo_emit_order ((int32_t *)Lxml_4d9e25b96bd41d3b)
+#define g_aw_valid (Lxml_c32abd59edf5c0f6)
+#define g_aw_pgo_emit_n (Lxml_8ae073bdedf5c0f6)
+#define g_aw_pgo_emit_order ((int32_t *)Lxml_4c9e2426edf5c0f6)
 
 void pipeline_asm_wpo_set_emit_mod(uint8_t *m);
 int32_t pipeline_module_num_funcs(uint8_t *m);

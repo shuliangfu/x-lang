@@ -1722,7 +1722,7 @@ int xlang_runtime_compiler_o_path_copy(const char *argv0, const char *leaf, char
  * PLATFORM: SHARED orch. */
 #ifndef XLANG_LABI_PATH_PURE_FROM_X
 /**
- * seed asm 用户程序：std.io 桩 .o（与 io.o 同链）；见 seeds/runtime_asm_io_stubs.from_x.c。
+ * seed asm 用户程序：std.io 桩 .o（与 io.o 同链）；源是 src/asm/runtime_asm_io_stubs.x。
  * 参数：argv0 用于解析 compiler 目录。
  * 返回值：.o 路径或空串。
  */
@@ -2272,7 +2272,8 @@ int link_abi_generated_c_contains_any_substr(const char *c_path, const char **ne
  * Cap residual: resolve/access/cc/stat. Peer wave167 ensure_crt0. PLATFORM: SHARED orch. */
 
 /**
- * 若 runtime_asm_io_stubs.o 尚不存在则用 cc -c 从 seeds/runtime_asm_io_stubs.from_x.c 生成到 xlang 同目录，
+ * 若 runtime_asm_io_stubs.o 缺失或没有 doc anchor，则由产品编译
+ * src/asm/runtime_asm_io_stubs.x 生成到 xlang 同目录。C seed 已删除。
  * 以便 ASM -o exe 链 hello 等 import std.io 的程序时提供 std_io_print_str。
  * 参数：argv0 用于解析 compiler 目录。
  * 返回值：0 成功，-1 失败并已写 stderr。

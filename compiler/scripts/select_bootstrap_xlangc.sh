@@ -45,24 +45,51 @@ can_run() {
   # Honor TMPDIR (Windows min-gate pins C:/xlang_tmp); POSIX keeps /tmp.
   _can_run_dir="${TMPDIR:-/tmp}"
   tmp="${_can_run_dir}/xlang_can_run_$$.x"
+  field="${_can_run_dir}/xlang_can_run_field_$$.x"
+  store="${_can_run_dir}/xlang_can_run_store_$$.x"
+  obj="${_can_run_dir}/xlang_can_run_$$.o"
   out="${_can_run_dir}/xlang_can_run_out_$$.c"
-  printf '%s\n' 'function main(): i32 { return 0; }' >"$tmp"
-  # PLATFORM: SHARED — L4 true-cold wipes all .o; pin seeds often need -L for -c/-E smoke.
-  # Try bare first (self-contained binary), then repo lib roots (driver leaf / std resolve).
-  if "$1" -c "$tmp" >/dev/null 2>&1 \
-    || "$1" -L .. -L . -L src -L src/lexer -L src/ast -c "$tmp" >/dev/null 2>&1; then
-    rm -f "$tmp" "$out" 2>/dev/null || true
+  # A cold seed must emit a real object. `-c` with no `-o` can exit 0
+  # while codegen writes nothing, and that false green used to select a
+  # seed that cannot rebuild the compiler. PLATFORM: SHARED.
+  printf '%s\n' 'function main(): i32 { return 1; }' >"$tmp"
+  # Struct field types must resolve. A seed that leaves the field as `?`
+  # cannot compile lexer.x or any other module with a field read.
+  printf '%s\n' \
+    'struct CanRunField { line: i32 }' \
+    'function main(): i32 {' \
+    '  let s: CanRunField = 0;' \
+    '  return s.line;' \
+    '}' >"$field"
+  # Assigning an enum field and a sibling integer field crashes a seed
+  # whose assign path truncates the module pointer. A field read alone
+  # does not hit that path. PLATFORM: SHARED.
+  printf '%s\n' \
+    'enum CanRunK { A, B }' \
+    'struct CanRunS { kind: CanRunK; n: i32 }' \
+    'function main(): i32 {' \
+    '  let s: CanRunS = { kind: CanRunK.A, n: 1 };' \
+    '  s.kind = CanRunK.B;' \
+    '  s.n = 2;' \
+    '  return s.n;' \
+    '}' >"$store"
+  _can_run_emit() {
+    _src="$1"
+    rm -f "$obj"
+    if "$2" -c -o "$obj" "$_src" >/dev/null 2>&1 && [ -s "$obj" ]; then
+      return 0
+    fi
+    rm -f "$obj"
+    if "$2" -L .. -L . -L src -L src/lexer -L src/ast -c -o "$obj" "$_src" >/dev/null 2>&1 && [ -s "$obj" ]; then
+      return 0
+    fi
+    return 1
+  }
+  if _can_run_emit "$tmp" "$1" && _can_run_emit "$field" "$1" && _can_run_emit "$store" "$1"; then
+    rm -f "$tmp" "$field" "$store" "$obj" "$out" 2>/dev/null || true
     return 0
   fi
-  if "$1" -E "$tmp" >"$out" 2>/dev/null && [ -s "$out" ]; then
-    rm -f "$tmp" "$out" 2>/dev/null || true
-    return 0
-  fi
-  if "$1" -L .. -L . -L src -E "$tmp" >"$out" 2>/dev/null && [ -s "$out" ]; then
-    rm -f "$tmp" "$out" 2>/dev/null || true
-    return 0
-  fi
-  rm -f "$tmp" "$out" 2>/dev/null || true
+  rm -f "$tmp" "$field" "$store" "$obj" "$out" 2>/dev/null || true
   return 1
 }
 
